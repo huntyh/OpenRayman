@@ -259,6 +259,10 @@ namespace
 		std::optional<std::array<std::uint8_t, 4>> carried_entry;
 		openrayman::save_registry registry;
 		std::optional<std::vector<std::byte>> carried_general;
+		// What the Menu level started from (Fix's own state) and which story bits it only inherited
+		// from the game it was reached from: New Game drops those (a fresh game after Abandon).
+		std::optional<std::vector<std::byte>> menu_boot_general;
+		std::vector<std::uint32_t> menu_inherited_story;
 		std::map<std::size_t, std::vector<std::byte>> level_progress;
 		std::vector<std::uint32_t> fix_actors; // the loaded level's placed Fix actors (super objects)
 		long tick = 0;
@@ -928,6 +932,7 @@ namespace
 			SDL_Log("The scripts asked for level %s, which Game.dsb doesn't list", name.c_str());
 			return;
 		}
+		const bool starting_new_game = a.saves->new_game;
 		if(a.saves->new_game)
 		{
 			for(auto so : a.vm->actors()) a.vm->reset_variables(so, 0);
@@ -938,6 +943,15 @@ namespace
 		a.carried_story = a.vm->story_words(a.fix_actors);
 		a.carried_entry = a.vm->menu_request;
 		a.carried_general = openrayman::game::capture_save_entries(*a.live, a.registry.general, a.registry.general_size);
+		if(starting_new_game)
+		{
+			// A new game starts from Fix's own state even when the menu was reached from a game
+			// (Abandon, Esc from the Hall): drop the story bits and the general block (health,
+			// Lums, cages) the menu only inherited; keep what the menu's own scripts set.
+			for(std::size_t i = 0; i < a.carried_story->size() && i < a.menu_inherited_story.size(); i++)
+				(*a.carried_story)[i] &= ~a.menu_inherited_story[i];
+			if(a.menu_boot_general) a.carried_general = a.menu_boot_general;
+		}
 		a.level_progress[a.level_index] = openrayman::game::capture_save_entries(*a.live, a.registry.level, a.registry.level_size);
 		if(a.saves->loaded)
 		{
@@ -2011,6 +2025,17 @@ namespace
 					[](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
 				// A level reached from another keeps the story the scripts left. Learn_10's
 				// first visit runs its director, which sets bit 1091 at the hand-over.
+				if(menu)
+				{
+					a.menu_inherited_story.clear();
+					if(a.carried_story)
+					{
+						const auto boot = a.vm->story_words(fix_actors);
+						a.menu_inherited_story = *a.carried_story;
+						for(std::size_t i = 0; i < a.menu_inherited_story.size(); i++)
+							a.menu_inherited_story[i] &= i < boot.size() ? ~boot[i] : ~0u;
+					}
+				}
 				if(a.carried_story)
 					a.vm->set_story_words(fix_actors, *a.carried_story);
 				if(menu && saved_language) a.vm->set_story_bit(fix_actors, 1006);
@@ -2186,6 +2211,8 @@ namespace
 					return true;
 				};
 			}
+			if(std::ranges::equal(levels[index], std::string_view("Menu"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }))
+				a.menu_boot_general = openrayman::game::capture_save_entries(*a.live, a.registry.general, a.registry.general_size);
 			if(a.carried_general)
 			{
 				openrayman::game::apply_save_entries(*a.vm, tree, a.registry.general, *a.carried_general, a.registry.general_size);
