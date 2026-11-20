@@ -292,8 +292,8 @@ $env:OPENRAYMAN_SAVE_DIR = "$PWD/build/menu2-saves"
 
 - [ ] In Load and Delete, select Back with Up/Down, then Enter. Hover/click and
       tap it too: the butterfly should land on it and it should return just like
-      Esc. On New Game, type a name, press Down to select Back, then Enter: no
-      game should be created. Also try after Backspace has emptied the name.
+      Esc. On New Game, Up/Down must only change the letter (never select Back);
+      type a name, click Back: no game should be created. Also try after Backspace has emptied the name.
 - [ ] Compare stock navigation with Options, the autosave question and the new
       Back rows: the move and confirm/back clacks should sound the same, once
       per action. Listen in the desktop session (capture mode suppresses audio).

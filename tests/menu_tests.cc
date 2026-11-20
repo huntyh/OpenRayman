@@ -94,7 +94,8 @@ TEST_CASE("real data: Name Back delivers Esc without saving and main menu has no
 		game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
 		if(tick==500) CHECK_FALSE(back.active);
 		if(tick==800) { REQUIRE(game::menu_name_screen(vm,controller)); CHECK(back.active); seen=true; }
-		if(tick==860) {CHECK(back.selected); CHECK(vm.screen_text().at(7).wobble==1);}
+		if(tick==860) CHECK_FALSE(back.selected); // Down cycles the letter on the name screen
+		if(tick==870) {CHECK(back.select(vm,controller,true)); CHECK(back.selected);}
 	}
 	CHECK(seen); CHECK_FALSE(game::menu_name_screen(vm,controller)); CHECK_FALSE(back.active);
 	CHECK(session->slot==0); CHECK_FALSE(std::filesystem::exists(root/"Slot1"));

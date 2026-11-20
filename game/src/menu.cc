@@ -81,7 +81,9 @@ namespace openrayman::game
 			bool last = true, first = true;
 			for(int i = 0; i < vm.get_variable(controller, 21).as_int(); ++i)
 				if(script_menu_entry(vm, controller, i, false)) { if(i > row) last = false; if(i < row) first = false; }
-			if((down_pressed && (naming || last)) || (up_pressed && !naming && first)) {
+			// On the name screen up/down cycle the letter, so they never move to Back there
+			// (Esc or the mouse still reach it).
+			if(!naming && ((down_pressed && last) || (up_pressed && first))) {
 				select(vm, controller, true); vm.play_sound(menu_move_sound, 0, 119, -1); skip = true;
 			}
 		}

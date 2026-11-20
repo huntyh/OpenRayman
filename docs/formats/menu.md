@@ -812,9 +812,10 @@ regression tests exercise the normal scripts rather than bypassing that delay.
 save-slot, name, Load and Delete pages (behaviours 7, 8, 10, 13 and 14). Main,
 stock Options and pause already have a way out; the first language prompt cannot
 be left. No save-slot array or count is extended. Up from the first selectable
-row or Down from the last reaches Back; the name picker uses Down to focus Back,
-Up/Down from Back returns to the picker. Up on the picker still changes its
-letter, and Left/Right still changes its cell. The same row is a pointer target.
+row or Down from the last reaches Back. On the name picker Up/Down only change the
+letter (they used to move to Back too, so Down changed a letter and selected Back);
+there Back is reached with the mouse or tap, and Esc does the same. Left/Right still
+change the cell. The same row is a pointer target.
 Its tint, pulse, font and butterfly target are the existing screen-slot path.
 Activation queues the original Esc key and skips that tick's controller, so the
 following tick takes the page's original exit branch. Empty names cannot block
