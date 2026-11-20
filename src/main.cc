@@ -2236,6 +2236,16 @@ namespace
 			if(a.save_slot)
 				for(std::int32_t bit : a.story_bits) a.vm->set_story_bit(a.fix_actors, bit);
 			openrayman::game::initialize_level_cage_counter(*a.vm, header, levels[index]);
+			if(header.main_actor)
+			{
+				// Rayman's health as the level starts: hit points, their maximum, the top and the saved byte
+				// procedure 2 restores (standard game +0x21/+0x22/+0x23/+0x30). Diagnosing #161.
+				const auto actor = a.live->u32(header.main_actor->address() + 4);
+				const auto standard = actor && a.live->contains(actor + 4, 4) ? a.live->u32(actor + 4) : 0;
+				if(standard && a.live->contains(standard, 0x31))
+					SDL_Log("Health at %s: %u/%u (top %u, saved %u)%s", levels[index].c_str(), a.live->u8(standard + 0x21),
+						a.live->u8(standard + 0x22), a.live->u8(standard + 0x23), a.live->u8(standard + 0x30), a.new_game ? " new game" : "");
+			}
 			a.camera_super_object = 0;
 			for(const fix_actor_placement& placed : header.placements)
 			{
