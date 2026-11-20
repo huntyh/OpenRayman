@@ -14,6 +14,12 @@ came from. Update this whenever a format is added or corrected.
 - **Raymap**: [byvar/raymap](https://github.com/byvar/raymap), used as a reference only (it has no
   license, so no code may be taken from it).
 
+**Paths in these notes.** Paths under `H:\r2export` (live recordings of the real game, exe
+decompilations, exports, working notes) point to the maintainer's own working folder. They are not
+published because they contain game data or are derived from `Rayman2.exe`. They show where a finding
+came from. To check a finding yourself, use the tools the note names (`ortool`, `tools/r2live.py`,
+`tools/r2record.py`) or a decompiler on your own copy of the game.
+
 ## Summary
 
 | Format | Files | Status | Implementation |
