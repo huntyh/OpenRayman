@@ -49,6 +49,9 @@ namespace openrayman::game
 		// Slot sprites use a white-to-tint gradient; pulse expands both vertical edges.
 		std::optional<std::array<float, 4>> tint;
 		float pulse = 0;
+		// Screen-slot character selection is one-based; zero disables it.
+		unsigned flash_character = 0;
+		float flash_pulse = 0;
 		// The text actor's own transparency (procedures 11/12 on its super object): its script
 		// fades each narration box in and out.
 		float alpha = 1;
@@ -63,6 +66,7 @@ namespace openrayman::game
 		float x = 0, y = 0, scale = 1, advance = 1;
 		bool revealed = false;
 		int screen_colour = -1; // inline /O code, or slot default
+		bool flashing = false;
 	};
 	struct dialog_layout
 	{

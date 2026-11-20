@@ -177,6 +177,21 @@ TEST_CASE("Menu name keyboard filtering is ASCII uppercase and three cells")
  CHECK(filter_menu_name("a", 0) == "");
 }
 
+TEST_CASE("screen slot flashing selects one character, counting spaces but not controls")
+{
+ using namespace openrayman::game;
+ dialog_text text; text.prepared = "/C:A /O200:BC"; text.revealed = 4;
+ text.screen = true; text.tint = std::array<float, 4>{1, 1, 1, 1};
+ for(unsigned selected = 1; selected <= 5; ++selected) {
+  text.flash_character = selected;
+  auto layout = layout_dialog(text);
+  REQUIRE(layout.glyphs.size() == 4);
+  for(unsigned i = 0; i < 4; ++i) CHECK(layout.glyphs[i].flashing == (i + 1 == selected));
+ }
+ text.flash_character = 0;
+ for(const auto& glyph : layout_dialog(text).glyphs) CHECK_FALSE(glyph.flashing);
+}
+
 TEST_CASE("Menu hit testing follows slot layout at 4:3 and 16:9 and rejects gaps")
 {
  using namespace openrayman::game;

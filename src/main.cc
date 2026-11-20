@@ -2613,8 +2613,11 @@ namespace
 							}
 							text.tint = tint;
 							text.edge = a.vm->particles().draws_gauge(slot.owner);
-							if(slot.wobble)
-								text.pulse = std::sin(float(a.vm->clock()) / 1000.0f * 5.0f) * 7.0f;
+							const float pulse = std::sin(float(a.vm->clock()) / 1000.0f * 5.0f) * 7.0f;
+							if(slot.flags & game::screen_text::flash_word) {
+								text.flash_character = slot.word;
+								text.flash_pulse = pulse;
+							} else if(slot.wobble) text.pulse = pulse;
 							dialogs.push_back(std::move(text));
 						}
 				auto add_save_text = [&](const std::string& message, float x, float y, float size, float alpha, bool edge) {
