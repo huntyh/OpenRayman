@@ -932,8 +932,13 @@ namespace
 			SDL_Log("The scripts asked for level %s, which Game.dsb doesn't list", name.c_str());
 			return;
 		}
-		const bool starting_new_game = a.saves->new_game;
-		if(a.saves->new_game)
+		// New Game: the slot writer's flag, or simply the Menu sending the game to the pirate ship (the
+		// only way the menu reaches it). The flag alone missed the second New Game after Abandon, which
+		// kept Rayman's health from the last run (#161).
+		const bool from_menu = std::ranges::equal(levels[a.level_index], std::string_view("Menu"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+		const bool starting_new_game = a.saves->new_game || (from_menu && openrayman::game::only_new_game(*found));
+		SDL_Log("Level change %s -> %s%s", levels[a.level_index].c_str(), found->c_str(), starting_new_game ? " (new game)" : "");
+		if(starting_new_game)
 		{
 			for(auto so : a.vm->actors()) a.vm->reset_variables(so, 0);
 			a.level_progress.clear();
