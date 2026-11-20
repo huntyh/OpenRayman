@@ -2212,7 +2212,11 @@ namespace
 				};
 			}
 			if(std::ranges::equal(levels[index], std::string_view("Menu"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }))
-				a.menu_boot_general = openrayman::game::capture_save_entries(*a.live, a.registry.general, a.registry.general_size);
+			{
+				// Fix's own state, without the story bits the Menu only inherited from a game (they are
+				// part of the general block and would come back on New Game).
+				a.menu_boot_general = openrayman::game::capture_boot_general(*a.vm, a.fix_actors, a.menu_inherited_story, a.registry);
+			}
 			if(a.carried_general)
 			{
 				openrayman::game::apply_save_entries(*a.vm, tree, a.registry.general, *a.carried_general, a.registry.general_size);

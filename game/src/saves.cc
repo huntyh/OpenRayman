@@ -76,6 +76,19 @@ namespace openrayman::game
 		return result;
 	}
 
+	std::vector<std::byte> capture_boot_general(interpreter& vm, std::span<const std::uint32_t> fix_actors,
+		std::span<const std::uint32_t> inherited, const save_registry& registry)
+	{
+		const auto live = vm.story_words(fix_actors);
+		auto boot = live;
+		for(std::size_t i = 0; i < boot.size() && i < inherited.size(); i++)
+			boot[i] &= ~inherited[i];
+		vm.set_story_words(fix_actors, boot);
+		auto result = capture_save_entries(vm.memory(), registry.general, registry.general_size);
+		vm.set_story_words(fix_actors, live);
+		return result;
+	}
+
 	void apply_save_entries(interpreter& vm, const scene& tree, std::span<const save_entry> entries,
 		std::span<const std::byte> bytes, std::size_t expected_size)
 	{
