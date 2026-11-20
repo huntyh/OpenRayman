@@ -154,22 +154,22 @@ Dated details of everything above, and the user's look-by-look feedback, are in
 source of truth and has the detail; in short:
 
 - 3c leftovers: the slope's acceleration (#1), the font running off the screen (#6)
-- The game's camera (#9, #13, #14): the exe's orbit search around obstacles, the cutscene camera
-  modes, Rodeo_10's camera stuck on the narrow hole
+- The game's camera (#9, #13, #14): the exe's obstacle search is ported; left are the dynamic
+  occluders and collision-set filtering in it (#13), the cutscene camera modes (#14), and
+  Rodeo_10's camera stuck on the narrow hole (#9)
 - Sound (#7): music and effect levels (loudness by distance follows the exe already; immediate
   theme switches fade over a second, #115)
 - The cutscene black bars: an option to turn them off, with darker text behind (#5)
 - Unported exe pieces: particle kinds, their per-particle draw value and screen dimming (#17)
-- The pirate ship (Jail_20): Rayman and Globox snap left when Globox pokes him (#100), and the
-  grate camera cuts into the chute too early so pressing forward runs Rayman into the wall (#106)
+- The pirate ship (Jail_20): at the chute entry our cylinder wall test caught the vent's edge;
+  walls now use the body sphere as in the exe (#106, 4121b2b, huntyh to check)
 - Bast_20's pirate fight: the barrels' arc and trail are done (#121); fast objects can still pass
   through thin scenery (#127)
-- Learn_30: swimming stops at the surface and turns (#118, 0f552b5, huntyh to check), and the
-  bouncy mushroom doesn't bounce him (#128)
-- The other levels' first issues: Learn_31's dust creature drawn sideways (#66) and its trailing
-  segments to check by eye (#81), its ladder, which can't be climbed (#129), Bast_22's barrels
-  and its silent shots and steps (#68), Ski_10's swamp creatures and missing kill zone (#69),
-  Chase_22's exit animation and camera hunting (#70)
+- Bast_20: the ladder's camera jumps out of bounds for 1–2 frames (#137), the timed Lum trail's
+  look and timing need a check by eye (#149, the headless test passes), and the lower spider
+  web's climb passes headless, to check in game (#156)
+- The other levels' first issues: Bast_22's barrels and its silent shots and steps (#68), Ski_10's
+  swamp creatures and missing kill zone (#69), Chase_22's exit animation and camera hunting (#70)
 - Performance measured with the profiler and tuned (#12)
 
 ## Phase 4: the whole game ⬅ in progress, alongside Phase 3
@@ -187,7 +187,7 @@ Everything the PC game has, working before we port it anywhere.
 - Saves (#24, 2026-11-15): New Game writes the slot, the Hall and level exits save, Load from the
   menu and the name check work, and autosave is a per-slot choice asked on the first save, with
   the green Lum while saving for 4.5 seconds (#40). Quitting always asks.
-- The Hall of Doors, first pass (#39, still open for #122, #123 and #131): the star well and lake,
+- The Hall of Doors, first pass (#39, still open for #122): the star well and lake,
   the beams between portals and the selection sparkles (#117), red portals for completed levels
   (#119)
 - The new-game intro cutscene in front of the first-visit start, Jail_10 and Jail_20 (#23): the
@@ -197,23 +197,17 @@ Everything the PC game has, working before we port it anywhere.
 **Open**, in the order the user set (2026-11-02):
 
 1. The main menu ([formats/menu.md](formats/menu.md)): the language prompt, the main menu and
-   New Game -> name -> Jail_10 run from the level's scripts (user confirmed, 2026-11-03). New Game
-   already gets through the name screen into Jail_10, whose intro plays (the name screen highlights
-   the whole name instead of the picked letter, #105). Left: the Delete / Options screens (#25), the menu's scenery, a per-character flash on
-   the menu text (#26), and the music still missing in a few places (#31).
+   New Game -> name -> Jail_10 run from the level's scripts (user confirmed, 2026-11-03). Left: the
+   menu's scenery, and the music still missing in a few places (#31).
 2. Save games: reading, writing, loading and autosave are done ([formats/saves.md](formats/saves.md));
-   left: erasing a slot (function 92) and checking saves on the later levels as they become
-   playable (#126).
+   left: checking saves on the later levels as they become playable (#126).
 3. The pause menu and F1 Murfy's help (board #38).
-4. The Hall of Doors: the way from one level to the next (board #39); left: checking the fix for the 2-3
-   black seconds after answering No to the Hall's save question (#123, a6b0ddf), Rayman showing at the new-game spot for a few
-   frames when arriving from the Hall (#131, fix in 15ebb05, huntyh to check), and a level started
+4. The Hall of Doors: the way from one level to the next (board #39); left: a level started
    with a plain `--level` (no `--start new`) recording 0 Lums and 0 cages when Rayman leaves (#122).
 5. ✅ Optional autosave, chosen per slot (docs/IMPROVEMENTS.md; board #40).
 
-Then: cutscenes (board #41), all the levels from start to end (#42), widescreen and high
-resolutions with quality-of-life options (#43, and ultrawide later #94), room for our own options
-inside the game's Options menu (#61), an optional modern free camera (#22).
+Then: cutscenes (board #41), all the levels from start to end (#42), and widescreen and high
+resolutions with quality-of-life options (#43, and ultrawide later #94).
 
 Vikunja is the source of truth for the open work; the card numbers point to the detail.
 
@@ -221,7 +215,7 @@ Vikunja is the source of truth for the open work; the card numbers point to the 
 
 - SDL3 Android project, touch controls overlay (board #44)
 - Picking the game data folder via Android's storage access framework (#45)
-- Performance pass for mobile GPUs (#46), after batching the draw calls (#55)
+- Performance pass for mobile GPUs (#46)
 
 ## Later
 
@@ -231,8 +225,9 @@ Vikunja is the source of truth for the open work; the card numbers point to the 
   both change how the lights are used). Two separate things to research first: rendering in high
   dynamic range (lighting in floating point, then tone mapping down to the screen) and HDR output
   (HDR10 / scRGB to an HDR display, which needs the swap chain and the OS to cooperate)
-- Gamepads through SDL3, the Steam Controller first (#101; SDL is 3.4.20), with the right button
-  icons (#49) and optional rumble, our own extra (#102)
+- Gamepads through SDL3 are in, the Steam Controller first; the pad checks in
+  [TESTING.md](TESTING.md) await the user's look (#101). Left: the right button icons (#49) and
+  optional rumble, our own extra (#102)
 - Sharper logos (#50): the Ubisoft logo and the tiled Rayman 2 logo look rough in the original;
   upscale them, or use a better texture if the data has one (optional, the user's wish)
 - Antialiasing (#51): MSAA, with alpha to coverage for cut-out textures, first; SMAA as a cheap
@@ -245,8 +240,13 @@ Vikunja is the source of truth for the open work; the card numbers point to the 
 - Richer water while running (#53, optional, off by default): the game only leaves ripples when
   Rayman runs through shallow water, while jumping in throws droplets apart (particle kind 60) and
   bubbles; a few of those droplets and bubbles on each step would look livelier (user's idea)
-- Ultrawide (21:9 and beyond, #94), and mouse selection in the menu with a typed save name and a
-  Continue entry (#64, #74)
+- Ultrawide (21:9 and beyond, #94), and longer save names (up to about 12 characters) with a
+  Continue entry that loads the latest save (#147)
 - Rumble, our own addition, with the moments the user picks (#102)
+- An optional modern free camera for the right stick, and handling what the guided camera hides (#22)
+- On Linux with AMD Vega cards, black bars sweep over far-away textures (gone up close) (#151)
+- Gyro fun: tilting the controller sways the menu butterfly and the pause menu's big Lum (#145)
+- Run Rayman 2: Revolution (PS2) on our engine (#158)
+- An optional cutscene skip that fast-forwards the scripts to the end of the scene (#159)
 - The Globox kids' scene in Learn_10 replays when the level is revisited: the real game does that
   too (an original bug, kept on purpose); an optional fix may come later (#78)

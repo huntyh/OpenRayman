@@ -40,7 +40,7 @@ and variables have otherwise remained on the main menu throughout the visit.
 | Page | Entries |
 | --- | --- |
 | Sound | Music and effects volume, 0..100% in 10% steps; affects existing playback immediately |
-| Display | Windowed/Borderless/Exclusive, exclusive resolution/refresh; Vsync On/Strict/Off (the same implementation as F9); FPS limit Off/30/60/90/120/144/165/240; loading screens On/Off |
+| Display | Windowed/Borderless/Exclusive, exclusive resolution/refresh; Vsync On/Strict/Off (the same implementation as F9); FPS limit Off/30/60/90/120/144/165/240; loading screens On/Off; visual improvements On/Off |
 | Game | English, Français, Español, Italiano, Deutsch (the five language-prompt choices); autosave for the active slot |
 
 Autosave displays **No active save** and cannot be changed until a slot is
@@ -67,14 +67,14 @@ so changing a slider also changes voices and music already playing.
 
 The small entry tables in `game/src/options.cc` are the extension point.
 Explicitly reserved, with no controls implemented yet: cutscene bars **#5**,
-widescreen/HDR **#43**, antialiasing **#51**, controller **#101**, rumble **#102**.
+widescreen/HDR **#43**, antialiasing **#51**, rumble **#102**.
 
 Validation: headless tests cover config round trips, invalid/missing entries,
 write failure, wrapped navigation, page back/close, volume bounds, read-only
 no-slot autosave and selection-slot flags. Engine captures exercise opening,
 editing, sub-pages, Esc return, active synthetic-slot autosave and CLI
-precedence at 1280x720 and 960x720. Capture paths and run notes are in
-`NOTES_OPTIONS.md`; screenshots remain outside the repository.
+precedence at 1280x720 and 960x720. Capture paths and run notes are in the
+maintainer's local `NOTES_OPTIONS.md`; screenshots remain outside the repository.
 
 Provenance: own reading of Menu node 6 bytecode and the existing clean-room
 screen-slot implementation; read-only Ghidra text exports for **0x451880**
@@ -382,8 +382,8 @@ in this screen-slot path.
 
 A nonzero +0x12 expands the top and bottom edges by `sin(5t) * 7` slot units, rather than
 lifting the whole string. Flag 0x04 applies the same effect to one character at half alpha;
-our renderer does not yet implement that flag. Flag 0x08 draws a box behind the text
-(0x465E30 measures it, 0x429820 draws it). Node 6 uses alpha 90 for greyed entries.
+ours implements it now (the name screen's selected character, 0393b66). Flag 0x08 draws a box
+behind the text (0x465E30 measures it, 0x429820 draws it). Node 6 uses alpha 90 for greyed entries.
 
 ### Conversation continue arrow
 
@@ -401,11 +401,12 @@ menu shows message 0x183 and the next Enter calls `procedure_86("jail_10")`; whe
 calls `procedure_87("jail_10")` at once. Procedures 86/87 (0x467970 -> 0x4054D0) change the level
 by name; 86 passes a flag the level loader gets (not read yet).
 
-Ours doesn't write saves yet (functions 90/93 and 95 are missing and give 0, so the menu goes
-straight to Jail_10, the intro), so nothing in the install's save folder changes. The engine
-loads the requested level after the tick and carries the Fix story-bit array over, as Fix stays
-loaded in the game; the Menu level itself starts with Fix's own bits (no save loaded), not with
-our revisit bits.
+New Game now writes a real slot: function 95's name check picks an existing save, and our writer
+stages the complete slot, publishes it and rolls back a failed write (functions 90/93/95, 62b6aec
+and 9609543; the format and writer are in [saves.md](saves.md)). Nothing in the install's save
+folder changes. The engine loads the requested level after the tick and carries the Fix story-bit
+array over, as Fix stays loaded in the game; the Menu level itself starts with Fix's own bits (no
+save loaded), not with our revisit bits.
 
 ### Language selection and menu targets
 
@@ -851,7 +852,8 @@ Provenance: own reading of the installed Menu node 6/7 bytecode, sound slot pair
 and bank 0, plus runtime font-object inspection. New UI behavior and translations
 are OpenRayman's design. Regression tests compare Load/Delete Back against Esc
 and check that leaving name entry never writes a save. No game code or assets
-were copied. Captures and isolated test saves are described in NOTES_MENU3.md.
+were copied. Captures and isolated test saves are described in `NOTES_MENU3.md`, the maintainer's
+local notes.
 
 Menu node 6's sub-page rules distinguish action 7 (Escape, global exit via behaviour 1)
 from action 8 (Backspace, the page's parent transition). OpenRayman routes Escape to
