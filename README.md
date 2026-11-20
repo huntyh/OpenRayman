@@ -52,10 +52,12 @@ What works today:
 - A texture browser, `ortool` for looking inside the game's files, and `tools/r2record.py`, which
   records a playthrough of the real game for studying it.
 
-Not yet: the menu's Load, Delete and Options screens, writing a save, the pause menu and F1, the
-real intro cutscene in front of the first visit, the Hall of Doors, and most of the levels beyond
-the pirate ship (Jail_10, Jail_20) and The Woods of Light (Learn_10). A few details are still off:
-the dialog text's exact size and padding, the HUD counters' spot, the slope's acceleration. See
+Not yet: most levels beyond the pirate ship (Jail_10, Jail_20) and The Woods of Light (Learn_10),
+the game's other cutscenes, the pause menu with F1 (Murfy's help), the option to turn the cutscene
+bars off, and save checks on the later levels. On the levels we have, the camera still misses some
+obstacle cases and the cutscene camera modes, the sound has a few level fixes left, and a few spots
+in Bast_20 need a look by eye. Smaller details are still off too: the dialog text's exact size and
+padding, the HUD counters' spot, the slope's acceleration. See
 [docs/ROADMAP.md](docs/ROADMAP.md) for the details; the open work is on the project's task board.
 It renders with OpenGL today; the plan is Vulkan, keeping OpenGL for older devices.
 
@@ -123,7 +125,7 @@ scripts in another behaviour, e.g. `--behaviour 4:1` for The Woods of Light's fl
 Gameplay (The Woods of Light first):
 
 ```
-openrayman --game "<Rayman 2 folder>" --level Learn_10 [--start new|portal] [--save 1|2|3] [--story-bits 1095,1143]
+openrayman --game "<Rayman 2 folder>" --level Learn_10 [--start new|portal|intro] [--save 1|2|3] [--story-bits 1095,1143]
             [--keys <name:from-to,...>] [--camera x,y,z,yaw,pitch]
 ```
 
@@ -135,6 +137,13 @@ waiting); the default starts as if the level were reached from the Hall of Doors
 story bits at load, `--keys` holds keys on schedule as in `ortool run`, and `--camera-log <file>`
 writes the camera's position every tick as CSV. Without `--camera` it plays seen through the
 game's camera.
+
+More options: `--start intro` also plays the level's opening scene on a new game (`Learn_10`,
+diagnostic). `--loading-screens off` cuts straight between levels instead of showing the loading
+picture. `--autosave on|off` sets autosave for the `--save` slot (or slot 1). For reproducible
+captures, `--place x,y,z,yaw[@seconds]` puts Rayman at a spot at load or at that time,
+`--entry <level>,<reason>` passes procedure 343's arrival bytes, and `--window-size <w>x<h>` sets
+the window size at start.
 
 On first start without `--game`, a folder picker asks for your Rayman 2 folder and remembers it.
 It opens The Woods of Light (`Learn_10`), or the level given with `--level`, seen from where the
@@ -207,6 +216,9 @@ ortool brain "<game folder>" <level> [node|block+offset] The scripts of one acto
 ortool run "<game folder>" <level> <ticks> [node] [keys] Runs the level's scripts for that many 60 Hz ticks and lists what changed (keys held as Up:60-200,A:100-110)
 ortool camrun "<game folder>" <level> <ticks> <keys> The same run, with the game camera's blocks and view each tick
 ortool input "<game folder>" <level>        The input actions and the keys each one tests
+ortool floor "<game folder>" <level> <x> <y> Every collision surface over or under a point: height, normal, flags, sector
+ortool save <slot>                          Decode one of our save slots (needs OPENRAYMAN_GAME_DIR; or: save "<folder>" <slot>)
+ortool mksave <level> <slot> [--story-bits a,b,...] Write a mock save slot (needs OPENRAYMAN_GAME_DIR)
 ortool refs "<game folder>" <level> <block> <hexoff> Every pointer that leads to this spot, walked backwards
 ortool mesh "<game folder>" <level> <block> <hexoff> What a physical object shows: sprites, elements, material colours
 ortool peek "<game folder>" <level> <block> <hexoff> <words> Raw words at a memory spot

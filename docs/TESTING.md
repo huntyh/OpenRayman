@@ -57,6 +57,7 @@ right corner (and "RECORDING" in the title) shows it is on. Each recording is a 
   (node, hidden/active, flags, state, animation, frame, position);
 - `rayman.txt`: Rayman and the keys held, every tick (the `--trace` format);
 - `sounds.txt`: each actor sound as it starts (node, gain, pan, distance), and every half second each actor still sounding ("sounding" lines: loops started before the recording);
+- `floor.txt`: each tick Rayman was on the ground and the floor search let go of it, with his position, the range searched and what an unfiltered search finds there (`OPENRAYMAN_FLOOR_LOG=<file>` writes the same file without a recording);
 - `info.txt`: level, the tick it started at, whether pictures are on;
 - `tick<n>.bmp` with Shift+F10.
 
@@ -280,8 +281,8 @@ $env:OPENRAYMAN_SAVE_DIR = "$PWD/build/menu2-saves"
 - [ ] Options > Display: switch Windowed / Borderless / Exclusive, choose a resolution
       and refresh in Exclusive, restart and check persistence. Borderless fills the desktop.
       Check all Options pages at 1280x720 and 960x720: no cursor overlaps Language or values.
-      Exclusive was rejected by Windows in the agent session (DISP_CHANGE_FAILED); verify
-      successful switching in the normal desktop session. A failed edit restores the prior mode.
+      Check this: Windows refused Exclusive switching on one machine so far (DISP_CHANGE_FAILED);
+      make sure the toggle works on yours. A failed edit restores the prior mode.
 - [ ] Type a9z on New Game: A9Z, no fourth character; accents/punctuation ignored.
       Backspace deletes, Enter confirms, Space does not confirm. Arrows/pad still pick letters.
       On Android verify the keyboard opens/closes with the name screen and Back acts as Esc.
@@ -295,7 +296,7 @@ $env:OPENRAYMAN_SAVE_DIR = "$PWD/build/menu2-saves"
       select/confirm; dragging/cancelling and additional fingers do not activate entries.
 
 
-### Menu round 3 review (cards #143, #148, #25)
+### Menu round 3 review (cards #143, #148)
 
 - [ ] In Load and Delete, select Back with Up/Down, then Enter. Hover/click and
       tap it too: the butterfly should land on it and it should return just like
@@ -314,10 +315,8 @@ $env:OPENRAYMAN_SAVE_DIR = "$PWD/build/menu2-saves"
       with a red Enter. All should fit. Android touch/keyboard still needs a
       device check.
 
-`python tools/menu3_captures.py` reproduces the agent's screenshots in the OS
-temporary folder/openrayman-menu3. It isolates APPDATA and saves in the worktree's
-build folder. Its Load/Delete fixtures are display-only empty saves; do not load
-them. For an interactive check create valid synthetic slots in a separate folder:
+The agent's screenshots for this review were made with a small capture script that isn't in the
+repository. To check by hand, create valid synthetic slots in a separate folder:
 
 ```powershell
 $env:APPDATA = Join-Path $PWD 'build/menu3-review-appdata'

@@ -18,7 +18,8 @@ came from. Update this whenever a format is added or corrected.
 decompilations, exports, working notes) point to the maintainer's own working folder. They are not
 published because they contain game data or are derived from `Rayman2.exe`. They show where a finding
 came from. To check a finding yourself, use the tools the note names (`ortool`, `tools/r2live.py`,
-`tools/r2record.py`) or a decompiler on your own copy of the game.
+`tools/r2record.py`) or a decompiler on your own copy of the game. Paths under `build/helpers/` are
+the maintainer's local helper outputs as well; `build/` is not in the repository.
 
 ## Summary
 
@@ -39,7 +40,7 @@ came from. To check a finding yourself, use the tools the note names (`ortool`, 
 | Input | inside `Fix.gpt`, SNA | Input actions and their key expressions; joystick kinds partly, 17..32 not yet | `input.cc` |
 | PTX | `Fix.ptx`, `<Level>.ptx` | Texture slots and names; trailing values unknown | `texture_table.cc` |
 | Scripts (AI) | inside SNA | Brains, models, behaviours, reflexes, macros, variables, script nodes, dialogs and the story bit table; keywords and operators named | `brain.cc`, `script_text.cc` |
-| BNM sound banks | `World/Sound/*.bnm` | Reader complete for effects and themes; effects play (`src/audio/sound_player`), music themes not yet | `bnm_bank.cc` |
+| BNM sound banks | `World/Sound/*.bnm` | Reader complete for effects and themes; effects and music themes play (`src/audio/sound_player`) | `bnm_bank.cc` |
 | SND | `<Level>.snd`, `Fix.snd` | Pair list understood; see [formats/sound.md](formats/sound.md) | |
 
 ## The docs, one line each
