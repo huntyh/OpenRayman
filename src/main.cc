@@ -301,6 +301,7 @@ namespace
 		std::vector<std::optional<std::size_t>> generated_entry; // per pool slot
 		bool scripts = true;
 		double script_clock = 0;                 // seconds not yet run as ticks
+		int fast_forward = 1;                    // F12 held: the game runs this many times faster (testing)
 		std::string actor_note;           // the state last picked with F4/F5, shown in the title
 		// F10 (Shift+F10 with small pictures): a debug recording of what happens, for the agent to
 		// read afterwards. A folder next to the program: every drawn frame (camera, every actor's
@@ -1167,7 +1168,7 @@ namespace
 			a.script_clock -= tick;
 			// A slow frame runs at most a few ticks and lets the rest go, so the game slows down
 			// instead of falling further behind. A long --time at load may run up to 10 minutes.
-			if(++ticks > (a.screenshot || a.last_frame == 0 ? 36000 : 4))
+			if(++ticks > (a.screenshot || a.last_frame == 0 ? 36000 : 4 * a.fast_forward))
 			{
 				a.script_clock = 0;
 				break;
@@ -3477,11 +3478,14 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 		// until it fades out (the portal pull is settled before its first frame, load_level), so
 		// what starts on arrival, such as the save Lum's 4.5 s, starts when it can be seen
 		// (user, 2026-11-16).
+		// Holding F12 fast-forwards the whole game 8x (scripts, animations, cutscenes): a testing aid
+		// for scenes that have to be replayed often (user, 2026-11-20). Not the cutscene skip (#159).
+		a.fast_forward = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F12] && !menu_open(a) ? 8 : 1;
 		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out))
 		{
-			a.animation_time += dt;
+			a.animation_time += dt * a.fast_forward;
 			game::profiler::scope timed(game::profiler::zone::scripts);
-			run_scripts(a, dt);
+			run_scripts(a, dt * a.fast_forward);
 		}
 		if(a.vm && a.vm->quit_requested) return SDL_APP_SUCCESS;
 		// The scripts just asked for another level: fade its loading picture in first; the level

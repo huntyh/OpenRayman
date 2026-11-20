@@ -39,6 +39,13 @@ variables 21, 27, 35 and 87 (`--trace-vars 21,27,35` before `--trace` picks othe
 every tick, in the same format as `tools/r2live.py` writes for the real game. The two can be compared with
 `python tools/trace_compare.py <real log> <our log>`. A later level in the same run starts a new section.
 
+### F12: fast-forward
+
+Hold **F12** while the game runs to play everything 8× faster: scripts, animations, cutscenes,
+dialog timers. It's a testing aid for scenes you have to sit through again and again, like the
+Jail_20 opening. Sounds still play, just more of them at once. Text boxes that wait for Space still
+wait. It does nothing while a menu is open. This isn't the real cutscene skip (card #159).
+
 ### F10: record just the moment something goes wrong
 
 While the game runs (playing or flying), press **F10** to start a debug recording and **F10** again to
