@@ -950,7 +950,9 @@ namespace
 			// Lums, cages) the menu only inherited; keep what the menu's own scripts set.
 			for(std::size_t i = 0; i < a.carried_story->size() && i < a.menu_inherited_story.size(); i++)
 				(*a.carried_story)[i] &= ~a.menu_inherited_story[i];
-			if(a.menu_boot_general) a.carried_general = a.menu_boot_general;
+			// The general block as the exe starts a new game (designer values reset, health 15/30),
+			// the same one the New Game slot was written with.
+			a.carried_general = openrayman::game::new_game_general(*a.vm, a.registry);
 		}
 		a.level_progress[a.level_index] = openrayman::game::capture_save_entries(*a.live, a.registry.level, a.registry.level_size);
 		if(a.saves->loaded)

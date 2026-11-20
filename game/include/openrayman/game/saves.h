@@ -56,6 +56,10 @@ namespace openrayman::game
 	// the general block, so a plain capture would bring those bits back into the new game.
 	std::vector<std::byte> capture_boot_general(interpreter& vm, std::span<const std::uint32_t> fix_actors,
 		std::span<const std::uint32_t> inherited, const save_registry& registry);
+	// The general block a new game starts with (0x4054D0 -> 0x47D9C0 -> 0x466950 resets designer
+	// values at the next level change): the registered variables at their initial values, Rayman's
+	// health 15 of 30 (menu behaviour 16). Written to a New Game slot and carried into Jail_10.
+	std::vector<std::byte> new_game_general(interpreter& vm, const save_registry& registry);
 	// Restore registered bytes before the first actor tick. A missing level file leaves that
 	// level at its initial state; a missing general file or malformed save is an error.
 	void apply_save_entries(interpreter& vm, const scene& tree, std::span<const save_entry> entries,

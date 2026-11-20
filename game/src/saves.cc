@@ -89,6 +89,29 @@ namespace openrayman::game
 		return result;
 	}
 
+	std::vector<std::byte> new_game_general(interpreter& vm, const save_registry& registry)
+	{
+		auto general = capture_save_entries(vm.memory(), registry.general, registry.general_size);
+		auto& m = vm.memory();
+		for(const auto& e : registry.general)
+		{
+			if(e.standard_offset)
+			{
+				// Menu behaviour 16 sets Rayman's health/max to 15/30 on continue.
+				if(*e.standard_offset == 0x21) general[e.offset] = std::byte(15);
+				if(*e.standard_offset == 0x22) general[e.offset] = std::byte(30);
+				continue;
+			}
+			auto mind = m.u32(m.u32(e.actor.address() + 0x0C));
+			auto vars = m.u32(mind + 0x0C);
+			auto initial = m.u32(vars + 4);
+			if(!initial) initial = m.u32(m.u32(m.u32(mind) + 8));
+			auto source = initial + e.address - m.u32(vars + 8);
+			std::ranges::copy(m.span(source, e.size), general.begin() + e.offset);
+		}
+		return general;
+	}
+
 	void apply_save_entries(interpreter& vm, const scene& tree, std::span<const save_entry> entries,
 		std::span<const std::byte> bytes, std::size_t expected_size)
 	{
@@ -352,29 +375,8 @@ namespace openrayman::game
 		auto save_game = [=, &vm](unsigned index, unsigned slot, std::uint32_t actor) {
 				try
 				{
-					auto general = capture_save_entries(vm.memory(), registry.general, registry.general_size);
-					if(index == 93)
-					{
-						// 0x4054D0 -> 0x47D9C0 -> 0x466950 resets designer values at
-						// the following level change. Save those values for the new slot now.
-						auto& m = vm.memory();
-						for(const auto& e : registry.general)
-						{
-							if(e.standard_offset)
-							{
-								// Menu behaviour 16 sets Rayman's health/max to 15/30 on continue.
-								if(*e.standard_offset == 0x21) general[e.offset] = std::byte(15);
-								if(*e.standard_offset == 0x22) general[e.offset] = std::byte(30);
-								continue;
-							}
-							auto mind = m.u32(m.u32(e.actor.address() + 0x0C));
-							auto vars = m.u32(mind + 0x0C);
-							auto initial = m.u32(vars + 4);
-							if(!initial) initial = m.u32(m.u32(m.u32(mind) + 8));
-							auto source = initial + e.address - m.u32(vars + 8);
-							std::ranges::copy(m.span(source, e.size), general.begin() + e.offset);
-						}
-					}
+					auto general = index == 93 ? new_game_general(vm, registry)
+						: capture_save_entries(vm.memory(), registry.general, registry.general_size);
 
 					auto levels = index == 93 ? std::map<std::string, std::vector<std::byte>>{} : session->levels;
 					levels[level] = capture_save_entries(vm.memory(), registry.level, registry.level_size);

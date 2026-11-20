@@ -620,3 +620,34 @@ TEST_CASE("real data: story bits live in the general block")
 	CHECK(game::story_has(vm.story_words(fix), 1396)); // the live Menu keeps the bit
 	CHECK(game::capture_save_entries(memory, registry.general, registry.general_size) == after);
 }
+
+TEST_CASE("real data: a new game's general block has starting health and no story from a previous game")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Menu");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto registry = read_save_registry(files.memory, header, tree);
+	game::live_memory memory(files.memory);
+	game::interpreter vm(memory, header.main_actor->address());
+	std::vector<std::uint32_t> fix;
+	for(const auto& placed : header.placements) fix.push_back(placed.super_object.address());
+	auto clean = game::new_game_general(vm, registry);
+	// The menu reached from a played game: health and story carried over (user, 2026-11-20).
+	vm.set_story_bit(fix, 1091);
+	vm.set_story_bit(fix, 1396);
+	bool health = false;
+	for(const auto& e : registry.general)
+		if(e.standard_offset && (*e.standard_offset == 0x21 || *e.standard_offset == 0x22))
+		{
+			auto standard = memory.u32(e.actor.address() + 4);
+			memory.write<std::uint8_t>(standard + *e.standard_offset, 77);
+			health = true;
+		}
+	CHECK(health);
+	auto fresh = game::new_game_general(vm, registry);
+	CHECK(fresh == clean);
+	for(const auto& e : registry.general)
+		if(e.standard_offset && *e.standard_offset == 0x21) CHECK(fresh[e.offset] == std::byte(15));
+}
