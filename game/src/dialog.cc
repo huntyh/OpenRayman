@@ -82,7 +82,8 @@ namespace openrayman::game
 			if(base)
 			{
 				float advance = width != 0 ? width : dialog.widths[std::size_t(*base)];
-				result.glyphs.push_back({*base + offset, byte, x, y, size, advance * size, count < dialog.revealed, screen_colour});
+				result.glyphs.push_back({*base + offset, byte, x, y, size, advance * size, count < dialog.revealed, screen_colour,
+					dialog.flash_character != 0 && unsigned(count + 1) == dialog.flash_character});
 				x += advance * size;
 			}
 			++count;

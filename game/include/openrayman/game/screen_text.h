@@ -37,7 +37,7 @@ namespace openrayman::game
 			std::uint8_t alpha = 0;    // +0x10
 			std::uint8_t wobble = 0;   // +0x12: non-zero pulses glyph height
 			std::uint8_t flags = 0;    // +0x13
-			std::uint8_t word = 0;     // +0x14: the word index being flashed
+			std::uint8_t word = 0;     // +0x14: one-based character index being flashed
 			std::uint8_t colour = 0;   // +0x18: 0 default, 1..2 red, 3 yellow
 			std::uint32_t owner = 0;   // ours: the actor (super object) whose script set the slot up
 		};

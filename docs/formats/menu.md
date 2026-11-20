@@ -185,10 +185,10 @@ Fields, from the setter code (0x465A50, 0x465AA0, 0x465BE0):
 | +0x04 | screen X (`param_2[1]`) |
 | +0x08 | screen Y (`param_2[2]`) |
 | +0x0C | size / scale, a float (`param_2[3]`) |
-| +0x10 | alpha, 0..255; the drawing pass halves it while a word is flashing |
+| +0x10 | alpha, 0..255; the drawing pass halves it for the selected character |
 | +0x12 | pulse flag: non-zero expands and contracts each glyph on a sine |
-| +0x13 | flag byte: 0x01 alpha ramping in, 0x02 ramping out, 0x04 flash the current word, 0x08 shake, 0x10 colour mode set; the setters clear single bits with 0xEF / 0xF7 / 0xFB |
-| +0x14 | the word index being flashed, compared with the running word counter |
+| +0x13 | flag byte: 0x01 alpha ramping in, 0x02 ramping out, 0x04 flash a character, 0x08 shake, 0x10 colour mode set; the setters clear single bits with 0xEF / 0xF7 / 0xFB |
+| +0x14 | one-based character index being flashed |
 | +0x18 | colour mode: 0 default, 1..2 red, 3 yellow |
 
 The bytes at +0x11 and past +0x19 are not read by anything found yet.
@@ -204,7 +204,7 @@ the procedure index, so the branches carry the constants 0x1F9, 0x1FA and 0x1FB:
   beside it — the slot's +0x10 byte, the alpha field. It also zeroes the wobble and flag bytes.
 - **506** (`0x1FA`, `FUN_00465AA0`) = `(slot, what, value)`: the field setter. It switches on an
   integer `what`: 0 sets the alpha, 1 the flash flag, 2/3 the colour mode, 4 the size, 5 the flash
-  word index (and flag bit 0x04), 6 the shake flag, 7 a three-way mode that sets flag bit 0x10.
+  character index (and flag bit 0x04), 6 the shake flag, 7 a three-way mode that sets flag bit 0x10.
 - **507** (`0x1FB`, `FUN_00465BE0`) = `(slot, index, character)`: writes **one character** into the
   slot's buffer at that index.
 
@@ -239,8 +239,7 @@ The text is a plain byte string plus **inline control codes**, all introduced by
 | `/O:<colour>:` | colour code: 0 and 600 are the default blue (0x6E, 0xBE, 0xFF), 200 is red (0xFA, 0x46, 0x46), 400 is yellow (0xFF, 0xFF, 0x78) |
 | `/c:` | toggles a colour/state flag |
 
-Between codes, each character advances by a slot-size-dependent fixed width. Spaces advance by 60% of that width; punctuation is vertically offset as described below. A space moves the pen back and starts a new word (the word counter is what `/L` and the
-flash effect use).
+Between codes, each character advances by a slot-size-dependent fixed width. Spaces advance by 60% of that width; punctuation is vertically offset as described below. The flash counter counts each character including spaces, but excludes control codes.
 
 The glyph comes from `0x424E90(character)`: a font object's pointer at 0x4A727C holds an array of
 0x14-byte entries, one per character, each pointing at a texture. The object itself is part of the
@@ -735,6 +734,19 @@ same branch. This does not perform any save/delete/quit operation itself.
 Provenance: own reading of the installed Menu bytecode; replacement UI is ours.
 
 ## Keyboard save names (#74)
+
+### Name selection drawing (#105)
+
+Where this came from: own reading of the installed Menu node 6 bytecode and the
+GOG executable's 0x465AA0 and 0x4660B0, 2026-11-20. Rule 0d/01 +0x12FF4
+sets the selected slot to colour mode 3, then procedure 506 field 5 to var59+1;
+reflex rule +0x3792C updates that index when moving between the three characters.
+0x4660B0 counts characters from one, including spaces and excluding formatting
+commands. When flag 4 is set, it halves the selected glyph's alpha and pulses
+only that glyph; other glyphs keep the slot alpha and do not pulse. Slot colour
+mode remains the base gradient for the whole string, unless an inline /O code
+changes it. Thus the examined code does not establish a separate yellow colour
+for the selected character: a matched visual comparison remains necessary.
 
 Own bytecode reading: Menu node 6 behaviours 7/8 with reflex 2 are name entry.
 Reflex +0x3792C cycles ASCII 48..57 and 65..90 and writes procedure 507 at

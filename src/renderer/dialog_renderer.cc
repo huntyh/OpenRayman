@@ -413,6 +413,7 @@ namespace openrayman
 					const auto* g = glyph_for(font, item.index);
 					if(!g) continue;
 					auto tint = *dialog.tint;
+					if(item.flashing) tint[3] = float(int(tint[3] * 255.0f) >> 1) / 255.0f;
 					if(item.screen_colour == 0 || item.screen_colour == 600) tint = {110/255.0f, 190/255.0f, 1, tint[3]};
 					else if(item.screen_colour == 200) tint = {250/255.0f, 70/255.0f, 70/255.0f, tint[3]};
 					else if(item.screen_colour == 400) tint = {1, 1, 120/255.0f, tint[3]};
@@ -423,8 +424,9 @@ namespace openrayman
 					x0 = dialog.edge && !layout.centred ? to_edge(x0, (left + layout.width * 0.5f) * 0.64f) : block(x0);
 					float x1 = x0 + item.advance * 0.64f * area;
 					// 0x4660B0 retains the slot's floating-point coordinates on both axes.
-					float y0 = (dialog.y + item.y + offset - dialog.pulse) * 0.48f;
-					float y1 = (dialog.y + item.y + offset + glyph_height + dialog.pulse) * 0.48f;
+					float pulse = dialog.flash_character ? (item.flashing ? dialog.flash_pulse : 0) : dialog.pulse;
+					float y0 = (dialog.y + item.y + offset - pulse) * 0.48f;
+					float y1 = (dialog.y + item.y + offset + glyph_height + pulse) * 0.48f;
 					// 0x429670 passes white at the upper corners and the slot colour
 					// at the lower corners to GLI_DRV_vSendSpriteToClipWithCol.
 					SDL_FColor top{1, 1, 1, tint[3] * dialog.alpha}, bottom{tint[0], tint[1], tint[2], tint[3] * dialog.alpha};
