@@ -592,3 +592,31 @@ TEST_CASE("real data: save before abandoning and clear the active slot only on c
   std::filesystem::remove_all(root);
  }
 }
+
+TEST_CASE("real data: story bits live in the general block")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Menu");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto registry = read_save_registry(files.memory, header, tree);
+	game::live_memory memory(files.memory);
+	game::interpreter vm(memory, header.main_actor->address());
+	std::vector<std::uint32_t> fix;
+	for(const auto& placed : header.placements) fix.push_back(placed.super_object.address());
+	auto before = game::capture_save_entries(memory, registry.general, registry.general_size);
+	vm.set_story_bit(fix, 1396);
+	CHECK(game::story_has(vm.story_words(fix), 1396));
+	auto after = game::capture_save_entries(memory, registry.general, registry.general_size);
+	CHECK(before != after);
+	// New Game after playing: the Menu inherited 1396 from the game it was reached from. The boot
+	// snapshot New Game carries on must not hold it (full Lum HUD, Learn_10 as a revisit, user 2026-11-20).
+	auto inherited = vm.story_words(fix);
+	for(auto& w : inherited) w = 0;
+	inherited[(1396 - 1) / 32] = 1u << ((1396 - 1) % 32);
+	auto boot = game::capture_boot_general(vm, fix, inherited, registry);
+	CHECK(boot == before);
+	CHECK(game::story_has(vm.story_words(fix), 1396)); // the live Menu keeps the bit
+	CHECK(game::capture_save_entries(memory, registry.general, registry.general_size) == after);
+}

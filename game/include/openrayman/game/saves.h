@@ -51,6 +51,11 @@ namespace openrayman::game
 	std::optional<unsigned> read_language(const std::filesystem::path& folder);
 	bool write_language(const std::filesystem::path& folder, unsigned language);
 	std::vector<std::byte> capture_save_entries(const live_memory& memory, std::span<const save_entry> entries, std::size_t size);
+	// The general block as the Menu level boots it for New Game: the live block with the story bits in
+	// `inherited` (what the Menu only carried over from a game) taken out. The story words are part of
+	// the general block, so a plain capture would bring those bits back into the new game.
+	std::vector<std::byte> capture_boot_general(interpreter& vm, std::span<const std::uint32_t> fix_actors,
+		std::span<const std::uint32_t> inherited, const save_registry& registry);
 	// Restore registered bytes before the first actor tick. A missing level file leaves that
 	// level at its initial state; a missing general file or malformed save is an error.
 	void apply_save_entries(interpreter& vm, const scene& tree, std::span<const save_entry> entries,
