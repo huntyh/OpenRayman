@@ -958,6 +958,13 @@ namespace
 			// The general block as the exe starts a new game (designer values reset, health 15/30),
 			// the same one the New Game slot was written with.
 			a.carried_general = openrayman::game::new_game_general(*a.vm, a.registry);
+			// Health as Fix boots it (12/30: Rayman starts hurt in his cell), not the 15/30 menu
+			// behaviour 16 writes into the New Game slot for a later Continue. A fresh launch had 12,
+			// the reset gave 15 (user, 2026-11-21).
+			if(a.menu_boot_general && a.menu_boot_general->size() == a.carried_general->size())
+				for(const auto& e : a.registry.general)
+					if(e.standard_offset && (*e.standard_offset == 0x21 || *e.standard_offset == 0x22))
+						std::copy_n(a.menu_boot_general->begin() + e.offset, e.size, a.carried_general->begin() + e.offset);
 		}
 		a.level_progress[a.level_index] = openrayman::game::capture_save_entries(*a.live, a.registry.level, a.registry.level_size);
 		if(a.saves->loaded)
