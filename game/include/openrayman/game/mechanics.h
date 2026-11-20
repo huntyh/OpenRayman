@@ -56,17 +56,20 @@ namespace openrayman::game
 		// height in [bottom, top], or nothing: the surface of the pond the actor is in (0x43F510).
 		std::optional<surface_hit> water_at(float x, float y, float top, float bottom) const;
 
-		// How far (x, y) must move to take a vertical cylinder of `radius` out of every wall (a
-		// triangle steeper than 60°, not water) it overlaps between `bottom` and `top`; 0 when it is
-		// free. Corners of two walls resolve over a few passes.
 		struct wall_hit
 		{
 			std::array<float, 3> point{}, normal{};
 			std::uint32_t material = 0, actor = 0;
 		};
-		// A climber's body sphere resolves climbable walls.
-		std::array<float, 2> wall_push(float x, float y, float bottom, float top, float radius,
-			wall_hit* contact = nullptr, bool holding_wall = false) const;
+		// Horizontal correction for a sphere overlapping steep solid triangles. Contacts
+		// below bottom are ignored. With contact supplied, report just the nearest overlap and its push.
+		std::array<float, 2> wall_push(const std::array<float, 3>& centre, float radius, float bottom,
+			wall_hit* contact = nullptr, bool climbing = false) const;
+
+		// Clearance against other faces in the specialized wall-hold resolver. A separate
+		// grip sphere handles climbable scenery when holding_wall is set.
+		std::array<float, 2> wall_hold_push(float x, float y, float bottom, float top, float radius,
+			wall_hit* contact, bool holding_wall) const;
 
 		// The first surface the segment from `start` to `end` meets (water and 0x8000 surfaces let
 		// it through), with the point it meets it at, or nothing (0x474780 over the level geometry).

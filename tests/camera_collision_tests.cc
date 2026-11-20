@@ -68,13 +68,13 @@ TEST_CASE("collision query views exclude scenery outside the collision sector li
 	CHECK(scoped.floor_at(1, 0, 3, -1)->height == 0);
 	CHECK_FALSE(scoped.water_at(1, 0, 3, -1));
 	CHECK_FALSE(scoped.first_hit({ 1, 0, 1 }, { -1, 0, 1 }));
-	CHECK(scoped.wall_push(0.1f, 0, 0.5f, 1.5f, 0.5f) == std::array<float, 2>{0, 0});
+	CHECK(scoped.wall_push({ 0.1f, 0, 1 }, 0.5f, 0.5f) == std::array<float, 2>{0, 0});
 	CHECK_FALSE(scoped.sphere_touch({ 0.1f, 0, 1 }, 0.5f, 0));
 	auto joined = world.in_sectors(neighbours);
 	CHECK(joined.floor_at(1, 0, 3, -1)->height == 2);
 	CHECK(joined.water_at(1, 0, 3, -1).has_value());
 	CHECK(joined.first_hit({ 1, 0, 1 }, { -1, 0, 1 }).has_value());
-	CHECK(joined.wall_push(0.1f, 0, 0.5f, 1.5f, 0.5f)[0] > 0);
+	CHECK(joined.wall_push({ 0.1f, 0, 1 }, 0.5f, 0.5f)[0] > 0);
 	CHECK(joined.sphere_touch({ 0.1f, 0, 1 }, 0.5f, 0).has_value());
 	// Selecting a view must not change the original or an earlier view.
 	CHECK(scoped.floor_at(1, 0, 3, -1)->height == 0);

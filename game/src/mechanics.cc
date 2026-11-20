@@ -51,19 +51,18 @@ namespace openrayman::game
 		// How far a grounded actor follows the floor down (slopes, steps) instead of falling, and how
 		// far up it climbs onto one. Ours: the exe works with the actor's collision spheres.
 		constexpr float follow_down = 0.3f, climb_up = 0.5f, foot_radius = 0.5f;
-		// How tall the cylinder walls push out of is, above the step height.
+		// Vertical extent of water immersion and of clearance in the wall-hold resolver.
 		constexpr float body_height = 1.8f;
 		// How high a ceiling stops a jump: the top of Rayman's ears. The body (1.8) let the ears
 		// through the Learn_10 bridge, which the game never does (user, 2026-11-02); tuned by eye.
 		constexpr float head_height = 2.2f;
 		constexpr float wall_touch = 0.05f; // how near a wall counts as touching it
+		constexpr float grip_height = 0.9f, grip_reach = 0.45f;
 		constexpr float floor_normal = 0.5f; // cos 60°, the support limit of 0x43A260
 
 		using vec = std::array<float, 3>;
 
-		// The part of a triangle between two heights (a convex polygon of up to five corners, empty when
-		// the triangle lies wholly above or below): a wall leaning over the floor only stands where
-		// it crosses the body, not over its whole footprint (the overhang at the Learn_10 cave mouth).
+		// Height and footprint queries for the separate wall-hold resolver.
 		std::vector<vec> height_slice(const collision_triangle& t, float bottom, float top)
 		{
 			std::vector<vec> poly(t.corners.begin(), t.corners.end());
@@ -369,8 +368,9 @@ namespace openrayman::game
 		}
 
 		// The point of a triangle nearest to p (by its regions: corners, edges, face).
-		vec closest_on_triangle(const vec& p, const vec& a, const vec& b, const vec& c)
+		vec closest_on_triangle(const vec& p, const vec& a, const vec& b, const vec& c, bool* face = nullptr)
 		{
+			if(face) *face = false;
 			vec ab = vsub(b, a), ac = vsub(c, a), ap = vsub(p, a);
 			float d1 = vdot(ab, ap), d2 = vdot(ac, ap);
 			if(d1 <= 0 && d2 <= 0)
@@ -392,6 +392,7 @@ namespace openrayman::game
 			float va = d3 * d6 - d5 * d4;
 			if(va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0)
 				return vadd(b, vmul(vsub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6))));
+			if(face) *face = true;
 			float denom = 1.0f / (va + vb + vc);
 			return vadd(a, vadd(vmul(ab, vb * denom), vmul(ac, vc * denom)));
 		}
@@ -645,7 +646,68 @@ namespace openrayman::game
 		return found == m_geometry->cells.end() ? none : found->second;
 	}
 
-	std::array<float, 2> world_collision::wall_push(float x, float y, float bottom, float top, float radius,
+	std::array<float, 2> world_collision::wall_push(const vec& centre, float radius, float bottom,
+		wall_hit* contact, bool climbing) const
+	{
+		if(radius <= 0 || centre[2] + radius <= bottom || empty())
+			return {};
+		vec position = centre;
+		// Gather again after each correction so a push into the next cell can find its walls.
+		for(int pass = 0; pass < 3; pass++)
+		{
+			float nearest = radius * radius;
+			vec push{};
+			for(int x = int(std::floor((position[0] - radius) / cell)); x <= int(std::floor((position[0] + radius) / cell)); x++)
+				for(int y = int(std::floor((position[1] - radius) / cell)); y <= int(std::floor((position[1] + radius) / cell)); y++)
+				{
+					auto found = m_geometry->cells.find({ x, y });
+					if(found == m_geometry->cells.end()) continue;
+					for(auto i : found->second)
+					{
+						const auto& t = m_geometry->triangles[i];
+						if(std::abs(t.normal[2]) >= floor_normal || (t.flags & surface::no_contact))
+							continue;
+						const auto& [a, b, c] = t.corners;
+						if(std::min({ a[2], b[2], c[2] }) >= position[2] + radius ||
+							std::max({ a[2], b[2], c[2] }) < bottom ||
+							std::max({ a[2], b[2], c[2] }) <= position[2] - radius || !accepts(t))
+							continue;
+						const float plane = vdot(vsub(position, a), t.normal);
+						if(std::abs(plane) >= radius) continue;
+						bool face;
+						const vec local = closest_on_triangle({}, vsub(a, position), vsub(b, position),
+							vsub(c, position), &face);
+						const vec q = vadd(position, local);
+						if(q[2] < bottom) continue;
+						const vec offset = vmul(local, -1);
+						const float distance2 = vdot(offset, offset);
+						if(distance2 >= nearest) continue;
+						// The directed face test and finite edge test are separate in the exe.
+						// During a pull-up, 0x4377F0 discards the edge contact types as well.
+						if(face ? plane < 0 : climbing) continue;
+						const vec outward = face ? t.normal : offset;
+						const float horizontal = std::hypot(outward[0], outward[1]);
+						if(horizontal < 1e-6f) continue;
+						// Resolve at the same Z. At an edge, keep the sphere's narrower
+						// cross-section at the contact height instead of its full radius.
+						const float amount = face ? (radius - plane) / horizontal :
+							std::sqrt(std::max(0.0f, radius * radius - offset[2] * offset[2])) - horizontal;
+						if(amount <= 0) continue;
+						nearest = distance2;
+						push = { outward[0] * (amount / horizontal), outward[1] * (amount / horizontal), 0 };
+						if(contact)
+							*contact = { q, t.normal, t.material, m_actor_geometry ? std::uint32_t(t.node) : 0 };
+					}
+				}
+			if(contact) return { push[0], push[1] };
+			const vec next = vadd(position, push);
+			if(next == position) break;
+			position = next;
+		}
+		return { position[0] - centre[0], position[1] - centre[1] };
+	}
+
+	std::array<float, 2> world_collision::wall_hold_push(float x, float y, float bottom, float top, float radius,
 		wall_hit* contact, bool holding_wall) const
 	{
 		if(radius <= 0 || top <= bottom)
@@ -1344,17 +1406,6 @@ namespace openrayman::game
 			return a;
 		};
 		std::optional<world_collision::wall_hit> wall_grip;
-		auto wall_push = [&](float x, float y, float bottom, float top, float radius, world_collision::wall_hit* contact = nullptr) {
-			if(actors.empty()) return world.wall_push(x, y, bottom, top, radius, contact, wall_grip.has_value());
-			vec start{ x, y, 0 };
-			for(int pass = 0; pass < 3; pass++)
-				for(const world_collision* geometry : { &world, &actors })
-				{
-					auto push = geometry->wall_push(x, y, bottom, top, radius, contact, geometry == &world && wall_grip.has_value());
-					x += push[0]; y += push[1];
-				}
-			return std::array<float, 2>{ x - start[0], y - start[1] };
-		};
 		float dt = float(ms / 1000);
 		vec current = read_vec(m, t + 4), target = current;
 		// Where this mechanics left the actor last tick (the exe keeps it in the dynamics' previous
@@ -1569,20 +1620,19 @@ namespace openrayman::game
 				for(int i = 0; i < 3; i++)
 					d[std::size_t(i)] -= n[std::size_t(i)] * along;
 			set_move(d);
-			const float h = (m.u32(b + base::end_flags) & 0x10) ? 0.75f : std::max(0.45f, vlen(d) * 1.7320508f);
+			const float h = (m.u32(b + base::end_flags) & 0x10) ? 0.75f : std::max(grip_reach, vlen(d) * 1.7320508f);
 			const float steep = m.f32(b + 0x18);
 			const vec y_axis = axes[1];
 			auto holdable = [&](const world_collision::segment_hit& s) {
 				return std::abs(s.normal[2]) < steep && vdot(s.normal, y_axis) >= -0.707f;
 			};
-			const vec centre = vadd(target, vmul(axes[2], 0.9f));
+			const vec centre = vadd(target, vmul(axes[2], grip_height));
 			const float radius = body_radius(zone_spheres(m, actor));
 			if(auto wall = world.sphere_touch(centre, radius + h, climbable_wall, holdable))
 			{
 				const vec& w = wall->normal;
 				// Follow the contact plane at the sphere's radius, then resolve overlap with
-				// neighboring climbable triangles using the same sphere. The upright cylinder
-				// reaches above it and can push it out of grab range at a bend in the wall.
+				// neighboring climbable triangles using the same sphere, including at bends.
 				vec held_centre = vadd(centre, vmul(w, radius - vdot(vsub(centre, wall->point), w)));
 				for(int pass = 0; pass < 3; ++pass)
 				{
@@ -1629,9 +1679,7 @@ namespace openrayman::game
 			}
 		}
 
-		// Walls push the target out of them: the actor is a cylinder from the step height up to
-		// body_height (docs/formats/dynamics.md). Run before the floor search, so the floor under
-		// where the actor ends up is the one it lands on.
+		// Resolve the body sphere against walls before searching for support under the result.
 		vec wall_normal{};
 		world_collision::wall_hit wall_contact{};
 		const vec asked = move();
@@ -1651,25 +1699,85 @@ namespace openrayman::game
 		if(!swept && (flags & collides) && has_collision && !placed)
 		{
 			const float radius = body_radius(zones);
-			const float wall_bottom = climbing ? std::max(target[2] + climb_up, climb_height) : target[2] + climb_up;
-			std::array<float, 2> push{};
-			if(wall_bottom < target[2] + body_height)
-				push = wall_push(target[0], target[1], wall_bottom, target[2] + body_height, radius);
-			target[0] += push[0];
-			target[1] += push[1];
-			// Touching counts from a little further out, so an actor resting against a wall (pushed out
-			// to exactly its radius last tick) still reports it.
-			std::array<float, 2> touch{};
-			if(wall_bottom < target[2] + body_height)
-				touch = wall_push(target[0], target[1], wall_bottom, target[2] + body_height, radius + wall_touch, &wall_contact);
-			if(float l = std::sqrt(touch[0] * touch[0] + touch[1] * touch[1]); l > 1e-6f)
-				wall_normal = { touch[0] / l, touch[1] / l, 0.0f };
-			else if(wall_grip)
+			const bool holding = (flags & 0x40) && !(flags & 0x10);
+			vec offset{};
+			if(!holding)
+				offset = !zones.empty() && zones.front().radius == radius
+					? to_world(zones.front().centre) : vec{ 0, 0, radius };
+			const auto query_wall = [&](const world_collision& geometry, const vec& centre, float feet, float reach,
+				world_collision::wall_hit* contact = nullptr) {
+				const float bottom = climbing ? std::max(feet + climb_up, climb_height) : feet + climb_up;
+				if(holding)
+					return geometry.wall_hold_push(centre[0], centre[1], bottom, feet + body_height, reach, contact,
+						&geometry == &world && wall_grip.has_value());
+				return geometry.wall_push(centre, reach, bottom, contact, climbing);
+			};
+
+			// Keep the requested Z for the floor and ceiling solvers. Sample the path at
+			// intervals shorter than the sphere radius so a thin face cannot be crossed
+			// between overlap tests at running speed.
+			const vec travel = vsub(target, current);
+			const int steps = holding ? 1 : std::max(1, int(std::ceil(vlen(travel) / (radius * 0.5f))));
+			const int passes = actors.empty() || world.empty() ? 1 : 3;
+			const std::array geometries{ &world, &actors };
+			vec correction{};
+			for(int i = 1; i <= steps; i++)
 			{
-				wall_contact = *wall_grip;
-				const vec& n = wall_grip->normal;
-				if(float horizontal = std::hypot(n[0], n[1]); horizontal > 0)
-					wall_normal = {n[0] / horizontal, n[1] / horizontal, 0.0f};
+				const vec sample = i == steps ? target : vadd(current, vmul(travel, float(i) / float(steps)));
+				vec centre = vadd(vadd(sample, offset), correction);
+				for(int pass = 0; pass < passes; pass++)
+				{
+					const vec before = centre;
+					for(const auto* geometry : geometries)
+					{
+						const auto push = query_wall(*geometry, centre, sample[2], radius);
+						centre[0] += push[0];
+						centre[1] += push[1];
+						correction[0] += push[0];
+						correction[1] += push[1];
+					}
+					if(centre == before) break;
+				}
+			}
+			target = vadd(target, correction);
+			const vec centre = vadd(target, offset);
+
+			// The larger radius is for the report only. Select the nearest real contact,
+			// including its triangle normal and the owner of a moving surface.
+			float nearest = holding ? 0.0f : radius + wall_touch;
+			for(const auto* geometry : geometries)
+			{
+				world_collision::wall_hit hit{};
+				const auto touch = query_wall(*geometry, centre, target[2], radius + wall_touch, &hit);
+				const float length = std::hypot(touch[0], touch[1]);
+				if(length <= 1e-6f) continue;
+				// The hold query ranks its clearance by the size of the horizontal correction.
+				const float distance = holding ? -length : vlen(vsub(centre, hit.point));
+				if(distance >= nearest) continue;
+				nearest = distance;
+				wall_contact = hit;
+				wall_normal = { touch[0] / length, touch[1] / length, 0 };
+			}
+			if(wall_normal == vec{})
+			{
+				// Rayman's scripts read slot 2 before selecting the wall-hold resolver.
+				// Let its grip sphere find a nearby climbable face on the approach as well.
+				if(!wall_grip && !climbing && !(flags & 0x40) && vm && super_object == vm->main_actor())
+				{
+					const vec grip_centre = vadd(target, vmul(axes[2], grip_height));
+					const auto holdable = [&](const world_collision::segment_hit& s) {
+						return std::abs(s.normal[2]) < floor_normal && vdot(s.normal, axes[1]) >= -0.707f;
+					};
+					if(auto grip = world.sphere_touch(grip_centre, radius + grip_reach, climbable_wall, holdable))
+						wall_grip = world_collision::wall_hit{ grip->point, grip->normal, grip->material };
+				}
+				if(wall_grip)
+				{
+					wall_contact = *wall_grip;
+					const vec& n = wall_grip->normal;
+					if(float horizontal = std::hypot(n[0], n[1]); horizontal > 0)
+						wall_normal = { n[0] / horizontal, n[1] / horizontal, 0 };
+				}
 			}
 		}
 		const bool on_wall = wall_normal[0] != 0 || wall_normal[1] != 0;

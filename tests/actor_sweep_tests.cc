@@ -101,6 +101,80 @@ TEST_CASE("sphere sweep respects sectors, pass-through flags and actor surface o
 	REQUIRE(hit); CHECK(hit->actor == 456);
 }
 
+TEST_CASE("ordinary body sphere clears the Jail_20 chute edge and meets the same triangle face")
+{
+	collision_triangle wall;
+	wall.corners = { vec3{ 733.61127f, 152.70929f, 471.2969f },
+		vec3{ 711.21094f, 144.83376f, 455.36887f }, vec3{ 711.45154f, 145.23062f, 456.98914f } };
+	const auto& [a, b, c] = wall.corners;
+	const vec3 ab{ b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+	const vec3 ac{ c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+	vec3 n{ ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0] };
+	const float length = std::hypot(n[0], n[1], n[2]);
+	for(float& component : n) component /= length;
+	REQUIRE(n[1] > 0.9f);
+	wall.normal = n;
+	wall.material = 123;
+	const game::world_collision world({ wall });
+
+	CHECK(world.wall_push({ 710.38f, 144.98f, 456.18f }, 0.8f, 455.88f) == std::array<float, 2>{});
+	const vec3 face{ (a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3 };
+	game::world_collision::wall_hit hit;
+	const vec3 front{ face[0] + 0.4f * n[0], face[1] + 0.4f * n[1], face[2] + 0.4f * n[2] };
+	const auto push = world.wall_push(front, 0.8f, front[2] - 0.3f, &hit);
+	CHECK(push[0] * n[0] + push[1] * n[1] == doctest::Approx(0.4f).epsilon(0.001));
+	CHECK(hit.normal == n);
+	CHECK(hit.material == 123);
+	for(int i = 0; i < 3; i++) CHECK(hit.point[i] == doctest::Approx(face[i]).epsilon(0.00001));
+
+	const vec3 back{ face[0] - 0.4f * n[0], face[1] - 0.4f * n[1], face[2] - 0.4f * n[2] };
+	CHECK(world.wall_push(back, 0.8f, back[2] - 0.3f) == std::array<float, 2>{});
+}
+
+TEST_CASE("ordinary wall sphere resolves finite edges and applies pull-up and grip filters")
+{
+	collision_triangle wall;
+	wall.corners = { vec3{ 0, -2, 1 }, vec3{ 0, 0, -2 }, vec3{ 0, 2, 1 } };
+	wall.normal = { 1, 0, 0 };
+	wall.flags = 0x40; // climbable wall
+	const game::world_collision world({ wall });
+
+	// The centre is behind the plane but above the triangle, so the top edge can touch.
+	game::world_collision::wall_hit hit;
+	const vec3 centre{ -0.1f, 0, 1.3f };
+	CHECK(world.wall_push(centre, 0.8f, 0.9f, &hit)[0] == doctest::Approx(0.1f - std::sqrt(0.55f)));
+	CHECK(hit.point == vec3{ 0, 0, 1 });
+	CHECK(hit.normal == wall.normal);
+	CHECK(world.wall_push(centre, 0.8f, 1.1f) == std::array<float, 2>{});
+	CHECK(world.wall_push(centre, 0.8f, 0.9f, nullptr, true) == std::array<float, 2>{});
+	CHECK(world.wall_hold_push(centre[0], centre[1], 0.9f, 1.8f, 0.8f, nullptr, true) == std::array<float, 2>{});
+
+	// A tangent corner above the body cannot invent a horizontal correction.
+	CHECK(world.wall_push({ 0, 2, 1.8f }, 0.8f, 0.9f) == std::array<float, 2>{});
+}
+
+TEST_CASE("ordinary actor substeps across a thin wall and reports slot 2")
+{
+	projectile p;
+	p.m.write<std::uint32_t>(p.base + 0xC, 4 | 0x4000); // full dynamics
+	p.m.write(p.transform + 4, vec3{ -2, 0, 0 });
+	p.m.write(p.base + 0x7C, vec3{ -2, 0, 0 });
+	p.m.write(p.base + 0x24, vec3{ 4, 0, 0 });
+	collision_triangle wall;
+	wall.corners = { vec3{ 0, -5, -5 }, vec3{ 0, 0, 8 }, vec3{ 0, 5, -5 } };
+	wall.normal = { -1, 0, 0 };
+	wall.material = 123;
+	wall.node = 456;
+	p.move(game::world_collision({ wall }, true));
+	CHECK(p.m.f32(p.transform + 4) == doctest::Approx(-0.25f));
+	CHECK(p.m.u32(p.report + 4) == 4);
+	const auto slot = p.report + 8 + 2 * 0x28;
+	CHECK(p.m.f32(slot + 4) == -1);
+	CHECK(p.m.f32(slot + 0x10) == 0);
+	CHECK(p.m.u32(slot + 0x20) == 123);
+	CHECK(p.m.u32(slot + 0x24) == 456);
+}
+
 TEST_CASE("basic actor crossing a thin floor stops its offset sphere and reports contact")
 {
 	projectile p;

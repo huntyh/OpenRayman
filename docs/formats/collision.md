@@ -128,8 +128,9 @@ runtime's removal list supplies that check. Self-collision is excluded.
 
 These actor contacts enter the same floor/wall classification as scenery (0x43EEC0, 0x43F510).
 OpenRayman now includes actor **triangles** in its floor, wall, ceiling and water queries, using
-the existing disc/cylinder approximation. The ground contact slots keep the owning actor's super
-object at entry +0x24 as well as its material and world normal. Receiving spheres are approximated
+floor probes and the ordinary wall body sphere described in [dynamics.md](dynamics.md). The ground
+contact slots keep the owning actor's super object at entry +0x24 as well as its material and world
+normal. Receiving spheres are approximated
 by triangles (see the Fairy Glade example below); boxes and capsules are not yet actor surfaces.
 Ledge probes still use scenery only.
 

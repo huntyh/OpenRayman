@@ -125,44 +125,49 @@ inspection of the installed executable and capstone at 0x436A30, 2026-11-08.
   ended on the very edge, user report); 0x80 and 0x100 aren't used yet. State procedures install
   the requested state's mechanics immediately, before subsequent script calls (0x472345).
 
-The exe finds contacts with the actor's collision spheres and picks the nearest. We treat the actor
-as a small disc (Rayman spawns 12 cm off the grass edge in Learn_10) and look straight down for a triangle that faces up (at most 60° from flat), preferring the actor's origin and using rim probes when it has no support,
-following the floor up to 0.3 units down while grounded. Water surfaces aren't floors. Walls stop
-the actor too, as a cylinder: a triangle steeper than 60° (`|normal.z| < 0.5`, not water) that meets
-the height from 0.5 (the step it can climb) to 1.8 above the target pushes it horizontally out, along
-the line from the triangle's nearest ground-plane point to the cylinder's axis (the triangle's own
-normal when the axis is inside it). The cylinder looks up every 4-unit cell it covers, and three
-passes let two walls meet in a corner. The push happens before the floor search, so the floor under
-where the actor ends up is the one it lands on, and the drop in the target makes the speed the scripts
-read back fall to zero. The cylinder's radius is the actor's first kind-1 zone sphere (collide set +8,
-the list the exe's sphere cast gathers: 0x494290 -> 0x417870), 0.5 when it has none; Rayman's is 0.8
-(centred 0.8 above his feet). The exe uses the zones the scripts switched on (0x40DBD0); the first one
-stands in until those are read. An actor a script placed this tick (its position isn't where the
-mechanics left it, kept at base +0x7C like the exe's previous matrix; the exe's teleport resets both
-matrices, 0x432DA0) isn't pushed by walls that tick: the exe sweeps along the move, and a held actor
-doesn't move. The horizontal speed the scripts read is the move asked for, less what went into a
-wall, not where the push left it (0x436A30 runs before the collision step): the real game pushed
-Rayman 0.3 off the portal's wall in one frame with a sideways speed of -0.07.
-A wall within the radius + 0.05 sets contact bit 0x4 (condition 28) and contact slot 2 (function 190(2))
-to the push's direction and the point; Rayman's reflex macro 40 bounces his push (var87) off that normal,
-scaled by max(0, n · push direction), which is what ends the Learn_10 portal hop (seen in the running
-game with tools/r2live.py: one frame after the release var87 is zero). Ceilings and actor surfaces now use the same
-triangle search; moving supports are described below. Rayman's mechanics has
-none of the resolver bits, only 0x2, so 0x2 also counts as colliding until his resolver is read.
+The floor search uses a small disc and looks down for an upward triangle at most 60 degrees from
+flat. The actor's origin has priority, with rim probes when it has no support. Grounded actors
+can follow the floor down by up to 0.3 units.
 
-Jail_20's chute entrance exposes a limitation of this cylinder approximation (card 106).
-One side triangle belongs to scenery node 38, sector `0x07A70730`, material `0x07A79B7C`;
-its normal is approximately `(-0.19, 0.96, -0.21)`. At the recorded position
-`(710.38, 144.98, 455.38)`, the nearest point on its entrance edge to the centre of
-Rayman's radius-0.8 sphere is about 0.94 units away. The vertical cylinder can still
-overlap the edge because it uses the full radius throughout its height. The original
-examines triangle faces and edges separately; replacing this approximation requires
-the movement resolver's complete response, not just removing edge contacts.
+Ordinary wall movement resolves a sphere against scenery and actor triangles with
+`|normal.z| < 0.5`. The first kind-1 zone supplies its centre and radius. For Rayman this
+is his body, 0.8 units above his feet with a radius of 0.8. Actors without a usable body zone
+get a radius-0.5 sphere centred 0.5 above the origin. Using one body sphere keeps Rayman's
+forward ledge probe and water sensors on their existing report paths. Substeps of at most
+half the radius cover the intended motion, and the nearest overlaps are resolved
+horizontally before the floor search. A face counts from the front. Outside its face region,
+the closest point on an edge or vertex can touch from either side, with a horizontal
+correction away from that point. Contacts below step height are excluded. During a ledge
+pull-up the height at base `+0x1EC` also applies and only face contacts count.
 
-**Where this came from:** own inspection of `0x499A80`, `0x499440` and `0x49AA20`
-in Rayman2.exe, OpenRayman's collision geometry, and the user's recording. The distance
-is computed from the recorded position and the edge's vertices; the executable's actual
-selected contact in that frame has not been captured.
+A second query at the resolved position uses radius + 0.05 for contact bit 0x4
+(condition 28) and slot 2. It reports the point, triangle normal, material and owning actor.
+On an approach to a climbable face, Rayman can also get a slot-2 report from the grip sphere
+at the wall-hold resolver's minimum reach of radius + 0.45. This report does not displace him.
+The requested horizontal speed loses the part directed into the wall. Rayman's reflex macro
+40 reads the wall normal to end his hop against the Learn_10 portal tablet. Actors placed
+by a script skip wall resolution for that tick, as before (teleport resets both matrices
+at 0x432DA0). Floor, ceiling and water queries continue to determine vertical response.
+
+### Jail_20's chute entrance (card 106)
+
+One side triangle belongs to scenery node 38, sector `0x07A70730`, material `0x07A79B7C`.
+Its normal is approximately `(-0.19, 0.96, -0.21)`. At the recorded position
+`(710.38, 144.98, 455.38)`, the nearest point on its entrance edge is about 0.94 units from
+the body sphere's centre. The 0.8-radius sphere clears it. The previous cylinder used its
+full radius throughout the body height and stopped Rayman at the entrance.
+
+**Where this came from:** own inspection of the installed GOG Rayman2.exe, the local
+Ghidra decompilation, OpenRayman's collision geometry and the user's recording.
+`0x499A80` transforms the selected kind-1 sphere centres at both ends of the move and
+iterates triangles. `0x499440` uses `0x4914D0` and `0x490CD0` for directed face tests.
+`0x49AA20` calls `0x491A50` for finite edges, including their endpoints, and calls
+`0x491D50` for swept entry. The edge overlap test itself takes no face normal. Movement
+filters candidates afterward (`0x43EEC0`, including pull-up filtering at `0x4377F0`), and
+`0x43F510` classifies contacts for reporting. OpenRayman uses the nearest triangle feature
+at each substep for ordinary wall movement. The executable sweeps the selected spheres
+continuously and applies its own contact filtering and response. The recorded frame's exact
+executable contact has yet to be captured.
 
 ## Standing on actors and moving supports
 
@@ -194,8 +199,8 @@ leaves it out, to avoid continuing a stopped platform's vertical movement. The i
 0x4327EB). Synthetic regression coverage includes an off-centre rider, horizontal and vertical
 translation, a 90-degree turn, inertia without drift, and loss of support.
 
-Remaining differences: contact resolution still uses our disc/cylinder approximation rather
-than swept collision zones and substeps. Carrying is applied when the rider next steps, whereas
+Remaining differences: the full dynamics path uses floor probes and body-sphere wall substeps.
+The executable sweeps the selected zones continuously. Carrying is applied when the rider next steps, whereas
 the exe updates children when the support steps; actor order can therefore produce one tick of
 lag. Receiving spheres/boxes/capsules, scenery-only segment casts and ledge probes, explicit part
 super-object collision overrides, and real playthroughs on later levels' moving platforms remain
@@ -304,8 +309,8 @@ to the positive launch-to-target drop plus 4. At 0x47A731 the executable first
 sets apex = target.z + height; only if that is below start.z does it replace the
 apex with start.z + height. Adding height to the higher endpoint unconditionally
 double-counts a downward drop. This was verified against the installed executable
-and the actor scripts with ortool. Collision still uses our unswept disc/cylinder
-approximation; a fast barrel can tunnel through thin level geometry.
+and the actor scripts with ortool. The basic dynamics resolver now sweeps this
+barrel's selected sphere, as described below.
 
 The other projectile, template `04/01+0x8B0`, uses state `04/00+0x1551C` and
 mechanics `05/01+0x62A454`, flags `0x300`, gravity zero, with fast mechanics and
@@ -368,7 +373,7 @@ the swept bounds; each triangle is tried once per sphere, with analytic face,
 edge and vertex roots, no speed-dependent substeps. Actor surface reach also
 covers the destination so a surface more than 10 units from the start can stop
 a long move. Disabled zones are honored. Full dynamics, including Rayman's
-walking, jumps, slide and ledge logic, keeps its existing approximation.
+walking and slide, uses the body-sphere substeps above with separate floor and ceiling queries.
 
 Bast_20's gravity barrel `04/01+0x1F04`, state `04/01+0x228C`, uses mechanics
 flags `0x1A06` and basic dynamics (initial end flags `0x4083`): it is in this
@@ -460,7 +465,7 @@ flag in wall contact slot 2 with condition 62 (0x48B000), then cast five units
 opposite contact normal 2 using function 201 (0x479910), mode 2 and mask 0x40.
 Macro 21 selects behaviour 27 and reflex 8. Our full-dynamics approximation had
 not copied the wall's game material into slot 2, so that test could not pass.
-The cylinder resolver now reports the selected triangle's material, point,
+The wall resolver reports the selected triangle's material, point,
 normal and owning actor; its contact selection is still an approximation to the
 executable's zone sweeps. The hold probe uses the actor's tilted local Z for
 its centre, consistent with keeping the 0x4394A0 pivot in place. With a
@@ -550,7 +555,7 @@ Where this came from: independent reading of Rayman2.exe at `0x4394A0`, `0x436E4
 The Learn_31 overhang recording `rec_20261119_203945` exposed two further failures.
 After a grab, the upright collision cylinder pushed the body centre 1.414 units from
 the sloping face, beyond the grip search's 1.35 units. The wall hold now keeps its
-body sphere a radius from the contact plane. The cylinder still checks other faces.
+body sphere a radius from the contact plane. The wall-hold clearance query checks other faces.
 Rayman also lost X and Z scale when a script rebuilt his axes upright after letting
 go. The transform setter now recovers the scale in the saved rotation basis before
 normalizing the new axes.
@@ -564,12 +569,18 @@ at a bend. The sphere was holding a face with normal (0.486, 0.817, −0.310)
 while the upright cylinder collided with an adjacent climbable face with normal
 (0.523, 0.818, −0.239). The cylinder pushed the body centre another half unit
 sideways just before the first repeated drops. While a grip is active, the sphere
-now resolves overlap with the neighboring climbable faces too. The upright
-cylinder still checks other walls and actor geometry.
+now resolves overlap with the neighboring climbable faces too. The wall-hold
+resolver retains its height-band clearance for other walls and actor geometry.
+In the decreasing-X replay, that clearance finds the unflagged sloping triangle
+with material `0x07A91984` above the body sphere and guides Rayman upward around
+the bend.
 
 Where this came from: the follow-up recording and a replay across both sides
-of the bend. The sphere contact and cylinder filtering are OpenRayman's
-approximation of the original wall-hold collision sweep at `0x43A260`.
+of the bend. The grip sphere and separate clearance query are OpenRayman's
+approximation of the original wall-hold collision sweep at `0x43A260`. The
+approach report uses the same 0.9-unit centre and 0.45-unit minimum extra reach
+as the grip search. The Learn_31 replay confirmed the approach report is needed
+before Rayman's scripts select wall-hold mechanics.
 
 ## Card 118: paired water faces and jump re-entry
 
