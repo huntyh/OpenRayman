@@ -150,6 +150,20 @@ game with tools/r2live.py: one frame after the release var87 is zero). Ceilings 
 triangle search; moving supports are described below. Rayman's mechanics has
 none of the resolver bits, only 0x2, so 0x2 also counts as colliding until his resolver is read.
 
+Jail_20's chute entrance exposes a limitation of this cylinder approximation (card 106).
+One side triangle belongs to scenery node 38, sector `0x07A70730`, material `0x07A79B7C`;
+its normal is approximately `(-0.19, 0.96, -0.21)`. At the recorded position
+`(710.38, 144.98, 455.38)`, the nearest point on its entrance edge to the centre of
+Rayman's radius-0.8 sphere is about 0.94 units away. The vertical cylinder can still
+overlap the edge because it uses the full radius throughout its height. The original
+examines triangle faces and edges separately; replacing this approximation requires
+the movement resolver's complete response, not just removing edge contacts.
+
+**Where this came from:** own inspection of `0x499A80`, `0x499440` and `0x49AA20`
+in Rayman2.exe, OpenRayman's collision geometry, and the user's recording. The distance
+is computed from the recorded position and the edge's vertices; the executable's actual
+selected contact in that frame has not been captured.
+
 ## Standing on actors and moving supports
 
 Actor triangles join the scenery queries in `move_actor`; the highest acceptable floor across

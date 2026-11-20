@@ -577,6 +577,16 @@ handlers 0x478AA0 (function 210, part world position) and 0x47EC20 (camera vecto
 the user's run4 recording. OpenRayman evaluates the animation pose on demand when the executable's
 part-object table is absent; it does not construct that table.
 
+At the Jail_20 chute entrance, controller node 23's behaviour 1 tests condition 10
+against its zone, then requests camera reset 39/2 and enters behaviour 2. In the
+user's real-game recording the controller changes behaviour at 198.094 s, with Rayman
+at y=144.561; the new camera pose is first sampled at 198.187 s, with him at y=144.980.
+The recorded samples do not establish the precise frame of the pose change. Our
+recorded pose change occurs near y=144.98, so those samples do not establish a late cut.
+
+**Where this came from:** own reading of node 23's level scripts with `ortool brain`,
+compared with the user's real-game actor and camera logs and OpenRayman's recording.
+
 Own analysis of `Rayman2.exe` with capstone, following the scripts from the level data. The
 addresses are the ones above:
 
