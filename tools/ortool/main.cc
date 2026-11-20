@@ -1950,6 +1950,28 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	{
 		updated_order.clear();
 		tick_now = f;
+		// ORTOOL_XFORM=node,node ORTOOL_XFORM_EVERY=n: those actors' transforms (type, position, the
+		// lengths of the rotation rows and of the combined rows = the scale) every n ticks (card 160).
+		if(const char* xf = std::getenv("ORTOOL_XFORM"))
+		{
+			const char* e = std::getenv("ORTOOL_XFORM_EVERY");
+			int every = e ? std::max(1, std::atoi(e)) : 600;
+			if(f % every == 0)
+				for(const char* q = xf; q && *q; q = std::strchr(q, ',') ? std::strchr(q, ',') + 1 : nullptr)
+				{
+					std::size_t nd = std::size_t(std::atoi(q));
+					if(nd >= tree.nodes().size()) continue;
+					std::uint32_t xt = memory.u32(tree.node(nd).at.address() + 0x24);
+					if(!xt || !memory.contains(xt, 0x58)) continue;
+					auto len = [&](std::uint32_t at) { float a = memory.f32(at), b = memory.f32(at + 4), c = memory.f32(at + 8); return std::sqrt(a*a + b*b + c*c); };
+					if(std::getenv("ORTOOL_XFORM_FULL"))
+						for(std::uint32_t row = 0; row < 6; row++)
+							std::cout << std::format("  {} row {}: {:.4f} {:.4f} {:.4f}\n", row < 3 ? "rot" : "combined", row % 3,
+								memory.f32(xt + 0x10 + row * 12), memory.f32(xt + 0x14 + row * 12), memory.f32(xt + 0x18 + row * 12));
+					std::cout << std::format("xform tick {:>5} node {}: type {} pos {:.3f},{:.3f},{:.3f} rot rows {:.5f} {:.5f} {:.5f} combined rows {:.5f} {:.5f} {:.5f}\n", f, nd, memory.u32(xt),
+						memory.f32(xt + 4), memory.f32(xt + 8), memory.f32(xt + 12), len(xt + 0x10), len(xt + 0x1C), len(xt + 0x28), len(xt + 0x34), len(xt + 0x40), len(xt + 0x4C));
+				}
+		}
 		auto [bit_first, bit_last] = custom_bits.equal_range(f);
 		for(auto it = bit_first; it != bit_last; ++it)
 		{

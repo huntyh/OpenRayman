@@ -1,3 +1,4 @@
+#include <cmath>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/profiler.h>
 #include <openrayman/animation.h>
@@ -501,13 +502,20 @@ namespace openrayman::game
 			return;
 		m.write<std::uint32_t>(at, 4);
 		for(int r = 0; r < 3; r++)
-		{
 			m.write<float>(at + 4 + std::uint32_t(r) * 4, a.m[r][3]);
-			for(int c = 0; c < 3; c++)
+		for(int c = 0; c < 3; c++)
+		{
+			// Stored transposed (the game multiplies row vectors). The drawn copy (+0x34) takes
+			// rotation and scale together. The rotation copy (+0x10) takes the direction only,
+			// unit length: procedures that turn the actor (set_axes) keep the scale in the old
+			// rotation's basis, so a scaled rotation copy made the scale vanish at the first
+			// turn (Jail_20's fan, node 30, grew from 0.3 to 1 when its wake region was entered
+			// and reset it, card 160).
+			const float length = std::sqrt(a.m[0][c] * a.m[0][c] + a.m[1][c] * a.m[1][c] + a.m[2][c] * a.m[2][c]);
+			const float unit = length > 1e-6f ? 1.0f / length : 1.0f;
+			for(int r = 0; r < 3; r++)
 			{
-				// Stored transposed (the game multiplies row vectors). Both copies get rotation and
-				// scale together; nothing reads the first copy apart from axis directions.
-				m.write<float>(at + 0x10 + std::uint32_t(c * 3 + r) * 4, a.m[r][c]);
+				m.write<float>(at + 0x10 + std::uint32_t(c * 3 + r) * 4, a.m[r][c] * unit);
 				m.write<float>(at + 0x34 + std::uint32_t(c * 3 + r) * 4, a.m[r][c]);
 			}
 		}
