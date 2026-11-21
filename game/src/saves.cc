@@ -1,4 +1,6 @@
 #include <openrayman/game/saves.h>
+#include <cstdio>
+#include <format>
 #include <openrayman/input.h>
 #include <openrayman/game/dialog.h>
 #include <openrayman/game/ui_text.h>
@@ -102,12 +104,19 @@ namespace openrayman::game
 				if(*e.standard_offset == 0x22) general[e.offset] = std::byte(30);
 				continue;
 			}
-			auto mind = m.u32(m.u32(e.actor.address() + 0x0C));
-			auto vars = m.u32(mind + 0x0C);
-			auto initial = m.u32(vars + 4);
-			if(!initial) initial = m.u32(m.u32(m.u32(mind) + 8));
-			auto source = initial + e.address - m.u32(vars + 8);
-			std::ranges::copy(m.span(source, e.size), general.begin() + e.offset);
+			// The designer value of this entry, from the actor's initial variable block. If any
+			// pointer on the way doesn't lead into game memory, keep the live value instead of
+			// failing the whole New Game save (that lost the slot and the autosave question).
+			try
+			{
+				auto mind = m.u32(m.u32(e.actor.address() + 0x0C));
+				auto vars = m.u32(mind + 0x0C);
+				auto initial = m.u32(vars + 4);
+				if(!initial) initial = m.u32(m.u32(m.u32(mind) + 8));
+				auto source = initial + e.address - m.u32(vars + 8);
+				std::ranges::copy(m.span(source, e.size), general.begin() + e.offset);
+			}
+			catch(const std::exception&) {}
 		}
 		return general;
 	}
@@ -209,7 +218,7 @@ namespace openrayman::game
 		namespace fs = std::filesystem;
 		auto protected_folder = game_folder;
 		if(protected_folder.filename() == "Data" || protected_folder.filename() == "data") protected_folder = protected_folder.parent_path();
-		if(slot < 1 || slot > 3) throw format_error("save slot must be 1, 2 or 3");
+		if(slot < 1 || slot > max_save_slots) throw format_error(std::format("save slot must be 1 to {}", max_save_slots));
 		auto dest = root / ("Slot" + std::to_string(slot));
 		if(inside(root, protected_folder) || inside(dest, protected_folder)) throw format_error("save destination must be outside the game folder");
 		for(const auto& [level, bytes] : levels)
@@ -395,9 +404,15 @@ namespace openrayman::game
 					session->first_save = index == 93;
 					if(session->automatic_actor == actor) session->saving_ticks = 270; // 4.5 s, the last half second fading (user, 2026-11-16)
 					session->error.clear();
+					std::fprintf(stderr, "Saved slot %u (function %u)\n", slot, index);
 					return true;
 				}
-				catch(const std::exception& e) { session->error = e.what(); session->automatic_actor = 0; return false; }
+				catch(const std::exception& e)
+				{
+					session->error = e.what(); session->automatic_actor = 0;
+					std::fprintf(stderr, "Save of slot %u (function %u) failed: %s\n", slot, index, e.what());
+					return false;
+				}
 		};
 		vm.skip_reflex = [=](std::uint32_t actor) {
 			if(!session->confirmation || actor != session->confirmation_actor) return false;
@@ -522,7 +537,7 @@ namespace openrayman::game
 			c.args = c.vm.eval(c.self, c.args, arg);
 			unsigned slot = unsigned(arg.as_int());
 			out = value::integer(0);
-			if(slot < 1 || slot > 3) return c.args;
+			if(slot < 1 || slot > max_save_slots) return c.args;
 			try
 			{
 				auto folder = save_slot_folder(root, slot);
@@ -556,7 +571,7 @@ namespace openrayman::game
 			value arg; c.args = c.vm.eval(c.self, c.args, arg);
 			unsigned slot = arg.word() ? arg.word() : 1;
 			out = value::integer(0);
-			if(slot < 1 || slot > 3) return c.args;
+			if(slot < 1 || slot > max_save_slots) return c.args;
 			std::error_code error;
 			auto dest = root / ("Slot" + std::to_string(slot));
 			try
@@ -570,7 +585,7 @@ namespace openrayman::game
 			// the old last slot. Move whole directories so our metadata follows the saves.
 			unsigned last = slot;
 			bool present = std::filesystem::exists(dest, error);
-			for(unsigned i = slot + 1; !error && i <= 3; ++i)
+			for(unsigned i = slot + 1; !error && i <= max_save_slots; ++i)
 				if(std::filesystem::exists(root / ("Slot" + std::to_string(i)) / "General.sav", error)) last = i;
 			if(!error && present && last != slot)
 			{
@@ -615,7 +630,7 @@ namespace openrayman::game
 		vm.on_function(258, [=](call& c, value& out) {
 			value arg; c.args = c.vm.eval(c.self, c.args, arg);
 			int slot = std::int16_t(arg.word()); bool occupied = false;
-			if(slot >= 1 && slot <= 3)
+			if(slot >= 1 && slot <= int(max_save_slots))
 			{
 				std::error_code error;
 				if(std::filesystem::exists(root / ("Slot" + std::to_string(slot)) / "General.sav", error))
@@ -638,7 +653,7 @@ namespace openrayman::game
 			c.args = c.vm.eval(c.self, c.args, excluded);
 			session->name = short_name(resolve_dialog_value(c.vm, text).value_or("RAY"));
 			out = value::integer(0);
-			for(unsigned slot = 1; slot <= 3; ++slot)
+			for(unsigned slot = 1; slot <= max_save_slots; ++slot)
 				if(slot != unsigned(excluded.as_int()) && std::filesystem::exists(root / ("Slot" + std::to_string(slot)) / "General.sav")
 					&& slot_info(root, slot).first == session->name) out = value::integer(slot);
 			return c.args;
@@ -661,11 +676,18 @@ namespace openrayman::game
 				unsigned slot = unsigned(arg.as_int());
 				if(!slot) slot = session->slot ? session->slot : 1;
 				std::string text;
-				if(slot <= 3)
+				if(slot <= max_save_slots)
 				{
 					auto [name, completion] = slot_info(root, slot);
 					if(index == 216) text = name;
-					else if(index == 217) text = std::to_string(completion / 10) + "." + std::to_string(completion % 10);
+					else if(index == 217)
+					{
+						// 0x478E10 case 0xD9: the five characters after the name in the slot's label,
+						// which 0x4702A0 writes as "%3s %2.1f" ("%3s 0%2.1f" under 10): a space, then the
+						// percentage with one decimal, so " 10.0", " 05.0", " 100." (user saw them run
+						// into the name, 2026-11-21).
+						text = std::format(" {:02}.{}", completion / 10, completion % 10).substr(0, 5);
+					}
 					else
 					{
 						// 0x410DB0: local modification date of General.sav, at most 11 bytes.
@@ -682,9 +704,21 @@ namespace openrayman::game
 #else
 							localtime_r(&seconds, &local);
 #endif
-							char date[32]{};
-							std::strftime(date, sizeof(date), "%d/%m %H:%M", &local);
-							text = date;
+							// The exe's "%02i;%02i %i=%02i": the menu font draws ';' as a slash and '=' as a
+							// colon (a real '/' starts a text code and ate "/11 23:", leaving "2149").
+							// Ours: a save from another year also shows the year, "03/05/25 18:12"
+							// (docs/IMPROVEMENTS.md; user, 2026-11-21).
+							const auto now_seconds = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+							std::tm today{};
+#ifdef _WIN32
+							localtime_s(&today, &now_seconds);
+#else
+							localtime_r(&now_seconds, &today);
+#endif
+							if(local.tm_year == today.tm_year)
+								text = std::format("{:02};{:02} {}={:02}", local.tm_mday, local.tm_mon + 1, local.tm_hour, local.tm_min);
+							else
+								text = std::format("{:02};{:02};{:02} {}={:02}", local.tm_mday, local.tm_mon + 1, local.tm_year % 100, local.tm_hour, local.tm_min);
 						}
 					}
 				}

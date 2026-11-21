@@ -8,6 +8,12 @@
 namespace openrayman::game
 {
 	// Persists across level interpreters; bytes are captured before leaving each level.
+	// The game numbers its slots from 1 with no limit of its own (the Menu counts the Slot folders,
+	// function 265, and pages them 4 or 5 at a time; New Game takes the next number). Ours stops at
+	// a generous bound so a bad argument can't create thousands of folders. It was 3, which made
+	// a New Game with three used slots fail to save (user, 2026-11-21).
+	constexpr unsigned max_save_slots = 999;
+
 	struct save_session
 	{
 		unsigned slot = 0;

@@ -141,7 +141,7 @@ TEST_CASE("real data: registry layout and generated mock restoration")
 
 TEST_CASE("save slot publication preserves other levels, clears a new game and rejects unsafe destinations")
 {
-	auto root = game::save_root() / ("write-test-" + std::to_string(std::random_device{}()));
+	auto root = (std::filesystem::temp_directory_path() / "openrayman-tests") / ("write-test-" + std::to_string(std::random_device{}()));
 	auto forbidden = root / "game";
 	std::vector<std::byte> general{std::byte(12), std::byte(30)};
 	game::write_save_slot(root, forbidden, 1, general, {{"Learn_10", {std::byte(3)}}}, "RAY", 250);
@@ -150,7 +150,12 @@ TEST_CASE("save slot publication preserves other levels, clears a new game and r
 	game::write_save_slot(root, forbidden, 1, general, {{"Learn_30", {std::byte(1)}}}, "ABC", 300);
 	CHECK(save_file(root / "Slot1/Learn_10_0.sav").bytes == std::vector<std::byte>{std::byte(3)});
 	CHECK(save_file(root / "Slot1/Learn_30_0.sav").bytes == std::vector<std::byte>{std::byte(1)});
-	CHECK_THROWS(game::write_save_slot(root, forbidden, 4, {}, {}, "BAD", 0));
+	// The game has no slot limit of its own: a New Game with three used slots saves into slot 4
+	// (user, 2026-11-21). Only 0 and numbers past our bound are refused.
+	game::write_save_slot(root, forbidden, 4, general, {{"Menu", {}}}, "FOR", 0, true);
+	CHECK(save_file(root / "Slot4/General.sav").bytes == general);
+	CHECK_THROWS(game::write_save_slot(root, forbidden, 0, {}, {}, "BAD", 0));
+	CHECK_THROWS(game::write_save_slot(root, forbidden, game::max_save_slots + 1, {}, {}, "BAD", 0));
 	CHECK_THROWS(game::write_save_slot(root, forbidden, 1, {}, {{"../escape", {}}}, "BAD", 0));
 	CHECK(save_file(root / "Slot1/General.sav").bytes == general);
 	CHECK_THROWS(game::write_save_slot(forbidden / "saves", forbidden, 1, {}, {}, "BAD", 0));
@@ -174,7 +179,7 @@ TEST_CASE("real data: scripted new game saves successfully and registered fields
 	game::register_handlers(vm);
 	game::register_dialog_handlers(vm);
 	game::set_dialog_resolver(vm, files);
-	auto root = game::save_root() / ("script-test-" + std::to_string(std::random_device{}()));
+	auto root = (std::filesystem::temp_directory_path() / "openrayman-tests") / ("script-test-" + std::to_string(std::random_device{}()));
 	vm.save_folder = root.string();
 	auto session = std::make_shared<game::save_session>();
 	game::install_save_handlers(vm, files, header, tree, *dir, session);
@@ -254,8 +259,9 @@ TEST_CASE("real data: scripted new game saves successfully and registered fields
 	CHECK(restored.eval(learn_header.main_actor->address(), script, result) == script + 16);
 	CHECK(result.as_int() == 0); // an empty slot can't be loaded
 	restored_memory.write<std::uint32_t>(script, 90);
-	// An invalid slot consumes the argument and reports failure without publishing files.
-	restored_memory.write<std::uint32_t>(script + 8, 4);
+	// An invalid slot consumes the argument and reports failure without publishing files (slot 4
+	// is valid now: the game has no limit of three, see max_save_slots).
+	restored_memory.write<std::uint32_t>(script + 8, game::max_save_slots + 1);
 	CHECK(restored.eval(learn_header.main_actor->address(), script, result) == script + 16);
 	CHECK(result.as_int() == 0);
 	CHECK_FALSE(session->error.empty());
@@ -274,7 +280,7 @@ TEST_CASE("real data: Hall of Doors prompt writes the active slot and reports su
 	game::register_handlers(vm);
 	game::register_dialog_handlers(vm);
 	game::set_dialog_resolver(vm, files);
-	auto root = game::save_root() / ("hall-test-" + std::to_string(std::random_device{}()));
+	auto root = (std::filesystem::temp_directory_path() / "openrayman-tests") / ("hall-test-" + std::to_string(std::random_device{}()));
 	game::write_save_slot(root, *dir, 2, {}, {}, "RAY", 0);
 	vm.save_folder = root.string();
 	bool automatic = false;
@@ -327,7 +333,7 @@ TEST_CASE("real data: Hall No cover expires after the script fade regardless of 
 	game::register_handlers(vm);
 	game::register_dialog_handlers(vm);
 	game::set_dialog_resolver(vm, files);
-	auto root = game::save_root() / ("hall-no-test-" + std::to_string(std::random_device{}()));
+	auto root = (std::filesystem::temp_directory_path() / "openrayman-tests") / ("hall-no-test-" + std::to_string(std::random_device{}()));
 	std::filesystem::create_directories(root / "Slot1");
 	vm.save_folder = root.string();
 	auto prompt = tree.node(89).at.address();
@@ -363,7 +369,7 @@ TEST_CASE("real data: Hall No cover expires after the script fade regardless of 
 
 TEST_CASE("autosave preference is asked once, persists both choices and fades the indicator")
 {
-	auto root = game::save_root() / ("autosave-test-" + std::to_string(std::random_device{}()));
+	auto root = (std::filesystem::temp_directory_path() / "openrayman-tests") / ("autosave-test-" + std::to_string(std::random_device{}()));
 	CHECK_FALSE(game::read_autosave(root, 1));
 	game::save_session session;
 	session.slot = 1;
@@ -409,7 +415,7 @@ TEST_CASE("real data: slot occupancy and deletion use the selected save root")
  auto data = game_data::locate(*dir); REQUIRE(data);
  auto files = load_level_files(*data,"Menu"); auto header = read_level_header(files); scene tree(files.memory,header);
  game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address()); game::register_handlers(vm);
- auto root = game::save_root() / ("slot-handler-test-" + std::to_string(std::random_device{}()));
+ auto root = std::filesystem::temp_directory_path() / ("openrayman-slot-handler-test-" + std::to_string(std::random_device{}()));
  game::write_save_slot(root,*dir,2,{}, {}, "ABC",0); vm.save_folder=root.string();
  auto session=std::make_shared<game::save_session>(); session->slot=2;
  game::install_save_handlers(vm,files,header,tree,*dir,session);
@@ -433,7 +439,7 @@ TEST_CASE("real data: replacement confirmations feed Yes and Esc No through the 
  auto files = load_level_files(*data, "Menu"); auto header = read_level_header(files); scene tree(files.memory, header);
  game::live_memory memory(files.memory); game::interpreter vm(memory, header.main_actor->address());
  game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm, files);
- vm.save_folder = (game::save_root() / "confirmation-test").string();
+ vm.save_folder = ((std::filesystem::temp_directory_path() / "openrayman-tests") / "confirmation-test").string();
  auto session = std::make_shared<game::save_session>();
  game::install_save_handlers(vm, files, header, tree, *dir, session);
  auto actor = tree.node(6).at.address(); auto action = read_input_actions(files).first.address() + 9 * input_action_size;
@@ -462,7 +468,7 @@ TEST_CASE("real data: overwrite replacement follows the original Yes write and E
   auto files = load_level_files(*data,"Menu"); auto header = read_level_header(files); scene tree(files.memory,header);
   game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
   game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
-  auto root = game::save_root() / ("overwrite-test-" + std::to_string(std::random_device{}()));
+  auto root = (std::filesystem::temp_directory_path() / "openrayman-tests") / ("overwrite-test-" + std::to_string(std::random_device{}()));
   game::write_save_slot(root,*dir,1,{},{{"Menu",{}}},"AAA",123,true);
   vm.save_folder = root.string(); auto session = std::make_shared<game::save_session>();
   game::install_save_handlers(vm,files,header,tree,*dir,session);
@@ -489,7 +495,7 @@ TEST_CASE("real data: typed name shares the picker buffer and reaches the script
  auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
  game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
  game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
- auto root=game::save_root()/("typed-name-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
+ auto root=(std::filesystem::temp_directory_path() / "openrayman-tests")/("typed-name-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
  auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
  std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
  vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); auto controller=tree.node(6).at.address();
@@ -521,7 +527,7 @@ TEST_CASE("real data: pointer selection skips disabled Menu entries and virtual 
  auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
  game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
  game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
- vm.save_folder=(game::save_root()/"pointer-empty-test").string();
+ vm.save_folder=((std::filesystem::temp_directory_path() / "openrayman-tests")/"pointer-empty-test").string();
  auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
  std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
  vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); auto controller=tree.node(6).at.address();
@@ -543,7 +549,7 @@ TEST_CASE("real data: pointer pause selection and Abandon Esc return through the
  auto files=load_level_files(*data,"Learn_10"); auto header=read_level_header(files); scene tree(files.memory,header);
  game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
  game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
- vm.save_folder=(game::save_root()/"pause-pointer-empty-test").string(); auto session=std::make_shared<game::save_session>();
+ vm.save_folder=((std::filesystem::temp_directory_path() / "openrayman-tests")/"pause-pointer-empty-test").string(); auto session=std::make_shared<game::save_session>();
  game::install_save_handlers(vm,files,header,tree,*dir,session);
  std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
  game::apply_revisit_state(vm,tree,"Learn_10");
@@ -568,7 +574,7 @@ TEST_CASE("real data: save before abandoning and clear the active slot only on c
   auto files=load_level_files(*data,"Learn_10"); auto header=read_level_header(files); scene tree(files.memory,header);
   game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
   game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
-  auto root=game::save_root()/("abandon-test-"+std::to_string(std::random_device{}()));
+  auto root=(std::filesystem::temp_directory_path() / "openrayman-tests")/("abandon-test-"+std::to_string(std::random_device{}()));
   game::write_save_slot(root,*dir,1,{}, {}, "ONE",0);
   REQUIRE(game::write_autosave(root,1,true));
   vm.save_folder=root.string(); auto session=std::make_shared<game::save_session>(); session->slot=1;

@@ -875,8 +875,10 @@ namespace
 	// stop, rather than closing the viewer.
 	void load_level(app& a, std::size_t index);
 
-	// The loading screen's timing: fade in, the rest of the 3 s, fade out (user, 2026-11-16).
-	constexpr float loading_fade = 0.5f, loading_hold = 2.0f;
+	// The loading screen's timing: fade in, the rest of the 3 s, fade out (user, 2026-11-16). The fade
+	// out over the new level is twice as quick as the fade in (user and a Revolution decomp author,
+	// 2026-11-21).
+	constexpr float loading_fade = 0.5f, loading_fade_out = 0.25f, loading_hold = 2.0f;
 
 	// The picture the level's own DSB names for its loading screen (its vignette section), one of
 	// them at random as the spec says ("Random<VigLoadLearn,1,1,VigLoadMisc,1,6>"); the Hall of
@@ -2663,6 +2665,16 @@ namespace
 				game::profiler::scope timed(game::profiler::zone::visibility);
 				update_visibility(a, projection * view);
 			}
+			// A failed save (slot write, autosave choice) is kept in the session; say it once in the
+			// log, so a missing slot or question can be traced (user, 2026-11-21).
+			{
+				static std::string logged_save_error;
+				if(a.saves->error != logged_save_error)
+				{
+					if(!a.saves->error.empty()) SDL_Log("Save error: %s", a.saves->error.c_str());
+					logged_save_error = a.saves->error;
+				}
+			}
 			if(a.vm && a.dialog_overlay)
 			{
 				auto dialogs = game::visible_dialogs(*a.vm);
@@ -2811,7 +2823,7 @@ namespace
 			else if(a.loading_at != app::loading_phase::none)
 			{
 				const float alpha = a.loading_at == app::loading_phase::in ? a.loading_time / loading_fade
-					: a.loading_at == app::loading_phase::out ? 1 - a.loading_time / loading_fade : 1;
+					: a.loading_at == app::loading_phase::out ? 1 - a.loading_time / loading_fade_out : 1;
 				// The Lums come in only after the level has loaded (the first moment of the hold), so the
 				// load's pause shows on a still picture rather than freezing them mid-hop.
 				const float lums = a.loading_at == app::loading_phase::in ? 0
@@ -3562,7 +3574,8 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 		if(a.loading_at != app::loading_phase::none)
 		{
 			a.loading_time += dt;
-			const float length = a.loading_at == app::loading_phase::hold ? loading_hold : loading_fade;
+			const float length = a.loading_at == app::loading_phase::hold ? loading_hold
+				: a.loading_at == app::loading_phase::out ? loading_fade_out : loading_fade;
 			if(a.loading_time >= length)
 			{
 				a.loading_time = 0;
@@ -3607,7 +3620,7 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 			float gain = 1;
 			if(a.loading_at == app::loading_phase::in) gain = 1 - std::min(1.0f, a.loading_time / loading_fade);
 			else if(a.loading_at == app::loading_phase::hold) gain = 0;
-			else if(a.loading_at == app::loading_phase::out) gain = std::min(1.0f, a.loading_time / loading_fade);
+			else if(a.loading_at == app::loading_phase::out) gain = std::min(1.0f, a.loading_time / loading_fade_out);
 			if(gain != a.sound_gain)
 			{
 				a.sounds->set_master_gain(gain);

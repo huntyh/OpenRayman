@@ -80,7 +80,7 @@ TEST_CASE("real data: Name Back delivers Esc without saving and main menu has no
 	auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
 	game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
 	game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
-	auto root=game::save_root()/("back-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
+	auto root=(std::filesystem::temp_directory_path() / "openrayman-tests")/("back-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
 	auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
 	std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
 	vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); auto controller=tree.node(6).at.address();
@@ -112,7 +112,7 @@ TEST_CASE("real data: Load and Delete Back return through the same branch as Esc
 			auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
 			game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
 			game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
-			auto root=game::save_root()/("list-back-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
+			auto root=std::filesystem::temp_directory_path()/("openrayman-list-back-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
 			game::write_save_slot(root,*dir,1,{}, {}, "ONE",0);
 			game::write_save_slot(root,*dir,2,{}, {}, "TWO",0);
 			auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
