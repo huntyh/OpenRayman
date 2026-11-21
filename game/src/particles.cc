@@ -455,12 +455,18 @@ namespace openrayman::game
 			p.alpha = 0;
 			return;
 		}
-		// Moving (0x461120 and 0x4610F0): type 1 falls at 7 units/s², types 1 and 3 move.
-		if(p.type == 1)
+		// Moving (0x461120 and 0x4610F0): type 1 and its copies fall - 7 a second squared, type 5
+		// -3.5, type 0x10 -46.24; types 1, 3, 4, 5, 7, 0xB and 0x10 move with their speed.
+		if(p.type == 1 || p.type == 4)
 			p.motion[2] -= 7.0f * dt;
+		else if(p.type == 5)
+			p.motion[2] -= 3.5f * dt;
+		else if(p.type == 0x10)
+			p.motion[2] -= 46.24f * dt;
 		if(p.type == 9)
 			for(float& component : p.motion) component -= 1.6f * dt;
-		if(p.type == 9 || p.type == 1 || p.type == 3 || p.type == 7 || p.type == 0xB)
+		if(p.type == 9 || p.type == 1 || p.type == 3 || p.type == 4 || p.type == 5 || p.type == 7 ||
+			p.type == 0xB || p.type == 0x10)
 			for(int i = 0; i < 3; i++)
 				p.position[i] += p.motion[i] * dt;
 		// Type 0x12 moves its step every frame and is gone after eight (counted in `life`); frames
@@ -485,13 +491,23 @@ namespace openrayman::game
 			p.material = m_ripple_material;
 			p.animation = m_animation_length ? m_animation_length(p.material) : 0.0f;
 		}
-		// Growing: 0x100 at 1.3 a second, 0x200 3.7, 0x300 6.5; 0x500 shrinks at 0.5.
+		// Size classes (0x461120), on both +0x30 and +0x34: 0x100 grows at 1.3 a second, 0x200 3.7,
+		// 0x300 6.5, 0x400 9.5, 0x800 0.05; 0x500 shrinks at 0.5, 0x600 0.2, 0x700 3.5. 0x900 grows
+		// its width at 5.3 but its height at 20.5. 0xE00 and 0xF00 are redrawn from a random value
+		// every frame.
 		switch(p.flags & 0xF00)
 		{
 		case 0x100: p.size += 1.3f * dt; p.height += 1.3f * dt; break;
 		case 0x200: p.size += 3.7f * dt; p.height += 3.7f * dt; break;
 		case 0x300: p.size += 6.5f * dt; p.height += 6.5f * dt; break;
+		case 0x400: p.size += 9.5f * dt; p.height += 9.5f * dt; break;
 		case 0x500: p.size -= 0.5f * dt; p.height -= 0.5f * dt; break;
+		case 0x600: p.size -= 0.2f * dt; p.height -= 0.2f * dt; break;
+		case 0x700: p.size -= 3.5f * dt; p.height -= 3.5f * dt; break;
+		case 0x800: p.size += 0.05f * dt; p.height += 0.05f * dt; break;
+		case 0x900: p.size += 5.3f * dt; p.height += 20.5f * dt; break;
+		case 0xE00: p.size = p.height = random(0.0f, 1.0f); break;
+		case 0xF00: p.size = p.height = random(0.2f, 0.6f); break;
 		case 0xa00:
 			p.size += 60 * dt; p.height -= 16.5f * dt;
 			if(p.size >= 5) p.flags = (p.flags & ~0xf00u) | 0xb00;
@@ -505,10 +521,21 @@ namespace openrayman::game
 			if(p.height >= 10) p.alpha = 0;
 			break;
 		}
-		// Shrunk to nothing: kept at 0.01 (and flagged 0x1000000 by the exe).
-		p.size = std::max(p.size, 0.01f);
-		p.height = std::max(p.height, 0.01f);
-		// Fading: 0x1000 at 100 a second, 0x2000 160, 0x3000 260, 0x4000 350.
+		// Shrunk to nothing (or below): the exe parks it at 0.01 and the particle is not drawn
+		// again; we set 0.01 and remove it (0x461120 flags it 0x1000000, and update() drops the
+		// particle once its alpha is 0).
+		if(p.size <= 0)
+		{
+			p.size = 0.01f;
+			p.alpha = 0;
+		}
+		if(p.height <= 0)
+		{
+			p.height = 0.01f;
+			p.alpha = 0;
+		}
+		// Fading: 0x1000 at 100 a second, 0x2000 160, 0x3000 260, 0x4000 350, 0x5000 850,
+		// 0x6000 2500; 0xA000 fades in at 100 a second.
 		switch(p.flags & 0xF000)
 		{
 		case 0x1000: p.alpha -= 100 * dt; break;
@@ -516,6 +543,7 @@ namespace openrayman::game
 		case 0x3000: p.alpha -= 260 * dt; break;
 		case 0x4000: p.alpha -= 350 * dt; break;
 		case 0x5000: p.alpha -= 850 * dt; break;
+		case 0x6000: p.alpha -= 2500 * dt; break;
 		// 0x461120: 0x7000 fades in at 350 a second; at 255 it holds (0x8000) for `life` seconds,
 		// then fades out like 0x3000.
 		case 0x7000:
@@ -531,6 +559,9 @@ namespace openrayman::game
 			if(p.life < now - p.since)
 				p.flags = (p.flags & ~0xF000u) | 0x3000;
 			break;
+		// 0x9000 is redrawn from a random strength every frame; 0xA000 fades in at 100 a second.
+		case 0x9000: p.alpha = random(100.0f, 255.0f); break;
+		case 0xA000: p.alpha += 100 * dt; break;
 		}
 	}
 
