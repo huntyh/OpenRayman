@@ -160,11 +160,14 @@ source of truth and has the detail; in short:
 - Sound (#7): music and effect levels (loudness by distance follows the exe already; immediate
   theme switches fade over a second, #115)
 - The cutscene black bars: an option to turn them off, with darker text behind (#5)
-- Unported exe pieces: particle kinds, their per-particle draw value and screen dimming (#17)
-- The pirate ship (Jail_20): at the chute entry our cylinder wall test caught the vent's edge;
-  walls now use the body sphere as in the exe (#106, 4121b2b, huntyh to check)
-- Bast_20's pirate fight: the barrels' arc and trail are done (#121); fast objects can still pass
-  through thin scenery (#127)
+- Unported exe pieces: the particle kinds we don't make yet (listed in formats/particle_kinds.md),
+  their per-particle draw value and screen dimming (#17)
+- The pirate ship (Jail_20): the chute entry. Walls use the body sphere (4121b2b), Rayman sinks
+  over a lip and the trigger zone test matches the exe (c58c1e3); huntyh to check, and a path far
+  to the left may still miss the camera cut (#106)
+- Bast_20's pirate fight: the barrels' arc and trail are done (#121); moving objects now change
+  sector after their move, so the barrels bounce off the slope above the cave (#127, 7b60a7d,
+  huntyh to check)
 - Bast_20: the ladder's camera jumps out of bounds for 1–2 frames (#137), the timed Lum trail's
   look and timing need a check by eye (#149, the headless test passes), and the lower spider
   web's climb passes headless, to check in game (#156)
