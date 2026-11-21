@@ -13,7 +13,7 @@ model drafts, every value checked by hand against the decompile; constants read 
 
 ## Missing, most used first
 
-- **8** (70 levels, Fix: Rayman): Slide dust on surfaces with flag 0x8: two tall particles (size 200, values 0.2/0.8) 0.4 either side of the vector's line, set back 0..0.9 x vector and 0.2 up, moving along the vector; none if its horizontal length < 0.01
+- **8** (70 levels, Fix: Rayman): Slide streaks on surfaces with flag 0x8: two streaks lying flat along the vector (draw 0x30000000: half width 0.2, half length 0.8; they grow 1.3/s and fade 850/s), 0.4 either side of its line, set back 0..0.9 x vector and 0.2 up, moving along it; none if its horizontal length < 0.01
 - **26** (70 levels, Fix: Rayman): Up to three rising particles below a height limit (number = max z and size), 0..0.5 s apart (own clock): at the point, then +0.2 y/+0.2 z, then -0.5 y/+0.1 z, each only while below the limit; one shared speed (x, y -1..1, z 1..4 up), values 0.02..0.10; type 7, so 0x4600C0 also sets +0x0C to -0.5..0.5 and +0x14 to 1..2. Rayman macro 0 calls it from channel 4 with the water surface height as the limit: probably his underwater air bubbles
 - **69** (70 levels, Fix: Rayman): Three particles, no speed, size 0.1, values 5, at the point moved 0.13 along the vector, 0.3 to its side (x + 0.3 vy, y - 0.3 vx) and 0.2 up; then each one's +0x0C..+0x14 (a per-type field that starts as the position) is set to that point + random -1.5..1.5 per axis, while +0x18 keeps the point. Rayman behaviour 39 calls it from six body channels at once; his macro 55 from channel 2 (a hand) with number var35 x 2
 - **71** (70 levels, Fix: Rayman): One particle at the same moved point as 69, no speed, size 0.1, values 0.3 x number, +0x44 set to 500 (Rayman macro 55, from channel 2 next to kind 69)
@@ -38,7 +38,7 @@ model drafts, every value checked by hand against the decompile; constants read 
 | 2 | 0x463390 case 2 | 0x10000 | 0 |  | yes | Same as 1 but lives the vector's x seconds |
 | 5 | 0x463390 -> 0x461B10 | 0x1103 | 51 |  | yes | Smoke: four puffs (drift, grow 1.3/s, fade 100/s) with fixed offsets and speeds; part of a breaking cage's burst |
 | 7 | 0x463390 case 7 | 0x10003300 / 0x10003100 | 70 | Rayman | yes | Water ripple, flat on the ground; at most one per 0.2 s (one shared clock); vector.z = size, vector.x = alpha (>300 becomes 250); remembers its material for kind 60's drops |
-| 8 | 0x463390 -> 0x461D80 | 0x30005100 x2 | 70 | Rayman | no | Slide dust on surfaces with flag 0x8: two tall particles (size 200, values 0.2/0.8) 0.4 either side of the vector's line, set back 0..0.9 x vector and 0.2 up, moving along the vector; none if its horizontal length < 0.01 |
+| 8 | 0x463390 -> 0x461D80 | 0x30005100 x2 | 70 | Rayman | no | Slide streaks on surfaces with flag 0x8: two streaks lying flat along the vector (draw 0x30000000: half width 0.2, half length 0.8; they grow 1.3/s and fade 850/s), 0.4 either side of its line, set back 0..0.9 x vector and 0.2 up, moving along it; none if its horizontal length < 0.01 |
 | 9 | 0x463390 case 9 | 0x4500 + 0x3001 | 57 |  | yes | Burst: one flash (stays, shrinks 0.5/s, fades 350/s) + eight falling sparks; portals opening, cage bursts, Hall of Doors selection |
 | 10 | 0x463390 case 10 | 0x1605 | 24 |  | no | One particle at most every 0.1 s, zero vector |
 | 11 | 0x463390 case 11 | 0x3303 | 26 |  | no | Circle emitter: (int)vector.y particles around the point, radius vector.x |
