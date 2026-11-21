@@ -126,6 +126,8 @@ namespace openrayman::game
 		std::uint32_t m_bar_track = 0; // kind 50's material, which the next bars use as their track
 		double m_rising_clock = 0; // effect 28 starts at most one particle every 0.05 s
 		double m_ripple_clock = 0; // effect 7 starts at most one ripple every 0.2 s (0x4B9B0C)
+		double m_bubble_clock = 0;    // kind 26's clock (0x4B9B2C)
+		double m_bubble_clock_27 = 0; // kind 27's clock (0x4B9B30)
 		std::uint32_t m_ripple_material = 0; // effect 7's material, which falling drops become (0x4B9AD8)
 		bool m_fewer = false;      // effect 167's switch (0x4B9AF8): no drops, quieter ripples
 		std::uint32_t m_drop_material = 0;  // the last kind-60 material (card 53)
@@ -134,8 +136,14 @@ namespace openrayman::game
 		// pool when the pause menu's flag changes, so the beams survive panel 504.
 		bool m_persistent = false;
 
-		// Adds a particle the way 0x4600C0 does for the flag-word effects.
-		void add(std::uint32_t flags, const vec3& point, const vec3& motion, float life, float size, std::uint32_t material, double now);
+		// Adds a particle the way 0x4600C0 does for the flag-word effects. The pool can move, so use
+		// the returned entry right away (nullptr when the pool is full).
+		particle* add(std::uint32_t flags, const vec3& point, const vec3& motion, float life, float size, std::uint32_t material, double now);
+		// A bubble (kinds 26 and 27): the two random circling values 0x4600C0 gives type 7 (+0x0C and
+		// +0x14), which the draw turns into a circle around its position.
+		void bubble(const vec3& at, const vec3& speed, float life, float size, std::uint32_t material, double now, std::uint32_t flags);
+		// 0x463320: the hand of kinds 69 and 71, the point pushed along and square to `vector`.
+		static vec3 hand_point(const vec3& point, const vec3& vector);
 		// One tick of a flag-word particle (0x461120); false when it is done.
 		void step(particle& p, double now, float dt);
 		std::mt19937 m_random{ 1999 };

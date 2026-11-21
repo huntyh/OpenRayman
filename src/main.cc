@@ -1730,6 +1730,41 @@ namespace
 					drawn.end = glm::vec3(p.end[0], p.end[1], p.end[2] + lift);
 					drawn.segment = true;
 				}
+				const std::uint32_t mode = p.flags & 0xF0000000;
+				if(mode == 0x30000000)
+				{
+					// 0x460A10: a slide streak lies flat on the ground along its horizontal speed,
+					// `size` wide across and `height` long.
+					const float length = std::sqrt(p.motion[0] * p.motion[0] + p.motion[1] * p.motion[1]);
+					if(length < 0.01f)
+						continue;
+					drawn.oriented = true;
+					drawn.axis_x = glm::vec3(-p.motion[1], p.motion[0], 0) / length * p.size;
+					drawn.axis_y = glm::vec3(-p.motion[0], -p.motion[1], 0) / length * p.height;
+				}
+				else if(mode == 0x40000000 || mode == 0x50000000)
+				{
+					// 0x460A10: a ribbon from `end` (+0x0C) to the position, 0.1 (0x4) or 0.3 (0x5)
+					// half wide; 0x5 adds a second quad crossed with the first.
+					const glm::vec3 from(p.end[0], p.end[1], p.end[2]), to(at[0], at[1], at[2]);
+					const glm::vec3 d = to - from;
+					const float flat2 = d.x * d.x + d.y * d.y;
+					if(flat2 < 0.05f)
+						continue;
+					const glm::vec3 along = glm::normalize(d);
+					const glm::vec3 across = glm::vec3(-d.y, d.x, 0) / std::sqrt(flat2);
+					const float half = mode == 0x40000000 ? 0.1f : 0.3f;
+					drawn.center = from + d * 0.5f;
+					drawn.oriented = true;
+					drawn.axis_x = across * half;
+					drawn.axis_y = d * 0.5f;
+					if(mode == 0x50000000)
+					{
+						level_renderer::particle second = drawn;
+						second.axis_x = glm::normalize(glm::cross(across, along)) * half;
+						particles.push_back(second);
+					}
+				}
 				particles.push_back(drawn);
 			}
 		}

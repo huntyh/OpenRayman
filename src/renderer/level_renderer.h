@@ -96,6 +96,10 @@ namespace openrayman
 			// wide, instead of a square (0x460A10 case 0x60000000).
 			glm::vec3 end{ 0 };
 			bool segment = false;
+			// 0x460A10 draw modes 0x3/0x4/0x5: a quad on these two half axes instead of a
+			// camera-facing or ground-flat square (a slide streak, a hit ribbon).
+			bool oriented = false;
+			glm::vec3 axis_x{ 0 }, axis_y{ 0 };
 		};
 		void set_particles(std::vector<particle> particles) { m_particles = std::move(particles); }
 

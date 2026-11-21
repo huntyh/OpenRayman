@@ -10,10 +10,10 @@ namespace openrayman::game
 		return std::uniform_real_distribution<float>(from, to)(m_random);
 	}
 
-	void particles::add(std::uint32_t flags, const vec3& point, const vec3& motion, float life, float size, std::uint32_t material, double now)
+	particles::particle* particles::add(std::uint32_t flags, const vec3& point, const vec3& motion, float life, float size, std::uint32_t material, double now)
 	{
 		if(m_particles.size() >= capacity)
-			return;
+			return nullptr;
 		particle p;
 		p.type = int(flags & 0xFF);
 		p.flags = flags;
@@ -31,6 +31,26 @@ namespace openrayman::game
 		if((flags & 0xF000) == 0x7000)
 			p.alpha = 5;
 		m_particles.push_back(p);
+		return &m_particles.back();
+	}
+
+	void particles::bubble(const vec3& at, const vec3& speed, float life, float size, std::uint32_t material, double now, std::uint32_t flags)
+	{
+		// 0x4600C0 gives types 7 and 0xB a random radius (+0x0C) and turn rate (+0x14) for the
+		// circling the draw (0x460A10) applies around their position.
+		if(particle* p = add(flags, at, speed, life, size, material, now))
+		{
+			p->wobble = random(0.0f, 1.0f) - 0.5f;
+			p->turn = random(0.0f, 1.0f) + 1.0f;
+		}
+	}
+
+	particles::vec3 particles::hand_point(const vec3& point, const vec3& vector)
+	{
+		// 0x463320: a little along the vector, a little square to it, a tenth of its rise and 0.2 up.
+		return { point[0] + 0.13f * vector[0] + 0.3f * vector[1],
+			point[1] + 0.13f * vector[1] - 0.3f * vector[0],
+			point[2] + 0.1f * vector[2] + 0.2f };
 	}
 
 	void particles::start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner)
@@ -145,6 +165,99 @@ namespace openrayman::game
 						add(0x10003, point, f, random(0.5f, 1.5f), random(0.01f, 0.06f), m_foam_material, now);
 					}
 			}
+			return;
+		}
+		if(kind == 8)
+		{
+			// 0x461D80: Rayman's slide draws one streak at each side of him: 0.4 units square to the
+			// slide direction, and back along it a random 0 to 0.9 of that direction. 0x30005100
+			// draws it flat on the ground along its speed (mode 0x3, see main.cc), 0.2 x 0.8 half
+			// size, growing 1.3 a second (0x100) and fading 850 a second (0x5000): gone in 0.3 s.
+			float length = std::sqrt(vector[0] * vector[0] + vector[1] * vector[1]);
+			if(length < 0.01f)
+				return;
+			float side_gap = 0.4f / length;
+			for(int side = 0; side < 2; side++)
+			{
+				float back = random(0.0f, 1.0f) * 0.9f - 0.9f;
+				float sign = side == 0 ? 1.0f : -1.0f;
+				vec3 at = { point[0] + back * vector[0] + sign * side_gap * vector[1],
+					point[1] + back * vector[1] - sign * side_gap * vector[0],
+					point[2] + 0.2f };
+				if(particle* p = add(0x30005100, at, vector, 200.0f, 0.2f, material, now))
+					p->height = 0.8f;
+			}
+			return;
+		}
+		if(kind == 26)
+		{
+			// 0x463390 case 0x1A: bubbles rising under the water, `number` the surface's height.
+			// At most one batch per random 0..0.5 s (0x4B9B2C), and only while the point is below
+			// the surface. The three bubbles share one size and one speed, the second and third
+			// stepped sideways and up, and only while they stay under the surface.
+			if(now < m_bubble_clock)
+				return;
+			m_bubble_clock = now + random(0.0f, 1.0f) * 0.5;
+			if(point[2] > number)
+				return;
+			float size = random(0.0f, 1.0f) * 0.08f + 0.02f;
+			vec3 speed = { 2 * random(0.0f, 1.0f) - 1, 2 * random(0.0f, 1.0f) - 1, 3 * random(0.0f, 1.0f) + 1 };
+			vec3 at = point;
+			bubble(at, speed, number, size, material, now, 0x40807);
+			at[1] += 0.2f;
+			at[2] += 0.2f;
+			if(at[2] < number)
+				bubble(at, speed, number, size, material, now, 0x40807);
+			at[2] += 0.1f;
+			at[1] -= 0.5f;
+			if(at[2] < number)
+				bubble(at, speed, number, size, material, now, 0x40807);
+			return;
+		}
+		if(kind == 27)
+		{
+			// 0x463390 case 0x1B: the same bubbles with their own clock (0x4B9B30) and 0x10807: the
+			// same slow growth, but instead of the surface test (0x40000) they live `number` seconds
+			// (0x10000, at most 7), with no test on `point`'s height. Up is faster (2 to 4 a second)
+			// and all three are always made.
+			if(now < m_bubble_clock_27)
+				return;
+			m_bubble_clock_27 = now + random(0.0f, 1.0f) * 0.5;
+			float life = number > 7.0f ? 7.0f : number;
+			float size = random(0.0f, 1.0f) * 0.08f + 0.02f;
+			vec3 speed = { 2 * random(0.0f, 1.0f) - 1, 2 * random(0.0f, 1.0f) - 1, 2 * random(0.0f, 1.0f) + 2 };
+			vec3 at = point;
+			bubble(at, speed, life, size, material, now, 0x10807);
+			at[1] += 0.2f;
+			at[2] += 0.2f;
+			bubble(at, speed, life, size, material, now, 0x10807);
+			at[2] += 0.1f;
+			at[1] -= 0.5f;
+			bubble(at, speed, life, size, material, now, 0x10807);
+			return;
+		}
+		if(kind == 69)
+		{
+			// 0x4648B0 case 0x45: three short ribbons (0x50000000) at the hand (0x463320), each
+			// fading out at 2500 a second, whose +0x0C end is a random point 1.5 units around the
+			// start.
+			vec3 at = hand_point(point, vector);
+			for(int i = 0; i < 3; i++)
+				if(particle* p = add(0x50006000, at, {}, 0.1f, 5.0f, material, now))
+				{
+					p->end = { at[0] + 3 * random(0.0f, 1.0f) - 1.5f, at[1] + 3 * random(0.0f, 1.0f) - 1.5f,
+						at[2] + 3 * random(0.0f, 1.0f) - 1.5f };
+				}
+			return;
+		}
+		if(kind == 71)
+		{
+			// 0x4648B0 case 0x47: one camera-facing square at the hand (0x463320), number x 0.3
+			// half size, fading out at 2500 a second (0x6000). It starts at alpha 500, drawn at 255,
+			// so it stays fully bright for 0.1 s before the 0.1 s fade shows.
+			vec3 at = hand_point(point, vector);
+			if(particle* p = add(0x6000, at, {}, 0.1f, 0.3f * number, material, now))
+				p->alpha = 500;
 			return;
 		}
 		if(kind == 39)
@@ -475,6 +588,13 @@ namespace openrayman::game
 			p.alpha = 0;
 			return;
 		}
+		// 0x4607E0: 0x40000 (the bubbles under the surface) rise until they pass their `life`
+		// height, which is the water's surface, and are gone there.
+		if((p.flags & 0x40000) && p.life < p.position[2])
+		{
+			p.alpha = 0;
+			return;
+		}
 		// Moving (0x461120 and 0x4610F0): type 1 and its copies fall - 7 a second squared, type 5
 		// -3.5, type 0x10 -46.24; types 1, 3, 4, 5, 7, 0xB and 0x10 move with their speed.
 		if(p.type == 1 || p.type == 4)
@@ -489,6 +609,11 @@ namespace openrayman::game
 			p.type == 0xB || p.type == 0x10)
 			for(int i = 0; i < 3; i++)
 				p.position[i] += p.motion[i] * dt;
+		// 0x460A10: draw mode 0x3 lies flat on the ground along its horizontal speed; with no speed
+		// to lie along there is nothing to draw, so the streak is dropped.
+		if((p.flags & 0xF0000000) == 0x30000000 &&
+			std::sqrt(p.motion[0] * p.motion[0] + p.motion[1] * p.motion[1]) < 0.01f)
+			p.alpha = 0;
 		// Type 0x12 moves its step every frame and is gone after eight (counted in `life`); frames
 		// of the game's 60 a second here.
 		if(p.type == 0x12)
@@ -636,6 +761,14 @@ namespace openrayman::game
 
 	particles::vec3 particles::shown_at(const particle& p, double now) const
 	{
+		// 0x460A10: types 7 and 0xB of the flag-word particles are drawn circling their position,
+		// from their birth (the bubbles, kinds 26 and 27).
+		if(p.flags && (p.type == 7 || p.type == 0xB))
+		{
+			float t = float(now - p.born) * p.turn;
+			float s = std::sin(t), c = std::cos(t);
+			return { p.position[0] + p.wobble * s, p.position[1] + p.wobble * c, p.position[2] + p.wobble * (s + c) };
+		}
 		if(p.type != 11)
 			return p.position;
 		// 0x460A60: drawn circling its position; the angle runs from its last fade step.

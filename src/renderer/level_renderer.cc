@@ -2356,6 +2356,18 @@ namespace openrayman
 					append_particle(*p, m, { a, b, c, c, b, e });
 					continue;
 				}
+				if(p->oriented)
+				{
+					// 0x460A10 draw modes 0x3/0x4/0x5: a plain quad on the two half axes the game
+					// gave the particle (main.cc works them out from the speed or from its +0x0C end).
+					glm::vec4 bounds{ 0, 0, 1, 1 };
+					const vertex bl{ p->center - p->axis_x - p->axis_y, { 0, 1 }, lit, bounds },
+						br{ p->center + p->axis_x - p->axis_y, { 1, 1 }, lit, bounds };
+					const vertex tl{ p->center - p->axis_x + p->axis_y, { 0, 0 }, lit, bounds },
+						tr{ p->center + p->axis_x + p->axis_y, { 1, 0 }, lit, bounds };
+					append_particle(*p, m, { bl, tl, br, br, tl, tr });
+					continue;
+				}
 				const float half_height = p->half_height < 0 ? p->half_size : p->half_height;
 				glm::vec3 x = (p->flat ? glm::vec3(1, 0, 0) : right) * p->half_size;
 				glm::vec3 y = (p->flat ? glm::vec3(0, 1, 0) : up) * half_height;
