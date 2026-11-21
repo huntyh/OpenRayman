@@ -18,7 +18,10 @@ mirror-U tiling: the stored half is reflected to form the full image. Where this
 analysis of node 44's script, Fix material and texture records, and the executable.
 
 Particles go into a pool (0x4E5800, 0x48 bytes each, 150 of them, added by 0x4600C0, at most 35
-per frame). Every frame 0x4608B0 drops finished ones, then moves each by its type (0x461120, a
+per frame). 0x4600C0 writes the position twice, at +0x0C and +0x18; for low bytes 6, 7, 8 and 0xB it then
+overwrites +0x0C..+0x14 with random values (7 and 0xB in the main pool: +0x0C -0.5..0.5, +0x14 1..2), so
++0x0C is a per-type field that starts as the position, and kinds 51 and 69 overwrite it too, the speed at +0x24 (when given), its two values at +0x30/+0x34, the start time at +0x08,
+the size at +0x3C, the game material at +0x40 and 255 at +0x44. Every frame 0x4608B0 drops finished ones, then moves each by its type (0x461120, a
 switch on the low byte of its flags) and draws it as a camera-facing square with the game
 material's texture, faded by its alpha (0..255). Time is in seconds (0x4B9AFC now, 0x4B9B04 the
 frame's length).

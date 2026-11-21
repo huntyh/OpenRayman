@@ -14,8 +14,8 @@ model drafts, every value checked by hand against the decompile; constants read 
 ## Missing, most used first
 
 - **8** (70 levels, Fix: Rayman): Slide dust on surfaces with flag 0x8: two tall particles (size 200, values 0.2/0.8) 0.4 either side of the vector's line, set back 0..0.9 x vector and 0.2 up, moving along the vector; none if its horizontal length < 0.01
-- **26** (70 levels, Fix: Rayman): Up to three rising particles below a height limit (number = max z and size), 0..0.5 s apart (own clock): at the point, then +0.2 y/+0.2 z, then -0.5 y/+0.1 z, each only while below the limit; one shared speed (x, y -1..1, z 1..4 up), values 0.02..0.10. Rayman macro 0 calls it from channel 4 with the water surface height as the limit: probably his underwater air bubbles
-- **69** (70 levels, Fix: Rayman): Three particles, no speed, size 0.1, values 5, at the point moved 0.13 along the vector, 0.3 to its side (x + 0.3 vy, y - 0.3 vx) and 0.2 up; each carries that point + random -1.5..1.5 per axis at +0x0C. Rayman behaviour 39 calls it from six body channels at once; his macro 55 from channel 2 (a hand) with number var35 x 2
+- **26** (70 levels, Fix: Rayman): Up to three rising particles below a height limit (number = max z and size), 0..0.5 s apart (own clock): at the point, then +0.2 y/+0.2 z, then -0.5 y/+0.1 z, each only while below the limit; one shared speed (x, y -1..1, z 1..4 up), values 0.02..0.10; type 7, so 0x4600C0 also sets +0x0C to -0.5..0.5 and +0x14 to 1..2. Rayman macro 0 calls it from channel 4 with the water surface height as the limit: probably his underwater air bubbles
+- **69** (70 levels, Fix: Rayman): Three particles, no speed, size 0.1, values 5, at the point moved 0.13 along the vector, 0.3 to its side (x + 0.3 vy, y - 0.3 vx) and 0.2 up; then each one's +0x0C..+0x14 (a per-type field that starts as the position) is set to that point + random -1.5..1.5 per axis, while +0x18 keeps the point. Rayman behaviour 39 calls it from six body channels at once; his macro 55 from channel 2 (a hand) with number var35 x 2
 - **71** (70 levels, Fix: Rayman): One particle at the same moved point as 69, no speed, size 0.1, values 0.3 x number, +0x44 set to 500 (Rayman macro 55, from channel 2 next to kind 69)
 - **11** (26 levels): Circle emitter: (int)vector.y particles around the point, radius vector.x
 - **10** (24 levels): One particle at most every 0.1 s, zero vector
@@ -25,7 +25,7 @@ model drafts, every value checked by hand against the decompile; constants read 
 - **52** (2 levels): One particle (pool 2) at point + 4 x vector + 0.3 x a global vector (PC 0x4E0F00) + random -4..4 per axis, speed that global vector + random -0.2..0.2, size 1, values 0.4..0.45
 - **67** (2 levels): One particle at most every 0.05 s (one clock for all callers; pool 2, +0x44 = 5) at point + 8 x vector + random (-8..8, -8..8, -10..-8), speed (-0.2..0.2, -0.2..0.2, 2.5..4.5 up), size 0.5, values 0.1..0.15 x number
 - **42** (1 level): One drifting particle with a random draw scale (pool +0x38)
-- **51** (1 level): One particle; the vector is then copied straight into the particle at +0x0C
+- **51** (1 level): One particle at the point; then its +0x0C..+0x14 (a per-type field that starts as the position) is overwritten with the vector, while +0x18 keeps the point
 - **68** (1 level): Six drifting particles; the pool also starts this kind itself (0x4607E0) when certain particles end
 - **157** (1 level): One flat ground particle, number big
 - **158** (1 level): Eight particles at point + 0..0.3 x vector per axis, speed vector x (size + random -1.5..1.5), size 4..6.5, draw scale (+0x38) 0.2..3.0, values = number
@@ -48,7 +48,7 @@ model drafts, every value checked by hand against the decompile; constants read 
 | 20 | 0x463390 case 20 | 0x20005400 | 0 |  | no | Normalises the vector in place, one directed particle |
 | 21 | 0x463390 -> 0x462A90 |  | 0 |  | no | (not read yet) |
 | 23 | 0x463390 case 23 (0x4639D7) | 0xE | 51 |  | yes | Gathering twinkle: one spark up to 1 unit away glides into the point (closes 6.5x its gap per second), 0.10..0.15 big |
-| 26 | 0x463390 case 26 | 0x40807 x3 | 70 | Rayman | no | Up to three rising particles below a height limit (number = max z and size), 0..0.5 s apart (own clock): at the point, then +0.2 y/+0.2 z, then -0.5 y/+0.1 z, each only while below the limit; one shared speed (x, y -1..1, z 1..4 up), values 0.02..0.10. Rayman macro 0 calls it from channel 4 with the water surface height as the limit: probably his underwater air bubbles |
+| 26 | 0x463390 case 26 | 0x40807 x3 | 70 | Rayman | no | Up to three rising particles below a height limit (number = max z and size), 0..0.5 s apart (own clock): at the point, then +0.2 y/+0.2 z, then -0.5 y/+0.1 z, each only while below the limit; one shared speed (x, y -1..1, z 1..4 up), values 0.02..0.10; type 7, so 0x4600C0 also sets +0x0C to -0.5..0.5 and +0x14 to 1..2. Rayman macro 0 calls it from channel 4 with the water surface height as the limit: probably his underwater air bubbles |
 | 27 | 0x463390 case 27 | 0x10807 x3 | 3 |  | no | Like 26 but always three (same steps, own clock), speed z 2..4, number capped at 7 (above 7 becomes 7) |
 | 28 | 0x463390 -> 0x462C50 |  | 2 |  | yes | Rising specks (plankton) in dark places: one every 0.05 s at most, 8 ahead of the camera, rising 2.5..4.5/s, circling while drawn (Learn_10 node 4 every frame) |
 | 29 | 0x463390 case 29 | 0x87007 | 0 |  | no | (not read yet) |
@@ -64,7 +64,7 @@ model drafts, every value checked by hand against the decompile; constants read 
 | 48 | 0x463390 case 48 | 0x10003400 / 0x10002400 | 4 |  | no | Flat ground particle, two variants either side of number 9 |
 | 49 | 0x463390 case 49 | 0x5A00 | 29 |  | yes | Squash-and-stretch flash: alpha 300, fades 850/s, width and height grow and shrink in phases (0xA00 -> 0xB00 -> 0xD00) |
 | 50 | 0x463390 case 50 | (none) | 70 | HUD (Learn_10 node 43), HUD (Learn_10 node 44: health bar) | yes | Spawns nothing: remembers point, vector, material and number (PC 0x4B9ADC) for later kinds (120's track material, 500) |
-| 51 | 0x463390 case 51 | 0x50005000 | 1 |  | no | One particle; the vector is then copied straight into the particle at +0x0C (`slot + 3` in u32 steps) |
+| 51 | 0x463390 case 51 | 0x50005000 | 1 |  | no | One particle at the point; then its +0x0C..+0x14 (`slot + 3` in u32 steps; a per-type field that starts as the position) is overwritten with the vector, while +0x18 keeps the point |
 | 52 | 0x463390 -> 0x462320 | 0x90003 | 2 |  | no | One particle (pool 2) at point + 4 x vector + 0.3 x a global vector (PC 0x4E0F00) + random -4..4 per axis, speed that global vector + random -0.2..0.2, size 1, values 0.4..0.45 |
 | 55 | 0x463390 case 55 (0x46469A) | 0x3003 | 42 |  | yes | Motes: vector.y+1 of them, random speed +-number per axis, vector.x big (portal swirl: (0.2,1,0), number 2, every frame) |
 | 60 | 0x463390 -> 0x462460 | 0x21001 | 70 | Rayman | yes | Water drops: ten, thrown +-3 across and 2..6 up; reaching the start height turns each into a small ripple (0x10003100) |
@@ -72,7 +72,7 @@ model drafts, every value checked by hand against the decompile; constants read 
 | 65 | 0x463390 -> 0x462BB0 |  | 0 |  | no | (not read yet) |
 | 67 | 0x463390 -> 0x462E30 | 0xA700B | 2 |  | no | One particle at most every 0.05 s (one clock for all callers; pool 2, +0x44 = 5) at point + 8 x vector + random (-8..8, -8..8, -10..-8), speed (-0.2..0.2, -0.2..0.2, 2.5..4.5 up), size 0.5, values 0.1..0.15 x number |
 | 68 | 0x4648B0 case 0x44 | 0x3005 x6 | 1 |  | no | Six drifting particles; the pool also starts this kind itself (0x4607E0) when certain particles end |
-| 69 | 0x4648B0 case 0x45 | 0x50006000 x3 | 70 | Rayman | no | Three particles, no speed, size 0.1, values 5, at the point moved 0.13 along the vector, 0.3 to its side (x + 0.3 vy, y - 0.3 vx) and 0.2 up; each carries that point + random -1.5..1.5 per axis at +0x0C. Rayman behaviour 39 calls it from six body channels at once; his macro 55 from channel 2 (a hand) with number var35 x 2 |
+| 69 | 0x4648B0 case 0x45 | 0x50006000 x3 | 70 | Rayman | no | Three particles, no speed, size 0.1, values 5, at the point moved 0.13 along the vector, 0.3 to its side (x + 0.3 vy, y - 0.3 vx) and 0.2 up; then each one's +0x0C..+0x14 (a per-type field that starts as the position) is set to that point + random -1.5..1.5 per axis, while +0x18 keeps the point. Rayman behaviour 39 calls it from six body channels at once; his macro 55 from channel 2 (a hand) with number var35 x 2 |
 | 71 | 0x4648B0 case 0x47 | 0x6000 | 70 | Rayman | no | One particle at the same moved point as 69, no speed, size 0.1, values 0.3 x number, +0x44 set to 500 (Rayman macro 55, from channel 2 next to kind 69) |
 | 72 | 0x4648B0 -> 0x462230 |  | 0 |  | no | (not read yet) |
 | 83 | 0x4648B0 -> 0x463030 |  | 1 |  | yes | (not read yet) |
