@@ -101,6 +101,43 @@ TEST_CASE("sphere sweep respects sectors, pass-through flags and actor surface o
 	REQUIRE(hit); CHECK(hit->actor == 456);
 }
 
+TEST_CASE("grounded body sphere follows a finite ledge down and then loses support")
+{
+	auto t = floor_triangle();
+	t.corners = { vec3{ 0, -4, 0 }, vec3{ 0, 4, 0 }, vec3{ -4, 0, 0 } };
+	game::world_collision world({ t });
+	projectile mover;
+	auto& m = mover.m;
+	const auto material = m.allocate(0x10), collide = m.allocate(4);
+	m.write(material + 0xC, collide);
+	m.write<std::uint16_t>(collide + 2, 1);
+	m.write(mover.sphere + 4, material);
+	m.write<float>(mover.sphere, 0.5f);
+	m.write<std::uint32_t>(mover.base + 8, 0x20 | 4 | 0x24000); // full gravity, imposed world X
+	m.write<std::uint32_t>(mover.base + 0xC, 0x4004);
+	m.write<float>(mover.base + 0x10, 10);
+	m.write<std::uint32_t>(mover.report + 4, 1);
+	affine pose;
+	pose.m[0][3] = -0.1f;
+	game::set_global_placement(m, mover.so, pose);
+	m.write(mover.base + 0x7C, vec3{ -0.1f, 0, 0 });
+	auto advance = [&](float speed) {
+		m.write(mover.base + 8, m.u32(mover.base + 8) | 0x24000);
+		m.write(mover.base + 0x24, vec3{ speed, 0, 0 });
+		game::move_actor(m, mover.so, mover.actor, 50, world);
+	};
+	advance(8);
+	CHECK(m.f32(mover.transform + 4) == doctest::Approx(0.3f));
+	CHECK(m.f32(mover.transform + 12) == doctest::Approx(-0.1f));
+	CHECK((m.u32(mover.report + 4) & 1) != 0);
+	CHECK(m.f32(mover.report + 0x40) == doctest::Approx(0)); // slot 1 contact point X
+	CHECK(m.f32(mover.base + 0x44) == doctest::Approx(-2));
+	advance(8);
+	CHECK(m.f32(mover.transform + 4) == doctest::Approx(0.7f));
+	CHECK(m.f32(mover.transform + 12) < -0.1f);
+	CHECK((m.u32(mover.report + 4) & 1) == 0);
+}
+
 TEST_CASE("ordinary body sphere clears the Jail_20 chute edge and meets the same triangle face")
 {
 	collision_triangle wall;

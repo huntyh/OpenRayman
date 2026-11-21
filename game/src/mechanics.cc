@@ -398,7 +398,8 @@ namespace openrayman::game
 		}
 	}
 
-	std::optional<world_collision::sweep_hit> world_collision::sweep_sphere(const vec& start, const vec& end, float radius) const
+	std::optional<world_collision::sweep_hit> world_collision::sweep_sphere(const vec& start, const vec& end, float radius,
+		float min_normal_z) const
 	{
 		if(radius < 0 || !std::isfinite(radius)) return std::nullopt;
 		const vec d = vsub(end, start);
@@ -418,7 +419,7 @@ namespace openrayman::game
 		for(auto i : near)
 		{
 			const auto& t = m_geometry->triangles[i];
-			if(!accepts(t) || (t.flags & surface::no_contact)) continue;
+			if(t.normal[2] < min_normal_z || !accepts(t) || (t.flags & surface::no_contact)) continue;
 			// Reject triangles outside the vertical swept bounds before the narrow phase.
 			if(std::min({ t.corners[0][2], t.corners[1][2], t.corners[2][2] }) > std::max(start[2], end[2]) + radius ||
 				std::max({ t.corners[0][2], t.corners[1][2], t.corners[2][2] }) < std::min(start[2], end[2]) - radius) continue;
@@ -428,7 +429,7 @@ namespace openrayman::game
 				if(f < 0 || f > nearest) return;
 				float l = vlen(n);
 				n = l > 1e-6f ? vmul(n, 1 / l) : t.normal;
-				if(vdot(d, n) >= -1e-7f) return; // touching while leaving is free
+				if(n[2] < min_normal_z || vdot(d, n) >= -1e-7f) return; // touching while leaving is free
 				nearest = f;
 				best = sweep_hit{ { q, n, t.material }, f, m_actor_geometry ? std::uint32_t(t.node) : 0 };
 			};
@@ -1826,12 +1827,13 @@ namespace openrayman::game
 			}
 		}
 
-		// The floor. The exe gathers contacts with the actor's collision spheres and picks the
-		// nearest (0x43EEC0, 0x43F510); here the actor is a small disc at its origin, tested straight down.
+		// The floor. The exe gathers contacts with the actor's collision spheres (0x43EEC0).
 		std::uint32_t block = m.u32(b + base::contacts);
 		bool has_block = block && m.contains(block, contacts_size);
 		bool landed = false;
 		bool slope_move = false;
+		std::optional<world_collision::sweep_hit> lip_contact;
+		std::uint32_t lip_material = 0;
 		vec slope_displacement{};
 		world_collision::surface_hit ground{};
 		if(!swept && (flags & collides) && has_collision && !climbing)
@@ -1858,23 +1860,48 @@ namespace openrayman::game
 			const bool taking_off = ((!was_grounded || (m.u32(b + base::end_flags) & 0x100000)) && target[2] > current[2] + carried[2]) ||
 				(dt > 0 && (target[2] - current[2] - carried[2]) / dt > m.f32(b + base::speed + 8) + 4.0f);
 			float bottom = target[2] - ((was_grounded || external_placement) && !taking_off ? follow_down : 0.0f);
-			// Prefer the floor under the origin. Rim probes provide support at edges; a higher
-			// rim hit can be the chute's side, whose plane is not the floor under the actor.
-			std::optional<world_collision::surface_hit> floor;
-			float floor_x = 0, floor_y = 0;
-			for(int k = 8; k >= 0; k--)
+			float floor_x = target[0], floor_y = target[1];
+			auto floor = surface_at(&world_collision::floor_at, floor_x, floor_y, top, bottom);
+			bool used_body_sphere = false;
+			const bool stood_on_scenery = was_grounded && !m.u32(block + slots_at + slot_size + 0x24);
+			if(!floor && stood_on_scenery && !taking_off && !(flags & 0x40))
 			{
-				float angle = float(k) * 0.785398f;
-				float r = k == 8 ? 0.0f : foot_radius;
-				float x = target[0] + r * std::cos(angle), y = target[1] + r * std::sin(angle);
-				if(auto f = surface_at(&world_collision::floor_at, x, y, top, bottom); f && (!floor || f->height > floor->height))
+				// As the centre moves past a lip, a finite edge can still support the sphere.
+				// Sweep down at the resolved horizontal position to find the centre's height.
+				auto bodies = sweep_zones(m, actor);
+				auto body = std::ranges::find_if(bodies, [&](const zone_sphere& z) {
+					return z.radius > 0 && (material_flags(m, z.material) & 1);
+				});
+				if(body != bodies.end())
 				{
-					floor = f;
-					floor_x = x;
-					floor_y = y;
-					if(k == 8) break;
+					used_body_sphere = true;
+					const vec offset = to_world(body->centre);
+					const float start = std::max(current[2] + carried[2], target[2]) + 0.01f;
+					const vec from = vadd({ floor_x, floor_y, start }, offset);
+					const vec to = vadd({ floor_x, floor_y, bottom }, offset);
+					lip_contact = world.sweep_sphere(from, to, body->radius, floor_normal);
+					if(lip_contact)
+					{
+						target[2] = std::lerp(start, bottom, lip_contact->fraction);
+						ground = { target[2], lip_contact->material, lip_contact->normal, lip_contact->actor };
+						lip_material = body->material;
+						landed = true;
+					}
 				}
 			}
+			// Keep the rim probes for moving supports and actors without a selected body sphere.
+			if(!floor && !used_body_sphere)
+				for(int k = 0; k < 8; k++)
+				{
+					float angle = float(k) * 0.785398f;
+					float x = target[0] + foot_radius * std::cos(angle), y = target[1] + foot_radius * std::sin(angle);
+					if(auto f = surface_at(&world_collision::floor_at, x, y, top, bottom); f && (!floor || f->height > floor->height))
+					{
+						floor = f;
+						floor_x = x;
+						floor_y = y;
+					}
+				}
 			// Rising (a jump's take-off), the floor stops the move only where it is above the target
 			// at the actor's origin. On a slope going up the rim probe ahead touches the floor
 			// above the target while the origin's plane is still below it; landing on it there
@@ -1975,7 +2002,7 @@ namespace openrayman::game
 		// vertical speed of about -5 and gains about 11 units/s each second, r2live).
 		else if(landed && gravity && (flags & 0x20) && (m.u32(b + base::end_flags) & 0x20000) && ground.normal[2] < 0.999f && target[2] < current[2] + carried[2])
 			speed[2] = (target[2] - current[2]) / dt;
-		else if(landed)
+		else if(landed && !lip_contact)
 			speed[2] = carried[2] / dt;
 		if(swept) speed = swept_speed;
 		if(vm)
@@ -2018,7 +2045,7 @@ namespace openrayman::game
 			// being the only one we find) hold the floor's normal, the point under the actor and
 			// its game material; nothing touched leaves them clear. Scripts read them through
 			// functions 190..197 and conditions 61..64.
-			const vec point = { target[0], target[1], target[2] };
+			const vec point = lip_contact ? lip_contact->point : target;
 			// In the air, a ledge probe (a zone in use whose material has collide flag 0x8: Rayman's
 			// is 2 units ahead, 1.9 up, radius 1) touching a grabbable surface (0x4) is the tick's
 			// contact instead, with the probe's material as the actor's own (+0x1C). Rayman's macro 3
@@ -2041,7 +2068,7 @@ namespace openrayman::game
 						break;
 					}
 				}
-			const std::uint32_t own = landed && !zones.empty() ? zones.front().material : probe_material;
+			const std::uint32_t own = lip_contact ? lip_material : landed && !zones.empty() ? zones.front().material : probe_material;
 			for(std::uint32_t slot : { 0u, 1u })
 			{
 				std::uint32_t entry = block + slots_at + slot * slot_size;

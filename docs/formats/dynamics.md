@@ -125,9 +125,10 @@ inspection of the installed executable and capstone at 0x436A30, 2026-11-08.
   ended on the very edge, user report); 0x80 and 0x100 aren't used yet. State procedures install
   the requested state's mechanics immediately, before subsequent script calls (0x472345).
 
-The floor search uses a small disc and looks down for an upward triangle at most 60 degrees from
-flat. The actor's origin has priority, with rim probes when it has no support. Grounded actors
-can follow the floor down by up to 0.3 units.
+The floor search starts below the actor's origin and accepts upward triangles up to 60 degrees
+from flat. Grounded actors can follow the floor down by up to 0.3 units. Beyond a scenery floor's
+face, a grounded actor's selected solid body sphere can find support on the edge. Rim probes
+remain the fallback for previously actor-supported movement and other movement paths.
 
 Ordinary wall movement resolves a sphere against scenery and actor triangles with
 `|normal.z| < 0.5`. The first kind-1 zone supplies its centre and radius. For Rayman this
@@ -157,6 +158,17 @@ Its normal is approximately `(-0.19, 0.96, -0.21)`. At the recorded position
 the body sphere's centre. The 0.8-radius sphere clears it. The previous cylinder used its
 full radius throughout the body height and stopped Rayman at the entrance.
 
+The floor under the origin ends before the old rim probes stop finding its
+plane. Extrapolating that plane to the origin kept Rayman nearly level over the
+lip. When a scenery-supported actor with a selected solid body sphere loses the
+floor under its origin, OpenRayman now sweeps that sphere downward at the
+resolved horizontal position. On a flat edge the centre stays
+√(radius² − horizontal distance²) above the edge. The contact report keeps the
+point on the edge, its separating normal and the descended height's vertical
+speed. Once the sphere runs out of support, the accumulated descent carries on
+into the chute. The regular face query still handles slopes and steps, and
+the wall-hold resolver has its own clearance rules.
+
 **Where this came from:** own inspection of the installed GOG Rayman2.exe, the local
 Ghidra decompilation, OpenRayman's collision geometry and the user's recording.
 `0x499A80` transforms the selected kind-1 sphere centres at both ends of the move and
@@ -164,10 +176,16 @@ iterates triangles. `0x499440` uses `0x4914D0` and `0x490CD0` for directed face 
 `0x49AA20` calls `0x491A50` for finite edges, including their endpoints, and calls
 `0x491D50` for swept entry. The edge overlap test itself takes no face normal. Movement
 filters candidates afterward (`0x43EEC0`, including pull-up filtering at `0x4377F0`), and
-`0x43F510` classifies contacts for reporting. OpenRayman uses the nearest triangle feature
-at each substep for ordinary wall movement. The executable sweeps the selected spheres
-continuously and applies its own contact filtering and response. The recorded frame's exact
-executable contact has yet to be captured.
+`0x43F510` classifies contacts for reporting by the contact normal's Z and
+the dynamics slope limit at +0x18. `0x43A260` selects among contacts for the
+wall-hold path. `0x43B360` separates lateral travel from travel along world Z
+or the current support normal. Its support search sweeps between placements offset
+along that axis, with the ordinary offsets extended to at least 0.45 units in
+each direction. `0x436610` selects a support from those contacts, and
+`0x437E60` and `0x43FA40` compute response from the contact data. OpenRayman
+uses a shorter vertical support sweep for the edge, with its existing
+follow-down distance and floor angle cutoff. The original game's exact
+contact sequence through this lip still needs a frame-by-frame capture.
 
 ## Standing on actors and moving supports
 

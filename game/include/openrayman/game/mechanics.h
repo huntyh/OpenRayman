@@ -94,7 +94,9 @@ namespace openrayman::game
 		// First contact of a translating sphere (radius zero: point) with solid triangles.
 		// Tests faces, edges and vertices analytically, using cells covering the swept bounds.
 		// Surfaces are approached from their front; initial overlap blocks inward motion only.
-		std::optional<sweep_hit> sweep_sphere(const std::array<float, 3>& start, const std::array<float, 3>& end, float radius) const;
+		// min_normal_z restricts a support sweep to upward triangle features.
+		std::optional<sweep_hit> sweep_sphere(const std::array<float, 3>& start, const std::array<float, 3>& end, float radius,
+			float min_normal_z = -1.0f) const;
 
 		// Moves a sphere of `radius` from `start` towards `end` and slides it along what it meets, the
 		// way the exe moves its camera (0x434660): it stops 0.02 short of a surface and carries on

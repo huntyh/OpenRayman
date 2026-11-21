@@ -208,6 +208,9 @@ See [formats/generated.md](formats/generated.md): the pool function 66 copies te
 See [formats/collision.md](formats/collision.md). Physical object +4 points to a collide set whose
 last slot (+0xC) is the mesh the level collides with, often the visible one. Triangles carry
 surface flags through game material +0xC → collide material +2.
+The [camera trigger point test](formats/collision.md#camera-trigger-point-tests) uses an in-world
+actor's origin and the controller's active kind-0 zone. [Dynamics](formats/dynamics.md#jail_20s-chute-entrance-card-106)
+describes body-sphere support at the chute lip.
 
 - Sources: own analysis of the data of all 70 levels and of `Rayman2.exe`; a helper model's traces
   re-checked against both.

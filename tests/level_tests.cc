@@ -1532,6 +1532,50 @@ TEST_CASE("procedure 218 places only the transform part and expires on the next 
 	f.vm.remove(f.so); f.vm.restore(f.so); CHECK(f.vm.placed_channels(f.so).empty());
 }
 
+TEST_CASE("condition 10 tests the in-world actor's origin in the selected zone frame")
+{
+	handler_fixture f;
+	auto transform = f.m.allocate(0x58), other_transform = f.m.allocate(0x58);
+	auto other = f.m.allocate(0x48), actor = f.m.allocate(0x38), standard = f.m.allocate(0x34);
+	f.m.write(f.so + 0x24, transform);
+	f.m.write<std::uint32_t>(other, 2);
+	f.m.write(other + 4, actor);
+	f.m.write(other + 0x24, other_transform);
+	f.m.write(actor + 4, standard);
+	auto head = f.m.allocate(12), link = f.m.allocate(8), zone = f.m.allocate(0x30);
+	auto vertices = f.m.allocate(12), kinds = f.m.allocate(2), elements = f.m.allocate(4);
+	auto element = f.m.allocate(8), sphere = f.m.allocate(12);
+	f.m.write(f.collision, head);
+	f.m.write(head, link);
+	f.m.write(link + 4, zone);
+	f.m.write<std::uint32_t>(f.collision + 0x30, 1);
+	f.m.write(zone, vertices);
+	f.m.write(zone + 0x10, kinds);
+	f.m.write(zone + 0x14, elements);
+	f.m.write<std::uint16_t>(zone + 0x2E, 1);
+	f.m.write<std::uint16_t>(kinds, 7);
+	f.m.write(elements, element);
+	f.m.write(element, sphere);
+	f.m.write<std::uint16_t>(element + 4, 1);
+	f.m.write<float>(sphere, 1);
+	auto inside = [&] { return f.condition(10, { f.me(), f.integer(1), f.object(other) }); };
+	affine frame;
+	frame.m[0][0] = 2;
+	frame.m[0][3] = 5;
+	game::set_global_placement(f.m, f.so, frame);
+	f.m.write<float>(other_transform + 4, 7);
+	CHECK_FALSE(inside());
+	f.m.write<std::uint8_t>(standard + 0x29, 4);
+	CHECK(inside()); // inclusive boundary of the scaled sphere
+	f.m.write<float>(other_transform + 4, 7.01f);
+	CHECK_FALSE(inside());
+	f.m.write<std::uint32_t>(transform, 2);
+	f.m.write<float>(other_transform + 4, 6);
+	CHECK(inside());
+	f.m.write<float>(other_transform + 4, 6.01f);
+	CHECK_FALSE(inside()); // translation-only ignores the saved scale
+}
+
 TEST_CASE("conditions 19 and 20 test kind-2 zones, material masks and the target's world flag")
 {
 	handler_fixture f;
@@ -4864,6 +4908,104 @@ TEST_CASE("real data: Jail_20 cell scene: the pirate carrying Globox wakes and w
 	std::vector<posed_part> visible_parts;
 	pose_actor(*body, bank, 76.5, visible_parts);
 	CHECK(visible_parts.size() == 11);
+}
+
+TEST_CASE("real data: Jail_20 walking into the chute cuts the camera and reaches the slide")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	auto files = load_level_files(*data, "Jail_20");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	auto brains = read_brains(files.memory, tree);
+	auto controller_brain = std::ranges::find(brains.actors, 23, &actor_brain::node);
+	REQUIRE(controller_brain != brains.actors.end());
+	const auto& behaviours = brains.model(*controller_brain).behaviours;
+	const auto rayman = header.placements.at(0).super_object.address();
+	const auto camera = tree.node(4).at.address();
+	const auto grate = tree.node(19).at.address();
+	const auto controller = tree.node(23).at.address();
+	const auto placements = read_actors(files.memory, tree, bank);
+	const auto triangles = static_collision(files.memory, tree, true);
+	for(float x : { 709.3f, 709.6f })
+	{
+		CAPTURE(x);
+		game::live_memory m(files.memory);
+		game::interpreter vm(m, rayman);
+		game::register_handlers(vm);
+		game::register_dialog_handlers(vm);
+		game::set_dialog_resolver(vm, files);
+		vm.set_world(game::world_collision(triangles, m));
+		vm.set_animations(&bank);
+		game::install_level_events(m, bank);
+		std::vector<std::uint32_t> actors;
+		for(const auto& node : tree.nodes())
+			if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+		vm.set_actors(actors);
+		for(const auto& e : placements.actors)
+			game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+		for(auto bit : game::first_visit_story_bits) REQUIRE(vm.set_story_bit(actors, bit));
+		game::input keys(m, read_input_actions(files));
+		for(int tick = 0; tick < 5800; ++tick)
+		{
+			if(tick == 5000)
+			{
+				REQUIRE_FALSE(vm.removed(grate));
+				// Aim the first shot along the line from the cell to the grate.
+				game::write_transform(m, rayman, { 711.15f, 133.242f, 455.482f },
+					{ -0.997755f, -0.06697f, 0, 0.06697f, -0.997755f, 0, 0, 0, 1 });
+			}
+			keys.set_key(0x39, tick >= 5002 && tick < 5010); // Space
+			keys.step();
+			game::step(vm, actors);
+		}
+		REQUIRE(vm.removed(grate));
+		const auto normal = m.u32(m.u32(m.u32(vm.actor_of(controller) + 0xC)) + 4);
+		REQUIRE(m.u32(normal + 8) == behaviours.at(1).at.address());
+		// Seed the approach after the grate, facing into the opening with the camera behind Rayman.
+		game::write_transform(m, rayman, { x, 142.5f, 455.4f }, { -1, 0, 0, 0, -1, 0, 0, 0, 1 });
+		game::write_transform(m, camera, { 709.6f, 133.5f, 459 }, { -1, 0, 0, 0, -0.9486833f, 0.3162278f, 0, 0.3162278f, 0.9486833f });
+		auto& motion = vm.camera_motion();
+		motion.aim = motion.look_at = motion.off = { 709.6f, 142.5f, 456 };
+		motion.previous_move = motion.previous_aim = {};
+		motion.tracked_target = 0;
+		motion.carry_angle = 0;
+		bool requested = false, cut = false, entered = false;
+		float previous_z = 455.4f;
+		for(int tick = 0; tick < 150 && !entered; ++tick)
+		{
+			keys.set_key(0xC8, tick >= 2); // Up remains held through the cut.
+			keys.step();
+			game::step(vm, actors);
+			const auto p = game::global_placement(m, rayman);
+			const auto eye = game::global_placement(m, camera);
+			REQUIRE(p);
+			REQUIRE(eye);
+			const float y = p->m[1][3], z = p->m[2][3];
+			if(!requested && m.u32(normal + 8) == behaviours.at(2).at.address())
+			{
+				CHECK(y >= 144.35f);
+				CHECK(y <= 144.85f);
+				requested = true;
+			}
+			if(!cut && eye->m[0][3] > 718 && eye->m[1][3] > 148)
+			{
+				CHECK(requested);
+				CHECK(y >= 144.53f);
+				CHECK(y <= 145.1f);
+				CHECK(z < previous_z);
+				cut = true;
+			}
+			previous_z = z;
+			entered = z < 450 && y > 144;
+		}
+		CHECK(requested);
+		CHECK(cut);
+		CHECK(entered);
+	}
 }
 
 TEST_CASE("real data: Hall arrival, Murfy, locked links and Fairy Glade exit")

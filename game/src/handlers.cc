@@ -1754,21 +1754,29 @@ namespace openrayman::game
 			return local;
 		}
 
-		// The engine sets standard-game +0x29 bit 2 when it puts an actor into the world (0x40614F);
-		// ours never does, so the flag test would hide every actor. Left out for now.
-		constexpr bool world_flag_always_set = true;
-
 		// 0x40C960: is the other actor's position inside this zone? Only actors whose standard game
-		// +0x29 has bit 2 set are tested at all.
+		// +0x29 has bit 2 set are tested. 0x444D60 inverts the zone owner's full transform.
 		bool zone_holds(interpreter& vm, std::uint32_t zone, std::uint32_t transform, std::uint32_t other)
 		{
 			live_memory& m = vm.memory();
 			std::uint32_t actor = vm.actor_of(other);
 			std::uint32_t standard = actor && m.contains(actor + actor_field::standard_game, 4) ? m.u32(actor + actor_field::standard_game) : 0;
 			std::uint8_t sflags = standard && m.contains(standard + standard_game_field::flags) ? m.u8(standard + standard_game_field::flags) : 0;
-			if(!standard || (!world_flag_always_set && !(sflags & 4)))
+			if(!(sflags & 4))
 				return false;
-			return zone_contains(vm, zone, in_frame(m, transform, position_of(vm, other)));
+			vec3 point = position_of(vm, other);
+			if(transform && m.contains(transform, 0x58))
+			{
+				const auto type = m.u32(transform);
+				const auto relative = sub(point, read3(m, transform + 4));
+				if(type != 1) point = relative;
+				if(type == 3)
+					for(std::size_t i = 0; i < 3; ++i)
+						point[i] = dot(relative, read3(m, transform + 0x10 + std::uint32_t(i) * 12));
+				else if(type >= 4)
+					point = basis_coordinates(point, read3(m, transform + 0x34), read3(m, transform + 0x40), read3(m, transform + 0x4C));
+			}
+			return zone_contains(vm, zone, point);
 		}
 
 		// 0x40D290: zone `number` (from 1) of the owner's kind-`kind` zone table, and the transform
@@ -3954,7 +3962,7 @@ namespace openrayman::game
 					continue;
 				std::uint32_t other_set = collision_set(c.vm, other);
 				std::uint32_t other_standard = actor_part(c.vm, other, actor_field::standard_game);
-				if(!other_set || !other_standard || (!world_flag_always_set && !(m.u8(other_standard + 0x29) & 4)))
+				if(!other_set || !other_standard)
 					continue;
 				// 0x40CD30, 0x4179B0: two filters that keep each other out (custom bit 0x8 on one side,
 				// collision set +0x42 bit 0x40 on the other).

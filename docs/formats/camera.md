@@ -577,15 +577,28 @@ handlers 0x478AA0 (function 210, part world position) and 0x47EC20 (camera vecto
 the user's run4 recording. OpenRayman evaluates the animation pose on demand when the executable's
 part-object table is absent; it does not construct that table.
 
-At the Jail_20 chute entrance, controller node 23's behaviour 1 tests condition 10
-against its zone, then requests camera reset 39/2 and enters behaviour 2. In the
-user's real-game recording the controller changes behaviour at 198.094 s, with Rayman
-at y=144.561; the new camera pose is first sampled at 198.187 s, with him at y=144.980.
-The recorded samples do not establish the precise frame of the pose change. Our
-recorded pose change occurs near y=144.98, so those samples do not establish a late cut.
+At the Jail_20 chute entrance, node 23's behaviour 1 rule at `0d/01 +0x193E0`
+checks camera priority and condition 10 on every actor update. Both branches use
+ordinary `if` (keyword 0), and the controller's saved brain period is zero
+(`04/01 +0xB726`, checked at 0x418880 and 0x4120D0). Condition 10 tests Rayman's origin against the controller's
+first active kind-0 zone, a sphere centred at about (709.872, 144.740, 456.211)
+with radius 1.01289. The rule calls procedure 491(39, 2), which clears the
+temporary camera-block flag, then changes to behaviour 2. That behaviour supplies
+the fixed eye (496) and position snap (482) on its next update inside the zone.
+Procedure 346 uses the current camera for Up on subsequent frames.
 
-**Where this came from:** own reading of node 23's level scripts with `ortool brain`,
-compared with the user's real-game actor and camera logs and OpenRayman's recording.
+In the original recording the request and the camera brain's switch to behaviour 8
+are sampled at 198.094 s, with Rayman at y=144.561 and z=455.383. The first sample
+with the new camera pose is at 198.187 s, with him at y=144.980 and z=455.317.
+The exact frame of the pose change falls between those samples. The OpenRayman
+recording that missed the cut skirts the sphere's left boundary. The recording
+that cut at y≈144.53 was still held flat by the floor rim probes. The movement
+change at the lip is described in [dynamics.md](dynamics.md#jail_20s-chute-entrance-card-106).
+
+**Where this came from:** own inspection of node 23's installed GOG level data
+with `ortool brain` and `ortool peek`; Rayman2.exe at 0x489D60, 0x40D7A0,
+0x47EA70, 0x47EC20, 0x47E830 and 0x46E450; the user's run4 actor and camera
+logs and the two OpenRayman recordings from 2026-11-20.
 
 Own analysis of `Rayman2.exe` with capstone, following the scripts from the level data. The
 addresses are the ones above:

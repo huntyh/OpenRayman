@@ -102,6 +102,24 @@ the entry at that position from each kind's collection. Each entry has a next po
 pointer at +4. All four selected pointers are updated; an absent collection selects null
 (0x417B60). Own analysis of Rayman2.exe with GPT-6.1 Terra.
 
+### Camera trigger point tests
+
+Condition 10 (0x489D60 → 0x40D7A0) selects an enabled kind-0 zone by
+one-based index through 0x40D290 and 0x40C700. 0x40C960 checks the target's
+in-world flag (standard game +0x29 bit 2) and tests its world origin
+(super object +0x24, transform +4) in the zone's local coordinates. Rayman's
+own collision zones play no role. 0x444D60 and 0x444B80 invert the frame
+according to its type. 0x48F3B0 dispatches to the element test, including
+the inclusive sphere test at 0x4915E0 and box test at 0x490510.
+
+Jail_20 node 23 is translation-only. Its zone 1 is a single kind-7
+sphere (`05/02 +0x532AC`) with local centre (−9.6335, −4.33842, −2.18735)
+and radius 1.01289. Its curved boundary allows nearby approaches at different
+heights and lateral positions to enter on different ticks.
+
+**Where this came from:** own reading of the installed GOG level via
+`ortool peek` and the executable routines above.
+
 ## Actor surfaces
 
 The movement contact gatherer (0x494290 -> 0x494610) searches both scenery and actors in the
