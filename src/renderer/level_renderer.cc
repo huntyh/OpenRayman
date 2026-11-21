@@ -2361,6 +2361,32 @@ namespace openrayman
 					// 0x460A10 draw modes 0x3/0x4/0x5: a plain quad on the two half axes the game
 					// gave the particle (main.cc works them out from the speed or from its +0x0C end).
 					glm::vec4 bounds{ 0, 0, 1, 1 };
+					if(p->rim)
+					{
+						// Ours (card 53): a wake line, a thin band of the ring's edge with u running
+						// along it, drawn as six pieces that follow one slow sine wave across the line,
+						// so it isn't ruler-straight. The wave's phase comes from where the line lies
+						// and drifts with its age.
+						constexpr int pieces = 6;
+						const float width = glm::length(p->axis_x);
+						const glm::vec3 side = width > 0 ? p->axis_x / width : glm::vec3(0);
+						const float amplitude = 0.6f * width;
+						const float seed = p->center.x * 1.7f + p->center.y * 2.3f;
+						auto line_point = [&](float s, float across) {
+							const float wave = amplitude * std::sin(3.14159265f * s + seed + p->age * 1.5f);
+							return p->center + p->axis_y * s + side * wave + p->axis_x * across;
+						};
+						for(int k = 0; k < pieces; k++)
+						{
+							const float s0 = -1 + 2 * float(k) / pieces, s1 = -1 + 2 * float(k + 1) / pieces;
+							const vertex bl{ line_point(s0, -1), { 0.5f + 0.2f * s0, 0.0f }, lit, bounds },
+								br{ line_point(s0, 1), { 0.5f + 0.2f * s0, 0.12f }, lit, bounds };
+							const vertex tl{ line_point(s1, -1), { 0.5f + 0.2f * s1, 0.0f }, lit, bounds },
+								tr{ line_point(s1, 1), { 0.5f + 0.2f * s1, 0.12f }, lit, bounds };
+							append_particle(*p, m, { bl, tl, br, br, tl, tr });
+						}
+						continue;
+					}
 					// Corner texture coordinates, by (across, along) sign: the whole texture, or for
 					// a rim quad a thin band of the ring's edge with u running along the quad.
 					auto uv = [&](float across, float along) {

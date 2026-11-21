@@ -1081,6 +1081,12 @@ namespace openrayman::game
 		constexpr std::uint32_t offset = 0x624A4C;
 		const auto* fix = image.find({0x05, 0x01});
 		m_oxygen_pickup_material = fix && fix->data.size() >= offset + 8 ? fix->base + offset : 0;
+		// Ours (card 53): the drop and foam materials Rayman's scripts always give kinds 60 and 62
+		// (Fix @05/01 +0x6231BC and +0x623318), so running in water can throw them before his first
+		// landing in water has named them.
+		constexpr std::uint32_t drops = 0x6231BC, foam = 0x623318;
+		if(fix && fix->data.size() >= drops + 8 && fix->data.size() >= foam + 8)
+			m_particles.set_water_materials(fix->base + drops, fix->base + foam);
 	}
 
 	// 0x4062A0: shared removal path for procedures 139 and 140.

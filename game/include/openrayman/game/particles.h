@@ -84,7 +84,9 @@ namespace openrayman::game
 		// `owner` is the actor whose script made the call (kept for the screen pictures and gauges).
 		void start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner = 0);
 		void set_animation_lengths(std::function<float(std::uint32_t)> lengths) { m_animation_length = std::move(lengths); }
-		bool richer_water = false; // Visual improvements: drops and foam on running ripples (card 53)
+		bool richer_water = false;
+		// Ours (card 53): the drop and foam materials to use before the scripts have named them.
+		void set_water_materials(std::uint32_t drops, std::uint32_t foam) { m_drop_material = drops; m_foam_material = foam; } // Visual improvements: drops and foam on running ripples (card 53)
 		// A kind-163 beam (flags 0x60000000): the exe draws it as a ribbon between `position` and
 		// `end` instead of a camera-facing square (0x460A10 case 0x60000000).
 		static bool is_segment(const particle& p) { return (p.flags & 0x60000000) == 0x60000000; }
@@ -141,6 +143,8 @@ namespace openrayman::game
 			vec3 position{};
 			double time = -1;
 			vec3 speed{};
+			vec3 wake_at{};        // where its last pair of wake lines was laid
+			double wake_time = -1;
 		};
 		std::unordered_map<std::uint32_t, water_track> m_water_tracks;
 		// 0x4B9AE0: set once a kind-163 beam has started. From then on 0x4607E0 never empties the

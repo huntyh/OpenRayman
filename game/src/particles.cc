@@ -155,46 +155,77 @@ namespace openrayman::game
 				track.time = now;
 				speed = track.speed;
 			}
-			if(now < m_ripple_clock)
-				return;
-			m_ripple_clock = now + 0.2;
 			vec3 v = vector;
 			if(v[0] > 300)
 				v[0] = 250;
 			const bool richer = richer_water && !m_fewer;
 			const float pace = std::sqrt(speed[0] * speed[0] + speed[1] * speed[1]);
-			if(richer && pace > 1.5f)
+			const bool moving = richer && pace > 1.5f;
+			if(moving)
 			{
 				// Ours (docs/IMPROVEMENTS.md, card 53): something moving through water drags a V
-				// behind it, not circles. Instead of the ring, two flat wave lines (a thin slice of
-				// the ripple texture's rim, see main.cc) are laid down behind the point, 20 degrees
-				// either side of the path. They stay where the water has them and lengthen only
-				// backwards (the front end stays put, so the V doesn't creep forward), and they move
-				// outward with the swimmer's speed while they fade (about 1.6 s): the V is tight where
-				// the swimmer breaks the water and opens up behind it (user, 2026-11-21).
+				// behind it, not circles. Instead of the ring, pairs of flat wave lines (a thin slice
+				// of the ripple texture's rim, see main.cc) are laid down 20 degrees either side of
+				// the path, one pair every 0.65 units the swimmer moves (filling in from where the last
+				// pair was, so the game's 0.2 s ripple clock leaves no gaps). They stay where the
+				// water has them and lengthen only backwards (the front end stays put, so the V
+				// doesn't creep forward), and they move outward with the swimmer's speed while they
+				// fade (about 1.6 s): the V is tight where the swimmer breaks the water and opens up
+				// behind it (user, 2026-11-21).
+				water_track& track = m_water_tracks[owner];
 				const float fx = speed[0] / pace, fy = speed[1] / pace;
 				const float back = 0.94f, out = 0.34f; // cos and sin of 20 degrees
 				const float grow = std::min(0.35f * pace, 2.5f);
 				const float spread = std::clamp(0.3f * pace, 0.6f, 3.0f);
 				const float start = std::max(v[2], 0.3f);
-				for(float sign : { 1.0f, -1.0f })
-				{
-					const float bx = -back * fx - sign * out * fy, by = -back * fy + sign * out * fx;
-					const float ox = -sign * fy, oy = sign * fx; // outward, square to the path
-					vec3 at = { point[0] + bx * start, point[1] + by * start, point[2] };
-					// The middle moves back along the arm as fast as it lengthens (front end fixed)
-					// and outward with the spread.
-					vec3 drift = { bx * grow + ox * spread, by * grow + oy * spread, 0 };
-					if(particle* p = add(0x30002003, at, drift, 0, std::max(0.1f, v[2] * 0.25f), material, now))
+				const float width = std::max(0.1f, v[2] * 0.25f);
+				const float alpha = 0.45f * std::min(v[0], 255.0f);
+				auto lay = [&](const vec3& where) {
+					for(float sign : { 1.0f, -1.0f })
 					{
-						p->end = { bx, by, 0 };
-						p->height = start;
-						p->grow = grow;
-						p->alpha = 0.6f * std::min(v[0], 255.0f);
+						const float bx = -back * fx - sign * out * fy, by = -back * fy + sign * out * fx;
+						const float ox = -sign * fy, oy = sign * fx; // outward, square to the path
+						vec3 at = { where[0] + bx * start, where[1] + by * start, where[2] };
+						// The middle moves back along the arm as fast as it lengthens (front end
+						// fixed) and outward with the spread.
+						vec3 drift = { bx * grow + ox * spread, by * grow + oy * spread, 0 };
+						if(particle* p = add(0x30002003, at, drift, 0, width, material, now))
+						{
+							p->end = { bx, by, 0 };
+							p->height = start;
+							p->grow = grow;
+							p->alpha = alpha;
+						}
 					}
+				};
+				constexpr float step = 0.65f;
+				const float gx = point[0] - track.wake_at[0], gy = point[1] - track.wake_at[1];
+				const float gap = std::sqrt(gx * gx + gy * gy);
+				if(track.wake_time < 0 || now - track.wake_time > 1.0 || gap > 8.0f)
+				{
+					lay(point);
+					track.wake_at = point;
+					track.wake_time = now;
+				}
+				else if(gap >= step)
+				{
+					const int count = int(gap / step);
+					for(int i = 1; i <= count; i++)
+					{
+						const float t = float(i) * step / gap;
+						vec3 where = { track.wake_at[0] + gx * t, track.wake_at[1] + gy * t,
+							track.wake_at[2] + (point[2] - track.wake_at[2]) * t };
+						lay(where);
+					}
+					const float t = float(count) * step / gap;
+					track.wake_at = { track.wake_at[0] + gx * t, track.wake_at[1] + gy * t, point[2] };
+					track.wake_time = now;
 				}
 			}
-			else
+			if(now < m_ripple_clock)
+				return;
+			m_ripple_clock = now + 0.2;
+			if(!moving)
 				add(m_fewer ? 0x10003100 : 0x10003300, point, v, v[0], v[2], material, now);
 			// Ours (docs/IMPROVEMENTS.md, card 53): the game only leaves the ripple here. Each
 			// running ripple also throws a few drops and foam specks, using the materials of the
