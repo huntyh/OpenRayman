@@ -514,7 +514,10 @@ namespace openrayman
 			{
 				// It hovers gently and beats its wings, as a Lum does in the game.
 				const float seconds = float(SDL_GetTicks()) / 1000.0f;
-				float x = to_edge(496, 496), y = 436 + 1.5f * std::sin(seconds * 3.0f), size = 12;
+				// Left of "Saving...", which starts at 755 of 1000 (main.cc): 40 units before it, as when
+				// the text started at 815 (it moved left on 2026-11-18 to fit longer translations and the
+				// Lum stayed, sitting on the text; user, 2026-11-22).
+				float x = to_edge(458, 458), y = 436 + 1.5f * std::sin(seconds * 3.0f), size = 12;
 				// The Lums' own wing animation (Fix, visual material frames at 05/01 +0x65D354 in
 				// Learn_10): lum_aile01, 02, 03, 02, additive. The game flips them every 0.035 s;
 				// the save icon beats at 0.058 s, a little calmer (user, 2026-11-16).
