@@ -168,6 +168,62 @@ disassembly through 0x463FD4, pool initialization at 0x4600C0, update at 0x46112
 0x4607E0. Constants at 0x49CB50, 0x49CA14, 0x49CB0C, 0x49CB2C, 0x49CB94, 0x49CB18,
 0x49CB58 and 0x49CB5C give those ranges. `ortool brain` identifies the grate's calls.
 
+## The pool slot, the mover and the draw (0x4600C0, 0x461120, 0x460A10)
+
+Read line by line from the decompile on 2026-11-21 (drafts by a local model, every value checked
+here; constants read from Rayman2.exe). `u` = a fresh random 0..1, dt = the frame's length.
+
+**Slot (0x48 bytes at 0x4E5800, 150 slots; pool 2 = flag 0x80000, at most 35):** +0x00 flags,
++0x04 texture frame (ftol), +0x08 birth time, +0x0C..+0x14 a per-type vector (starts as the
+position), +0x18..+0x20 the position, +0x24..+0x2C the speed (or target), +0x30/+0x34 the two values
+(half width and half height), +0x38 draw scale, +0x3C size (a life or floor height for some flags),
++0x40 game material, +0x44 alpha (255; 5 for fade class 0x7000). Flag 0x1000000 = remove.
+At insert, low byte 6 sets +0x0C..+0x14 to random spins, 7/0xB (main pool) +0x0C = u - 0.5 and
++0x14 = u + 1 (pool 2: 3u - 1.5 and 3u + 1), 8 sets +0x0C 0..0.005, +0x10 -0.05..0.05, +0x14 5..6 and
+alpha 200, 0xC puts the particle on a circle round the point (centre +0x0C, angle 7u at +0x38, spin
+0.5u + 0.5 at +0x04).
+
+**Movement per frame (low byte):**
+
+| type | what it does |
+|---|---|
+| 0 | stays |
+| 1, 4 | falls (speed.z -= 7 dt) and moves (position += speed dt) |
+| 3 | moves |
+| 5 | falls at 3.5, moves |
+| 0x10 | falls at 46.24, moves |
+| 6 | position SET each frame to +0x24 + size x a 3-axis wobble of the clock times the +0x0C spins (weights 0.707, -0.5); size -= 4.5 dt; removed at 0.01 |
+| 7, 0xB | moves; when drawn it circles its position (radius +0x0C, rate +0x14 since birth) |
+| 8 | no move; per frame (not per second) scales +0x0C/+0x10 towards 0.5; when drawn it circles on an ellipse (+0x0C, +0x10, phase +0x2C) |
+| 9 | speed -= 1.6 dt on all three axes, moves |
+| 0xA, 0xE | glides to +0x24 (the target): each axis += gap x dt x 1.5 (0xA) or 6.5 (0xE), the old position kept in +0x0C; removed as soon as ANY axis is within 0.1 or would overshoot |
+| 0xC | circles +0x0C round the axis +0x24 with radius = size: angle (+0x38) += 6.5 x spin (+0x04) dt, spin += 0.2 dt, size -= dt, removed at 0.01 |
+| 0x11 | a screen rectangle, drawn once |
+| 0x12 | position += +0x0C each frame; size counts frames, removed at 8 |
+
+A falling drop with 0x20000 that reaches its floor (+0x3C) becomes a ripple (0x10003100, values 0.1,
+alpha 250, kind 7's material).
+
+**Size classes (flags & 0xF00), on both values per second:** 0x100 +1.3, 0x200 +3.7, 0x300 +6.5,
+0x400 +9.5, 0x500 -0.5, 0x600 -0.2, 0x700 -3.5, 0x800 +0.05, 0x900 +5.3 / +20.5,
+0xA00 +60 / -16.5 then 0xB00 at value30 >= 5, 0xB00 -60 then (value30 <= 1: value30 = 2) 0xD00,
+0xD00 -16.5 / +61.5, removed at value34 >= 10; 0xE00 both = u each frame, 0xF00 both = 0.4u + 0.2.
+Either value <= 0: removed.
+
+**Fade classes (flags & 0xF000), alpha per second:** 0x1000 -100, 0x2000 -160, 0x3000 -260,
+0x4000 -350, 0x5000 -850, 0x6000 -2500, 0x7000 +350 until 255, then 0x8000 holds (birth time reset)
+for size seconds, then 0x3000; 0x9000 alpha = 100 + 155u each frame; 0xA000 +100. Alpha < 0: removed
+(except 0x7000).
+
+**Drawing (flags & 0xF0000000):** 0 a camera-facing square (0x429890; with 0x8000000 lifted by
+value34 for the draw, standing on its point); 0x1 a square lying flat on the ground (0x429B20,
+x +- value30, y +- value34); 0x2 a square along the speed (0x4656E0's axes; 0x2000000 swaps them);
+0x3 flat along the horizontal speed (removed if it is under 0.01); 0x4 a ribbon from +0x0C to the
+position, 0.1 wide (+0x30 becomes half its length); 0x5 the same 0.3 wide, as a crossed pair; 0x6
+0.4 wide, flattened, hidden while 0x4B9BC8 is set (the beams). Alpha is clamped to 255 for drawing,
++0x38 goes to the draw scale (1.0 for type 0xC), and a sprite whose texture animation has ended is
+removed. Quirk: with no material the draw returns before taking back the type 7/8 circling offset.
+
 ## Where this came from
 
 - Own analysis of `Rayman2.exe` with capstone: the spawner, the kind table, the pool, the per-frame

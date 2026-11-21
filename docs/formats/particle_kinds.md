@@ -8,7 +8,7 @@ spawned at run time, e.g. Jail_10's title logo for 170/171) are not counted.
 **Where this came from:** own reading of Rayman2.exe (0x463390, 0x4648B0 from the Ghidra decompile)
 and `ortool brain` over every actor of every level (2026-11-21). Per-node lists: rebuild with the same
 scan (`ortool brain <game> <level> <node>` for each node, grep `procedure_503(`).
-Kinds 8, 10, 26, 27, 47, 48, 52, 67, 69, 71 and 158 were re-read line by line on 2026-11-21 (local
+Kinds 8, 10, 16, 21, 26, 27, 29, 31, 35, 47, 48, 52, 65, 67, 69, 71, 72, 83, 104 and 158 were re-read line by line on 2026-11-21 (local
 model drafts, every value checked by hand against the decompile; constants read from Rayman2.exe).
 
 ## Missing, most used first
@@ -43,19 +43,19 @@ model drafts, every value checked by hand against the decompile; constants read 
 | 10 | 0x463390 case 10 | 0x1605 | 24 |  | no | One particle at most every 0.1 s, zero vector |
 | 11 | 0x463390 case 11 | 0x3303 | 26 |  | no | Circle emitter: (int)vector.y particles around the point, radius vector.x |
 | 15 | 0x463390 -> 0x462860 | 0x3009 (type 9) | 4 |  | yes | Trail: eight type-9 sprites along the direction, speed 0.5..2.2 x number, slowing 1.6/s per axis (Bast_20 rolling barrel trail) |
-| 16 | 0x463390 -> 0x461F40 |  | 0 |  | no | (not read yet) |
+| 16 | 0x463390 -> 0x461F40 | 0x22005300 | 0 |  | no | Turning slide streak: only when vector.xy moved >= 0.02 since the last call (PC 0x4B9AE8/EC) and |vector.xy| >= 0.01; one particle, on the side given by the sign of the turn, at point + up to 1.5 x vector +- 0.8 x L x (vy, -vx), 0.2 up; speed (-0.6 vy, 0.6 vx, -+L^3), size 200, values = the squared turn |
 | 19 | 0x463390 case 19 | 0x20002100 | 0 |  | no | Normalises the vector in place, one directed particle |
 | 20 | 0x463390 case 20 | 0x20005400 | 0 |  | no | Normalises the vector in place, one directed particle |
-| 21 | 0x463390 -> 0x462A90 |  | 0 |  | no | (not read yet) |
+| 21 | 0x463390 -> 0x462A90 | 0x6000 | 0 |  | no | Dotted line: ceil(number) particles from the point towards the vector (taken as a second point), spaced (vector - point)/number, the dots sliding along it (phase += 6.12/s, wrapped); size 2, values 0.7, +0x44 = 400 |
 | 23 | 0x463390 case 23 (0x4639D7) | 0xE | 51 |  | yes | Gathering twinkle: one spark up to 1 unit away glides into the point (closes 6.5x its gap per second), 0.10..0.15 big |
 | 26 | 0x463390 case 26 | 0x40807 x3 | 70 | Rayman | no | Up to three rising particles below a height limit (number = max z and size), 0..0.5 s apart (own clock): at the point, then +0.2 y/+0.2 z, then -0.5 y/+0.1 z, each only while below the limit; one shared speed (x, y -1..1, z 1..4 up), values 0.02..0.10; type 7, so 0x4600C0 also sets +0x0C to -0.5..0.5 and +0x14 to 1..2. Rayman macro 0 calls it from channel 4 with the water surface height as the limit: probably his underwater air bubbles |
 | 27 | 0x463390 case 27 | 0x10807 x3 | 3 |  | no | Like 26 but always three (same steps, own clock), speed z 2..4, number capped at 7 (above 7 becomes 7) |
 | 28 | 0x463390 -> 0x462C50 |  | 2 |  | yes | Rising specks (plankton) in dark places: one every 0.05 s at most, 8 ahead of the camera, rising 2.5..4.5/s, circling while drawn (Learn_10 node 4 every frame) |
-| 29 | 0x463390 case 29 | 0x87007 | 0 |  | no | (not read yet) |
+| 29 | 0x463390 case 29 | 0x87007 | 0 |  | no | One particle (pool 2, +0x44 = 5) at point + 8 x vector + random -4..4 per axis, speed random -0.5..0.5 per axis, size 0.5, values 0.12..0.19 |
 | 30 | 0x463390 case 30 | 0x4500 + n x 0x3001 | 11 |  | yes | Flash + (int)number sparks (Jail_20 grate hit: three flashes, number 0) |
-| 31 | 0x463390 case 31 | 0x1008 | 0 |  | no | (not read yet; timed like 7/10/26) |
+| 31 | 0x463390 case 31 | 0x1008 | 0 |  | no | One particle at most every 0.5 s (own clock) at the point, speed (-2..2, -2..2, 0..6), size = number, values 0.35..0.65; type 8 (wobbles, 0x4600C0 sets +0x44 = 200) |
 | 33 | 0x463390 case 33 | 0x3000 | 0 |  | no | One particle offset sideways (perpendicular to the vector's x/y) by +-number |
-| 35 | 0x463390 -> 0x4626B0 |  | 0 |  | no | (not read yet) |
+| 35 | 0x463390 -> 0x4626B0 | 0x4000000A | 0 |  | no | One particle on a ring around the vector (taken as a point), number from it, in the plane square to the line to the point; its target (+0x24) is the point, so it glides there (type 0xA, 1.5 x the gap a second); size 2, values 0.9, drawn as a ribbon |
 | 39 | 0x463390 case 39 (0x464188) | 0x8001100 | 70 | Rayman | yes | Water splash standing on its point, vector.y x 0.5 big; its animated material (bigplouf) plays once and ends it (~0.7 s) |
 | 42 | 0x463390 case 42 | 0x103 | 1 |  | no | One drifting particle with a random draw scale (pool +0x38) |
 | 45 | 0x463390 case 45 | 0x2501 | 70 | HUD (Learn_10 node 44: health bar) | yes | Golden sparks: fall, shrink 0.5/s, fade 160/s, speed +-2n sideways and -0.2n..6n up, live n s (cage burst, n = 2) |
@@ -69,19 +69,19 @@ model drafts, every value checked by hand against the decompile; constants read 
 | 55 | 0x463390 case 55 (0x46469A) | 0x3003 | 42 |  | yes | Motes: vector.y+1 of them, random speed +-number per axis, vector.x big (portal swirl: (0.2,1,0), number 2, every frame) |
 | 60 | 0x463390 -> 0x462460 | 0x21001 | 70 | Rayman | yes | Water drops: ten, thrown +-3 across and 2..6 up; reaching the start height turns each into a small ripple (0x10003100) |
 | 62 | 0x463390 -> 0x462580 | 0x10003 | 70 | Rayman | yes | Foam: ten specks drifting flat at +-1/s for 1..3 s |
-| 65 | 0x463390 -> 0x462BB0 |  | 0 |  | no | (not read yet) |
+| 65 | 0x463390 -> 0x462BB0 | 0xC | 0 |  | no | One particle circling the point (type 0xC, axis (0,1,0)): radius 0.707 x size (an exe quirk: 0x4656E0 adds y twice), size 3 x number, values 0.1..0.15, spinning faster as it shrinks |
 | 67 | 0x463390 -> 0x462E30 | 0xA700B | 2 |  | no | One particle at most every 0.05 s (one clock for all callers; pool 2, +0x44 = 5) at point + 8 x vector + random (-8..8, -8..8, -10..-8), speed (-0.2..0.2, -0.2..0.2, 2.5..4.5 up), size 0.5, values 0.1..0.15 x number |
 | 68 | 0x4648B0 case 0x44 | 0x3005 x6 | 1 |  | no | Six drifting particles; the pool also starts this kind itself (0x4607E0) when certain particles end |
 | 69 | 0x4648B0 case 0x45 | 0x50006000 x3 | 70 | Rayman | no | Three particles, no speed, size 0.1, values 5, at the point moved 0.13 along the vector, 0.3 to its side (x + 0.3 vy, y - 0.3 vx) and 0.2 up; then each one's +0x0C..+0x14 (a per-type field that starts as the position) is set to that point + random -1.5..1.5 per axis, while +0x18 keeps the point. Rayman behaviour 39 calls it from six body channels at once; his macro 55 from channel 2 (a hand) with number var35 x 2 |
 | 71 | 0x4648B0 case 0x47 | 0x6000 | 70 | Rayman | no | One particle at the same moved point as 69, no speed, size 0.1, values 0.3 x number, +0x44 set to 500 (Rayman macro 55, from channel 2 next to kind 69) |
-| 72 | 0x4648B0 -> 0x462230 |  | 0 |  | no | (not read yet) |
-| 83 | 0x4648B0 -> 0x463030 |  | 1 |  | yes | (not read yet) |
+| 72 | 0x4648B0 -> 0x462230 | 0x5400 x3 | 0 |  | no | Three particles along the line from the point to the vector (taken as a second point), 0.05..0.95 of the way, speed = the vector, size = number, values 0.2..1.0 |
+| 83 | 0x4648B0 -> 0x463030 |  | 1 |  | yes | One particle at most every 0.05 s (pool 2, +0x44 = 5) at point + 5 x vector + random (-4..4, -4..4, -4), speed (-0.2..0.2, -0.2..0.2, 2.5..4.5 up), size 0.5, values 0.2..0.25 x number (like 28 and 67) |
 | 99 | 0x4648B0 case 99 (0x464B33) | 0x4500 + 0x3001 | 0 |  | yes | Like 9: a flash and (number+1) x 4 sparks |
 | 100 | 0x4648B0 cases 100-103 | (none) | 1 |  | no-op | Accepted, does nothing |
 | 101 | 0x4648B0 cases 100-103 | (none) | 0 |  | no-op | Accepted, does nothing |
 | 102 | 0x4648B0 cases 100-103 | (none) | 0 |  | no-op | Accepted, does nothing |
 | 103 | 0x4648B0 cases 100-103 | (none) | 0 |  | no-op | Accepted, does nothing |
-| 104 | 0x4648B0 -> 0x463210 |  | 0 |  | no | (not read yet) |
+| 104 | 0x4648B0 -> 0x463210 | 0x10001 x10 | 0 |  | no | Ten particles at the point, speed (-1..1, -1..1, 0) falling (type 1), size 1..3 (its life with 0x10000), values 0; the vector is unused |
 | 105 | 0x4648B0 case 0x69 | 0x3E10 x (n+1) | 0 |  | no | (int)number + 1 particles |
 | 110 | 0x4648B0 case 0x6E | 0x11 | 70 | HUD (Learn_10 node 43), Rayman | yes | Black rectangle in viewport percent (point x,y to vector x,y), alpha = number; drawn once then consumed (screen fades, Hall of Doors) |
 | 120 | 0x4648B0 -> 0x460530 | (screen slot) | 70 | HUD (Learn_10 node 43), HUD (Learn_10 node 44: health bar) | yes | HUD gauge: 8 slots, slot = number, corners = point/vector x,y in screen %, fill = point.z, opacity = vector.z; the empty part uses kind 50's material (Rayman's health bar) |
