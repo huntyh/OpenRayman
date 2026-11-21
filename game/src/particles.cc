@@ -127,6 +127,24 @@ namespace openrayman::game
 			if(v[0] > 300)
 				v[0] = 250;
 			add(m_fewer ? 0x10003100 : 0x10003300, point, v, v[0], v[2], material, now);
+			// Ours (docs/IMPROVEMENTS.md, card 53): the game only leaves the ripple here. Each
+			// running ripple also throws a few drops and foam specks, using the materials of the
+			// last landing. The ripple clock above already limits this to one batch per 0.2 s.
+			if(richer_water && !m_fewer)
+			{
+				if(m_drop_material)
+					for(int i = 0; i < 3; i++)
+					{
+						vec3 d = { random(-1.5f, 1.5f), random(-1.5f, 1.5f), random(1.5f, 3.5f) };
+						add(0x21001, point, d, point[2], random(0.02f, 0.04f), m_drop_material, now);
+					}
+				if(m_foam_material)
+					for(int i = 0; i < 4; i++)
+					{
+						vec3 f = { random(-0.7f, 0.7f), random(-0.7f, 0.7f), 0 };
+						add(0x10003, point, f, random(0.5f, 1.5f), random(0.01f, 0.06f), m_foam_material, now);
+					}
+			}
 			return;
 		}
 		if(kind == 39)
@@ -140,6 +158,7 @@ namespace openrayman::game
 		{
 			// 0x462460: ten drops thrown up and out (±3 across, 2 to 6 up), 0.03 to 0.05 big, that
 			// fall back and become ripples on the point's height.
+			m_drop_material = material;
 			if(m_fewer)
 				return;
 			for(int i = 0; i < 10; i++)
@@ -153,6 +172,7 @@ namespace openrayman::game
 		{
 			// 0x462580: ten specks of foam drifting out flat (±1 a second) for 1 to 3 seconds,
 			// 0.01 to 0.10 big.
+			m_foam_material = material;
 			for(int i = 0; i < 10; i++)
 			{
 				vec3 v = { random(-1, 1), random(-1, 1), 0 };

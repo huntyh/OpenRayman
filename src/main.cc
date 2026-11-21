@@ -1984,6 +1984,7 @@ namespace
 			std::uint32_t main_actor = header.main_actor ? header.main_actor->address() : 0;
 			a.vm = std::make_unique<openrayman::game::interpreter>(*a.live, main_actor);
 			a.vm->visual_improvements = a.options.visual_improvements;
+			a.vm->particles().richer_water = a.options.visual_improvements;
 			a.vm->set_oxygen_pickup_material(files.memory);
 			openrayman::game::register_handlers(*a.vm);
 			if(a.carried_entry) a.vm->menu_request = *std::exchange(a.carried_entry, {});
@@ -2193,6 +2194,7 @@ namespace
 									if(previous.visual_improvements != a.options.visual_improvements)
 									{
 										vm.visual_improvements = a.options.visual_improvements;
+										vm.particles().richer_water = a.options.visual_improvements;
 										a.level->set_visual_improvements(a.game->game_dsb().levels[a.level_index], a.options.visual_improvements);
 									}
 								}

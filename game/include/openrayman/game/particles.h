@@ -82,6 +82,7 @@ namespace openrayman::game
 		// `owner` is the actor whose script made the call (kept for the screen pictures and gauges).
 		void start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner = 0);
 		void set_animation_lengths(std::function<float(std::uint32_t)> lengths) { m_animation_length = std::move(lengths); }
+		bool richer_water = false; // Visual improvements: drops and foam on running ripples (card 53)
 		// A kind-163 beam (flags 0x60000000): the exe draws it as a ribbon between `position` and
 		// `end` instead of a camera-facing square (0x460A10 case 0x60000000).
 		static bool is_segment(const particle& p) { return (p.flags & 0x60000000) == 0x60000000; }
@@ -127,6 +128,8 @@ namespace openrayman::game
 		double m_ripple_clock = 0; // effect 7 starts at most one ripple every 0.2 s (0x4B9B0C)
 		std::uint32_t m_ripple_material = 0; // effect 7's material, which falling drops become (0x4B9AD8)
 		bool m_fewer = false;      // effect 167's switch (0x4B9AF8): no drops, quieter ripples
+		std::uint32_t m_drop_material = 0;  // the last kind-60 material (card 53)
+		std::uint32_t m_foam_material = 0;  // the last kind-62 material (card 53)
 		// 0x4B9AE0: set once a kind-163 beam has started. From then on 0x4607E0 never empties the
 		// pool when the pause menu's flag changes, so the beams survive panel 504.
 		bool m_persistent = false;
