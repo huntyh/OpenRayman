@@ -57,6 +57,7 @@ the maintainer's local helper outputs as well; `build/` is not in the repository
 | [formats/animation.md](formats/animation.md) | Actor object lists, the shared animation bank, posing, blending, events, morphs |
 | [formats/scripts.md](formats/scripts.md) | The AI: brains, models, behaviours, reflexes, macros, the 41 node types, dialogs, the story bit table |
 | [formats/particles.md](formats/particles.md) | Particle effects: how scripts start them, how the engine moves, fades and draws them |
+| [formats/particle_kinds.md](formats/particle_kinds.md) | Every particle kind: PC handler, how many levels use it, whether we have it |
 | [formats/dynamics.md](formats/dynamics.md) | The dynamics base, per-state mechanics, gravity, one tick of movement |
 | [formats/generated.md](formats/generated.md) | Generated actors (function 66): Rayman's shot, what the copy gets, how it goes away |
 | [formats/sound.md](formats/sound.md) | BNM banks, events and resources, the `.snd` slot fix-up, music themes, where sounds come from |
