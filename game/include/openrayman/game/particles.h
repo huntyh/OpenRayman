@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <random>
+#include <unordered_map>
 #include <vector>
 
 namespace openrayman::game
@@ -32,6 +33,7 @@ namespace openrayman::game
 			float hold = 0;        // how long it stays fully visible (seconds)
 			float wobble = 0;      // type 11: radius of its circling, and how fast it turns
 			float turn = 0;
+			float grow = 0;        // ours: a wake arm lengthens this much a second (card 53)
 			std::uint32_t material = 0; // a game material
 			// The water effects (kinds 7, 39, 60, 62) follow the exe's flag word (+0 of a pool entry):
 			// the low byte is the type (0 stays, 1 falls, 3 drifts), 0xF00 how fast it grows, 0xF000
@@ -132,6 +134,15 @@ namespace openrayman::game
 		bool m_fewer = false;      // effect 167's switch (0x4B9AF8): no drops, quieter ripples
 		std::uint32_t m_drop_material = 0;  // the last kind-60 material (card 53)
 		std::uint32_t m_foam_material = 0;  // the last kind-62 material (card 53)
+		// Ours (card 53): where each actor's last ripple (kind 7) was, and the speed that gives, so
+		// a moving swimmer leaves a V-shaped wake and throws its drops forward.
+		struct water_track
+		{
+			vec3 position{};
+			double time = -1;
+			vec3 speed{};
+		};
+		std::unordered_map<std::uint32_t, water_track> m_water_tracks;
 		// 0x4B9AE0: set once a kind-163 beam has started. From then on 0x4607E0 never empties the
 		// pool when the pause menu's flag changes, so the beams survive panel 504.
 		bool m_persistent = false;

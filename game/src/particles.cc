@@ -140,28 +140,71 @@ namespace openrayman::game
 			// 0x46348E: a ripple lying on the water, growing and fading; one every 0.2 s at most.
 			// The vector is (strength, -, size): strength over 300 becomes 250.
 			m_ripple_material = material;
+			// Ours (card 53): how fast the caller moves through the water, from where its last
+			// ripple was (smoothed). Kept on every call, also those the clock below turns away.
+			vec3 speed{};
+			{
+				water_track& track = m_water_tracks[owner];
+				const double since = now - track.time;
+				if(track.time >= 0 && since > 0.001 && since < 1.0)
+					for(int i = 0; i < 3; i++)
+						track.speed[i] = 0.5f * track.speed[i] + 0.5f * float((point[i] - track.position[i]) / since);
+				else
+					track.speed = {};
+				track.position = point;
+				track.time = now;
+				speed = track.speed;
+			}
 			if(now < m_ripple_clock)
 				return;
 			m_ripple_clock = now + 0.2;
 			vec3 v = vector;
 			if(v[0] > 300)
 				v[0] = 250;
-			add(m_fewer ? 0x10003100 : 0x10003300, point, v, v[0], v[2], material, now);
+			const bool richer = richer_water && !m_fewer;
+			const float pace = std::sqrt(speed[0] * speed[0] + speed[1] * speed[1]);
+			if(richer && pace > 1.5f)
+			{
+				// Ours (docs/IMPROVEMENTS.md, card 53): something moving through water leaves a V,
+				// not circles. Instead of the ring, two flat arms of the ripple's texture trail back
+				// from the point at 35 degrees either side of the path (draw mode 0x3, lying along
+				// their speed). Each arm slides back along itself while it lengthens at the same rate,
+				// so its near end stays where it began; older, longer arms behind the swimmer then
+				// line up into a V that opens at about 20 degrees, fading out within a second.
+				const float fx = speed[0] / pace, fy = speed[1] / pace;
+				const float back = 0.82f, out = 0.57f; // cos and sin of 35 degrees
+				const float grow = std::min(1.25f * pace, 12.0f);
+				const float start = std::max(v[2], 0.2f);
+				for(float sign : { 1.0f, -1.0f })
+				{
+					const float bx = -back * fx - sign * out * fy, by = -back * fy + sign * out * fx;
+					vec3 at = { point[0] + bx * start, point[1] + by * start, point[2] };
+					if(particle* p = add(0x30003003, at, { bx * grow, by * grow, 0 }, 0, std::max(0.15f, v[2] * 0.4f), material, now))
+					{
+						p->height = start;
+						p->grow = grow;
+						p->alpha = std::min(v[0], 255.0f);
+					}
+				}
+			}
+			else
+				add(m_fewer ? 0x10003100 : 0x10003300, point, v, v[0], v[2], material, now);
 			// Ours (docs/IMPROVEMENTS.md, card 53): the game only leaves the ripple here. Each
 			// running ripple also throws a few drops and foam specks, using the materials of the
-			// last landing. The ripple clock above already limits this to one batch per 0.2 s.
-			if(richer_water && !m_fewer)
+			// last landing, carried forward with the swimmer. The ripple clock above already
+			// limits this to one batch per 0.2 s.
+			if(richer)
 			{
 				if(m_drop_material)
 					for(int i = 0; i < 3; i++)
 					{
-						vec3 d = { random(-1.5f, 1.5f), random(-1.5f, 1.5f), random(1.5f, 3.5f) };
+						vec3 d = { random(-1.5f, 1.5f) + 0.6f * speed[0], random(-1.5f, 1.5f) + 0.6f * speed[1], random(1.5f, 3.5f) };
 						add(0x21001, point, d, point[2], random(0.02f, 0.04f), m_drop_material, now);
 					}
 				if(m_foam_material)
 					for(int i = 0; i < 4; i++)
 					{
-						vec3 f = { random(-0.7f, 0.7f), random(-0.7f, 0.7f), 0 };
+						vec3 f = { random(-0.7f, 0.7f) + 0.3f * speed[0], random(-0.7f, 0.7f) + 0.3f * speed[1], 0 };
 						add(0x10003, point, f, random(0.5f, 1.5f), random(0.01f, 0.06f), m_foam_material, now);
 					}
 			}
@@ -666,6 +709,9 @@ namespace openrayman::game
 			if(p.height >= 10) p.alpha = 0;
 			break;
 		}
+		// Ours (card 53): a wake arm lengthens as it slides back, so its near end stays put.
+		if(p.grow > 0)
+			p.height += p.grow * dt;
 		// Shrunk to nothing (or below): the exe parks it at 0.01 and the particle is not drawn
 		// again; we set 0.01 and remove it (0x461120 flags it 0x1000000, and update() drops the
 		// particle once its alpha is 0).
