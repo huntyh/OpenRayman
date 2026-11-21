@@ -266,7 +266,8 @@ namespace openrayman
 		return out;
 	}
 
-	std::optional<std::size_t> level_lights::follow(std::optional<std::size_t> current, const vec3& point) const
+	std::optional<std::size_t> level_lights::follow(std::optional<std::size_t> current, const vec3& point,
+		bool use_world_fallback) const
 	{
 		if(current && *current < sectors.size())
 		{
@@ -297,6 +298,8 @@ namespace openrayman
 			const sector& c = sectors[s];
 			if(!c.contains(point))
 				continue;
+			if(use_world_fallback && c.priority < 0)
+				continue; // 0x44BE50 starts both candidate priorities at zero.
 			float d2 = 0;
 			for(int axis = 0; axis < 3; axis++)
 			{
@@ -314,8 +317,9 @@ namespace openrayman
 			return real;
 		if(imaginary)
 			return imaginary;
-		// Outside every box: the exe falls back to the last sector it looked at; ours keeps the
-		// current one, or the nearest box.
+		// 0x44BE50 uses the last sector in the world list when neither class has a candidate.
+		if(use_world_fallback && !sectors.empty())
+			return sectors.size() - 1;
 		return current ? current : sector_at(point);
 	}
 

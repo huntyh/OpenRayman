@@ -223,3 +223,24 @@ above come from before/after runs against the GOG data. The real-game `run4/gene
 records nearby shots at 391.078s and 391.484s, but logs creation/state/removal rather than every
 flight position, so it does not validate the exact trajectory or hit tick. Visual comparison
 in the running game remains a human check. No reference-project code was used.
+
+## Gravity barrel sector changes in Bast_20 (card 127)
+
+Function 66 initially tests the **spawn position** against the **creator's stored sector**.
+The recorded pirate's origin is around `(69.098,55.505,-36.121)`. The hand spawn is around
+`(71.327,55.504,-30.721)`, above the ceiling of the pirate's saved sector 201. With that
+creator sector the world lookup selects sector 215, which contains the upper rock near the hand.
+Assigning the creator to overlapping sector 208 instead lets it pass that sector to the barrel.
+Those two sectors have different collision lists.
+
+The gravity barrel uses ordinary basic dynamics. Its update runs the sweep using the stored
+sector, then follows at the settled placement plus `0.2` times local Z. The barrel spins about
+local Y, so this offset can have horizontal components. See
+[moving basic-dynamics actors](collision.md#moving-basic-dynamics-actors) for the exact
+query and collision gates.
+
+**Where this came from**
+
+Own reading of `0x47CC30 → 0x40BCC0` and
+`0x40A5C0 → 0x4128D0 → 0x44BF80` in the installed GOG executable, the Bast_20
+creator and generated-actor scripts, and the position samples in `barrels127`.

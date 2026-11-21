@@ -5750,7 +5750,8 @@ TEST_CASE("real data: generated Bast_20 actor inherits its creator sector at spa
  auto creator = tree.node(40).at.address();
  auto placement = *game::global_placement(m, creator);
  placement.m[0][3] = 71.327f; placement.m[1][3] = 55.504f; placement.m[2][3] = -30.721f;
- game::set_global_placement(m, creator, placement); vm.update_activation(actors);
+ game::set_global_placement(m, creator, placement);
+ vm.update_moved_actor_sector(creator);
  auto creator_sectors = vm.collision_sectors(creator); REQUIRE_FALSE(creator_sectors.empty());
  CHECK(creator_sectors.front() == tree.node(208).at.address());
  const auto* templates = files.memory.find({4, 1}); REQUIRE(templates);
@@ -5760,4 +5761,161 @@ TEST_CASE("real data: generated Bast_20 actor inherits its creator sector at spa
  vm.update_activation(actors);
  auto barrel_sectors = vm.collision_sectors(barrel); REQUIRE_FALSE(barrel_sectors.empty());
  CHECK(barrel_sectors.front() == creator_sectors.front());
+}
+TEST_CASE("real data: Bast_20 cave-directed barrels hit the upper rock")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_20");
+	auto header = read_level_header(files); scene tree(files.memory, header);
+	game::live_memory m(files.memory);
+	const auto rayman = header.placements.at(0).super_object.address();
+	const auto pirate = tree.node(40).at.address();
+	const std::array actors{rayman, pirate};
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree), m));
+	vm.set_actors({actors.begin(), actors.end()});
+	vm.update_activation(actors);
+	// Use the recorded body position for the creator and leave its saved sector in place.
+	// The spawn is at the hand, above the containing sector of the body.
+	game::write_transform(m, pirate, {69.098f, 55.505f, -36.121f}, {1,0,0, 0,1,0, 0,0,1});
+	game::write_transform(m, rayman, {80.7f, 74.9f, -52}, {1,0,0, 0,1,0, 0,0,1});
+	for(auto self : actors)
+	{
+		const auto standard = m.u32(vm.actor_of(self) + 4);
+		m.write(standard + 0x24, m.u32(standard + 0x24) | 0x1800); // hold both actors in place
+	}
+	REQUIRE(vm.actor_sector(pirate) == tree.node(201).at.address());
+	const auto* templates = files.memory.find({4, 1}); REQUIRE(templates);
+	vec3 launch{71.327f, 55.504f, -30.721f};
+	vec3 aim{80.7f, 74.9f, -52};
+	SUBCASE("recorded hand position") {}
+	SUBCASE("slightly left of Rayman") { launch[1] = 55.37f; aim[0] = 79.5f; }
+	SUBCASE("slightly right of Rayman") { launch[1] = 56.0f; aim[0] = 82.0f; }
+	const auto barrel = vm.generated().create(m, templates->base + 0x1F04, pirate, launch, vm.clock());
+	REQUIRE(barrel);
+	vm.initialize_generated_sector(barrel, pirate);
+	REQUIRE(vm.actor_sector(barrel) == tree.node(215).at.address());
+	vm.set_variable(barrel, 0, game::value::vector(aim[0], aim[1], aim[2]));
+	const auto base = m.u32(m.u32(vm.actor_of(barrel) + 8));
+	const auto report = m.u32(base + 0x150);
+	REQUIRE(report);
+	bool hit_upper_rock = false;
+	for(int tick = 0; tick < 125 && !vm.removed(barrel); ++tick)
+	{
+		game::step(vm, actors);
+		const auto p = game::global_placement(m, barrel); REQUIRE(p);
+		const float x = p->m[0][3], y = p->m[1][3], z = p->m[2][3];
+		CHECK_FALSE((x > 76.5f && y > 69.5f && z < -46)); // beneath the cave roof
+		const float dx = x - 80.7f, dy = y - 74.9f, dz = z + 52.0f;
+		CHECK(dx * dx + dy * dy + dz * dz > 1.5f * 1.5f); // barrel behaviour's damage radius
+		hit_upper_rock |= z > -33 && (m.u32(report + 4) & 5) != 0;
+	}
+	CHECK(hit_upper_rock);
+}
+
+TEST_CASE("real data: Bast_20 basic movement publishes its offset sector after the update")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_20");
+	auto header = read_level_header(files); scene tree(files.memory, header);
+	game::live_memory m(files.memory);
+	const auto creator = tree.node(40).at.address();
+	const std::array actors{creator};
+	game::interpreter vm(m, creator);
+	vm.set_actors({creator});
+	vm.update_activation(actors);
+	const auto outside = tree.node(215).at.address();
+	const auto inside = tree.node(208).at.address();
+	const float edge = m.f32(m.u32(inside + 4) + 0x6C);
+	const vec3 launch{edge - 0.1f, 55.5f, -30.721f};
+	game::write_transform(m, creator, {launch[0], launch[1], launch[2]}, {1,0,0, 0,1,0, 0,0,1});
+	vm.update_activation(actors);
+	REQUIRE(vm.actor_sector(creator) == inside);
+	const auto* templates = files.memory.find({4, 1}); REQUIRE(templates);
+	const auto barrel = vm.generated().create(m, templates->base + 0x1F04, creator, launch, vm.clock());
+	REQUIRE(barrel);
+	vm.initialize_generated_sector(barrel, creator);
+	const auto actor = vm.actor_of(barrel);
+	m.write(m.u32(actor) + 4, templates->base + 0x228C);
+	game::reinstall_state_mechanics(m, actor);
+	REQUIRE(vm.follows_sector_after_update(barrel));
+	// Rotate local Z to world +X. The origin is still in 208, while the offset is in 215.
+	affine placement;
+	placement.m = {{{0,0,1,launch[0]}, {0,1,0,launch[1]}, {-1,0,0,launch[2]}}};
+	game::set_global_placement(m, barrel, placement);
+	const auto base = m.u32(m.u32(actor + 8));
+	m.write<std::uint32_t>(base + 8, 2); // leave this test barrel at its initial placement
+	bool freeze_sector = false;
+	SUBCASE("follow across the edge") {}
+	SUBCASE("native basic resolver exception") { freeze_sector = true; }
+	m.write<std::uint8_t>(base + 0x1D8, freeze_sector ? 1 : 0);
+	bool updated = false;
+	vm.before_think = [&](std::uint32_t self) {
+		if(self == barrel)
+		{
+			updated = true;
+			CHECK(vm.actor_sector(barrel) == inside);
+		}
+		return true;
+	};
+	game::step(vm, actors);
+	REQUIRE(updated);
+	CHECK(vm.actor_sector(barrel) == (freeze_sector ? inside : outside));
+	CHECK(m.u32(m.u32(actor + 0x20)) == vm.actor_sector(barrel));
+}
+
+TEST_CASE("real data: Bast_20 offset sector handoff catches three cave-crossing throws")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_20");
+	auto header = read_level_header(files); scene tree(files.memory, header);
+	game::live_memory m(files.memory);
+	const auto rayman = header.placements.at(0).super_object.address();
+	const auto pirate = tree.node(40).at.address();
+	std::vector<std::uint32_t> actors;
+	for(const auto& n : tree.nodes())
+		if(n.type == super_object_type::actor) actors.push_back(n.at.address());
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree), m));
+	vm.set_actors(actors);
+	vm.update_activation(actors);
+	game::write_transform(m, rayman, {80.7f, 74.9f, -52}, {1,0,0, 0,1,0, 0,0,1});
+	game::write_transform(m, pirate, {69.098f, 55.505f, -30.721f}, {1,0,0, 0,1,0, 0,0,1});
+	vm.update_activation(actors);
+	vm.update_moved_actor_sector(pirate);
+	REQUIRE(vm.actor_sector(pirate) == tree.node(208).at.address());
+	const auto* templates = files.memory.find({4, 1}); REQUIRE(templates);
+	float vx = 5.4f;
+	SUBCASE("5.4 units per second east") {}
+	SUBCASE("5.7 units per second east") { vx = 5.7f; }
+	SUBCASE("6.0 units per second east") { vx = 6.0f; }
+	const auto barrel = vm.generated().create(m, templates->base + 0x1F04, pirate,
+		{70.8f, 54.9f, -30.721f}, vm.clock());
+	REQUIRE(barrel);
+	vm.initialize_generated_sector(barrel, pirate);
+	REQUIRE(vm.actor_sector(barrel) == tree.node(208).at.address());
+	vm.set_variable(barrel, 0, game::value::vector(80.7f, 74.9f, -52));
+	const auto actor = vm.actor_of(barrel), base = m.u32(m.u32(actor + 8));
+	const auto report = m.u32(base + 0x150);
+	REQUIRE(report);
+	bool landed = false;
+	for(int tick = 0; tick < 125 && !vm.removed(barrel); ++tick)
+	{
+		vm.next_tick();
+		vm.think(barrel);
+		if(vm.removed(barrel)) break;
+		// Vary the first imposed velocity while keeping the real barrel state, spin and gravity.
+		if(tick == 0) m.write(base + 0x24, vec3{vx, 10.4f, 18});
+		game::move_actor(m, barrel, actor, 1000.0 / 60, vm.world(), &vm);
+		vm.update_moved_actor_sector(barrel);
+		const auto p = game::global_placement(m, barrel); REQUIRE(p);
+		CHECK(p->m[2][3] > -46); // the solid above the cave stops this arc
+		landed |= (m.u32(report + 4) & 1) != 0;
+	}
+	CHECK(landed);
 }

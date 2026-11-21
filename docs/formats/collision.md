@@ -462,7 +462,54 @@ Condition 54's scene ray (0x48ABF0 -> 0x45D8F0 -> 0x48EE70) traverses the two ac
 
 Own read-only analysis of Rayman2.exe `0x40BCC0` shows that a generated actor initially inherits its creator's stored sector if the spawn point lies in that sector's box; otherwise the executable searches the world (`0x44BE50`). The runtime previously selected a sector independently. The handler now initializes membership using the creator first. The Bast_20 pirate (node 40) can retain sector 208 at the recorded throw position, while a fresh search selects overlapping sector 215. A real-data test checks this initialization and the subsequent activation update. No executable code was copied.
 
-This correction does **not** resolve the reported leak. A diagnostic throw aimed at the cave still changes sector during flight and reaches the cave. In a separate diagnostic path, the unfiltered radius-0.6 sweep intersects node 209's unflagged, upward-facing slope while sector 215 excludes it. Initial position and target were diagnostic approximations, so the exact real trajectory remains to be matched. The executable's subsequent sector update at `0x4128D0` uses the placement plus a scaled local Z axis for its sector query, whereas the current runtime follows the placement origin; the scale and the impact of this difference still require verification. No general sector broadening or two-sided collision was added.
+### Moving basic-dynamics actors
 
-The executable constant at `0x49C328` is `0.2f`, read directly from the installed GOG executable's `.rdata`: the later query uses position plus 0.2 times the placement's Z axis. The effect on this throw and on player movement has not yet been established.
-Own reading of `0x40A5C0` also places that update after mechanics and shows a skip when basic-dynamics bit 2, resolver bit 2, and byte `base+0x1D8` are all set. The barrel template's byte is initially zero; its value during an actual throw has not been established. OpenRayman's activation pass currently precedes mechanics.
+`0x40A5C0` updates the actor's sector after mechanics. Super-object mask `0x20` suppresses the
+update. For basic dynamics with resolver bit `2`, a nonzero byte at dynamics base `+0x1D8`
+also suppresses it. `0x4128D0` queries the final placement's position plus `0.2` times
+the unscaled local Z axis (rotation column at placement `+0x28`). `0x44BF80` keeps a
+containing real sector unless a higher-priority listed neighbour contains the query point.
+On exit it first tries the previous sector's real neighbours in list order. The fallback at
+`0x44BE50` picks the highest-priority containing real sector, then tries virtual sectors,
+breaking ties by distance to the box centre. With no eligible box it uses the final sector
+in the world list.
+
+`0x43EEC0 → 0x494290 → 0x494610` uses the sector stored when the sweep starts. It gathers
+the current and `+0x30` neighbour sectors, with collide-set byte `+0x42` mask `0x20`
+restricting it to the current one. Mask `1` or a virtual current sector suppresses scenery.
+Virtual neighbours also contribute no scenery. Actor candidates come from the same stored
+sector list, with active-world membership checked by `0x494420`.
+
+OpenRayman's previous movement schedule followed the origin before actor updates, and retained
+its old sector outside all boxes. Its receiving-actor search independently classified both
+actors by their positions. Ordinary non-player basic dynamics now follow their sector at the
+end of the actor's update, and their next sweep uses the stored membership for both searches.
+
+In Bast_20, sector 208 links only to sector 201 and omits sector 215's upper rock (node 216).
+Giving a test barrel sector 208 at the recorded hand position allows cave-directed throws to
+pass the rock and reach Rayman. The recording places the pirate's body at
+`(69.098,55.505,-36.121)`, lower than the hand. Starting it in saved sector 201 means the
+hand is outside the creator's box, so function 66 places those test barrels in sector 215.
+They contact node 216 soon after launch. The upward slope under node 209 belongs to sector 208
+and is a separate surface from that early contact.
+
+For a boundary regression, a barrel starts in 208 at `(70.8,54.9,-30.721)` with imposed
+velocity `(5.4,10.4,18)`. On the way down it passes from 215 into a gap between sector
+boxes. The old follow retained 215. The new follow uses fallback sector 229, then the
+Z-axis offset puts the query into sector 204 at the end of tick 101. This makes 204
+available to the next sweep, which reports ground at the edge of node 205 at about
+`(79.98,72.58,-43.05)`. With the origin-only query, the sweep still used 215 at tick 102
+and passed below that surface,
+eventually entering the barrel script's damage radius. The real-data test also varies
+the eastward velocity to `5.7` and `6.0` and checks the ground contact above the cave.
+Other diagnostics that force the creator into sector 208 still pass the upper rock.
+The original recording lacks the pirate and barrel's live sector values, so the precise
+sector history of that throw and matching its deflection and landing remain open.
+
+**Where this came from**
+
+Own read-only inspection of GOG Rayman2.exe at `0x40A5C0`,
+`0x4128D0`, `0x445F20`, `0x44BF80`, `0x44BE50`, `0x43EEC0`, `0x494290`,
+`0x494610` and `0x494420`. The constant `0x49C328` is a `0.2f` in the executable's
+`.rdata`. Sector membership and contacts were checked headlessly with the installed Bast_20
+data and the launch and actor positions in `barrels127` and `rec_20261116_213014`.

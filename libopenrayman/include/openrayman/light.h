@@ -90,7 +90,8 @@ namespace openrayman
 		// the point, unless a higher-priority neighbour (+0x30) holds it too; on leaving, the first
 		// non-virtual neighbour that holds it; otherwise the pick of 0x44BE50: among the boxes
 		// holding the point, non-virtual first, the highest priority, then the nearest box centre.
-		std::optional<std::size_t> follow(std::optional<std::size_t> current, const vec3& point) const;
+		std::optional<std::size_t> follow(std::optional<std::size_t> current, const vec3& point,
+			bool use_world_fallback = false) const;
 		// The fog light of a sector, if it has one that's on.
 		const light* fog(std::size_t sector) const;
 	};

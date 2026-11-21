@@ -674,6 +674,7 @@ namespace openrayman::game
 			}
 			think(self);
 			advance(self);
+			if(!vm.removed(self)) vm.update_moved_actor_sector(self);
 		};
 		vm.apply_pending_main_actor();
 		vm.update_activation(super_objects);

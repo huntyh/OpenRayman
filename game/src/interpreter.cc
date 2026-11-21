@@ -168,16 +168,76 @@ namespace openrayman::game
 				owner = *i;
 		}
 		if(!owner)
-			if(auto i = m_activation_sectors.follow({}, position)) owner = m_sectors[*i];
+			if(auto i = m_activation_sectors.follow({}, position, true)) owner = m_sectors[*i];
 		if(auto previous = m_actor_sectors.find(self); previous != m_actor_sectors.end())
 			std::erase(m_sector_members[previous->second], self);
-		m_actor_sectors[self] = owner;
-		auto actor = actor_of(self), info = actor ? m_memory.u32(actor + 0x20) : 0;
-		if(info && m_memory.contains(info, 4)) m_memory.write<std::uint32_t>(info, owner);
+		remember_sector(self, owner);
+		auto actor = actor_of(self);
 		auto standard = actor ? m_memory.u32(actor + 4) : 0;
 		auto& members = m_sector_members[owner];
 		if(standard && m_memory.u8(standard + 0x28)) members.insert(members.begin(), self);
 		else members.push_back(self);
+	}
+
+	void interpreter::remember_sector(std::uint32_t self, std::uint32_t owner)
+	{
+		m_actor_sectors[self] = owner;
+		const auto actor = actor_of(self), info = actor ? m_memory.u32(actor + 0x20) : 0;
+		if(info && m_memory.contains(info, 4)) m_memory.write(info, owner);
+	}
+
+	bool interpreter::follow_actor_sector(std::uint32_t self, const vec3& point, bool use_world_fallback)
+	{
+		if(m_sectors.empty()) return false;
+		const auto old = actor_sector(self);
+		const auto it = std::ranges::find(m_sectors, old);
+		std::optional<std::size_t> current;
+		if(it != m_sectors.end()) current = it - m_sectors.begin();
+		const auto i = m_activation_sectors.follow(current, point, use_world_fallback);
+		const auto owner = i ? m_sectors[*i] : 0;
+		if(owner == old) return false;
+		std::erase(m_sector_members[old], self);
+		auto& members = m_sector_members[owner];
+		const auto actor = actor_of(self), standard = actor ? m_memory.u32(actor + 4) : 0;
+		if(standard && m_memory.u8(standard + 0x28)) members.insert(members.begin(), self);
+		else members.push_back(self);
+		remember_sector(self, owner);
+		return true;
+	}
+
+	void interpreter::sleep_outside_wake_region(std::uint32_t self)
+	{
+		const auto actor = actor_of(self), standard = actor ? m_memory.u32(actor + 4) : 0;
+		if(standard && !(m_memory.u8(standard + 0x29) & 0x50) &&
+			std::ranges::find(m_wake_sectors, actor_sector(self)) == m_wake_sectors.end())
+		{
+			m_memory.write<std::uint8_t>(standard + 0x29, m_memory.u8(standard + 0x29) & ~4);
+			std::erase(run_order, self);
+		}
+	}
+
+	bool interpreter::follows_sector_after_update(std::uint32_t self) const
+	{
+		if(self == m_main_actor) return false;
+		const auto actor = actor_of(self);
+		if(!actor || m_memory.u32(actor + 0x10)) return false;
+		const auto dynamics = m_memory.u32(actor + 8), base = dynamics ? m_memory.u32(dynamics) : 0;
+		// Apply the post-move schedule to ordinary basic dynamics.
+		return base && m_memory.contains(base + 0xC, 4) && (m_memory.u32(base + 0xC) & 0x206) == 2;
+	}
+
+	void interpreter::update_moved_actor_sector(std::uint32_t self)
+	{
+		if(!follows_sector_after_update(self) || (m_memory.u32(self + 0x30) & 0x20)) return;
+		const auto actor = actor_of(self), base = m_memory.u32(m_memory.u32(actor + 8));
+		if((m_memory.u32(base + 8) & 2) && m_memory.contains(base + 0x1D8) &&
+			m_memory.u8(base + 0x1D8)) return; // 0x40A5C0
+		const auto matrix = m_memory.u32(self + 0x24);
+		if(!matrix || !m_memory.contains(matrix, 0x58)) return;
+		vec3 point{};
+		for(std::uint32_t axis = 0; axis < point.size(); ++axis)
+			point[axis] = m_memory.f32(matrix + 4 + axis * 4) + 0.2f * m_memory.f32(matrix + 0x28 + axis * 4);
+		if(follow_actor_sector(self, point, true)) sleep_outside_wake_region(self);
 	}
 
 	void interpreter::update_activation(std::span<const std::uint32_t> actors)
@@ -185,11 +245,6 @@ namespace openrayman::game
 		auto& m = m_memory;
 		auto standard_of = [&](std::uint32_t self) { auto a = actor_of(self); return a ? m.u32(a + 4) : 0; };
 		auto camera = [&](std::uint32_t self) { auto a = actor_of(self); return a && m.u32(a + 0x10); };
-		auto remember_sector = [&](std::uint32_t self, std::uint32_t owner) {
-			m_actor_sectors[self] = owner;
-			auto actor = actor_of(self), info = actor ? m.u32(actor + 0x20) : 0;
-			if(info && m.contains(info, 4)) m.write<std::uint32_t>(info, owner);
-		};
 		auto insert = [&](std::vector<std::uint32_t>& list, std::uint32_t self) {
 			if(std::ranges::find(list, self) != list.end()) return;
 			auto s = standard_of(self);
@@ -267,26 +322,16 @@ namespace openrayman::game
 				insert(m_sector_members[owner], self);
 			}
 		}
-		// Track live sector membership. Teleports and walking both use follow, including
-		// priority changes in overlapping boxes; do not replace it with smallest-box lookup.
+		// Initialise new actors and update actors that still follow at the wake pass.
 		std::vector<std::uint32_t> live_actors(actors.begin(), actors.end()), changed;
 		for(auto self : m_generated.alive()) live_actors.push_back(self);
 		for(auto self : live_actors)
 		{
 			if((self != m_main_actor && (m.u32(self + 0x30) & (8 | 0x20))) || camera(self)) continue;
+			if(actor_sector(self) && follows_sector_after_update(self)) continue;
 			auto p = global_placement(m, self);
-			if(!p || m_sectors.empty()) continue;
-			auto old = m_actor_sectors[self];
-			auto it = std::ranges::find(m_sectors, old);
-			std::optional<std::size_t> current;
-			if(it != m_sectors.end()) current = it - m_sectors.begin();
-			auto i = m_activation_sectors.follow(current, {p->m[0][3], p->m[1][3], p->m[2][3]});
-			auto owner = i ? m_sectors[*i] : 0;
-			if(owner == old) continue;
-			std::erase(m_sector_members[old], self);
-			insert(m_sector_members[owner], self);
-			remember_sector(self, owner);
-			changed.push_back(self);
+			if(p && follow_actor_sector(self, {p->m[0][3], p->m[1][3], p->m[2][3]}, false))
+				changed.push_back(self);
 		}
 		auto sector = m_actor_sectors[m_main_actor];
 		if(run_order_sector == sector)
@@ -294,12 +339,7 @@ namespace openrayman::game
 			// 0x4128D0: an actor that moves out of the wake region leaves the active
 			// world, unless standard mask 0x10/0x40 exempts it from spatial sleeping.
 			for(auto self : changed)
-				if(auto s = standard_of(self); s && !(m.u8(s + 0x29) & 0x50) &&
-					std::ranges::find(m_wake_sectors, m_actor_sectors[self]) == m_wake_sectors.end())
-				{
-					m.write<std::uint8_t>(s + 0x29, m.u8(s + 0x29) & ~4);
-					std::erase(run_order, self);
-				}
+				sleep_outside_wake_region(self);
 			return;
 		}
 		const bool first = run_order_sector == 0xFFFFFFFF;

@@ -131,6 +131,8 @@ namespace openrayman::game
 		std::size_t run_order_source = 0;
 		// Sector wake pass (0x40B7B0), before the actor passes.
 		void update_activation(std::span<const std::uint32_t> actors);
+		bool follows_sector_after_update(std::uint32_t self) const;
+		void update_moved_actor_sector(std::uint32_t self);
 		bool active(std::uint32_t super_object, bool player = false) const;
 		// The sector super object an actor is in, as the wake pass follows it (0x4128D0: neighbours
 		// and priorities, not the smallest box); 0 before the first pass or outside every sector.
@@ -539,6 +541,9 @@ namespace openrayman::game
 		level_lights m_activation_sectors;
 		std::map<std::uint32_t, std::vector<std::uint32_t>> m_sector_members;
 		std::map<std::uint32_t, std::uint32_t> m_actor_sectors;
+		void remember_sector(std::uint32_t self, std::uint32_t owner);
+		bool follow_actor_sector(std::uint32_t self, const vec3& point, bool use_world_fallback);
+		void sleep_outside_wake_region(std::uint32_t self);
 		std::vector<std::uint32_t> m_wake_sectors;
 		std::set<std::uint32_t> m_removed;
 		std::map<std::uint32_t, affine> m_start_placements; // where each actor first thought

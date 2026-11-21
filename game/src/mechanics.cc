@@ -1035,7 +1035,10 @@ namespace openrayman::game
 		std::uint32_t own_set = word(vm.actor_of(mover) + 0x14);
 		std::uint8_t priority = own_set && m.contains(own_set + 0x41) ? m.u8(own_set + 0x41) : 0;
 		std::vector<std::uint32_t> sectors;
-		if(auto placement = global_placement(m, mover); placement && !script)
+		const bool use_stored_sectors = !script && vm.follows_sector_after_update(mover);
+		if(use_stored_sectors)
+			sectors = vm.collision_sectors(mover);
+		else if(auto placement = global_placement(m, mover); placement && !script)
 		{
 			std::uint32_t sector = vm.sector_at({ placement->m[0][3], placement->m[1][3], placement->m[2][3] });
 			if(sector)
@@ -1158,8 +1161,9 @@ namespace openrayman::game
 		for(std::uint32_t self : cache.owners)
 		{
 			// 0x494420 rejects self, actors outside the world, and higher-priority collision sets.
-			// Our loader doesn't set standard-game +0x29 bit 4; removed() supplies world membership.
 			if(self == mover || vm.removed(self) || (word(self + 0x30) & 1)) continue;
+			const auto stored_sector = use_stored_sectors ? vm.actor_sector(self) : 0;
+			if(stored_sector && !vm.active(self)) continue;
 			std::uint32_t actor = vm.actor_of(self), set = word(actor + 0x14), data = word(actor);
 			if(script)
 			{
@@ -1183,7 +1187,7 @@ namespace openrayman::game
 						std::min((*mover_at)[i], target ? (*target)[i] : (*mover_at)[i]) <= surfaces.high[i] + actor_surface_reach;
 				if(!near) continue;
 			}
-			if(!sectors.empty() && std::ranges::find(sectors, surfaces.sector) == sectors.end()) continue;
+			if(!sectors.empty() && std::ranges::find(sectors, stored_sector ? stored_sector : surfaces.sector) == sectors.end()) continue;
 			out.insert(out.end(), surfaces.triangles.begin(), surfaces.triangles.end());
 		}
 		return out;
@@ -1243,7 +1247,6 @@ namespace openrayman::game
 
 	void move_actor(live_memory& m, std::uint32_t super_object, std::uint32_t actor, double ms, const world_collision& all_sectors, interpreter* vm)
 	{
-		const auto world = vm ? all_sectors.in_sectors(vm->collision_sectors(super_object)) : all_sectors;
 		std::uint32_t dynamics = m.u32(actor + 8);
 		std::uint32_t b = dynamics && m.contains(dynamics, 4) ? m.u32(dynamics) : 0;
 		if(!b || !m.contains(b, base::size) || ms <= 0)
@@ -1251,6 +1254,17 @@ namespace openrayman::game
 		std::uint32_t t = m.u32(super_object + 0x24);
 		if(!t || !m.contains(t, 0x58))
 			return;
+		const auto world = [&] {
+			if(!vm) return all_sectors;
+			if(vm->follows_sector_after_update(super_object))
+			{
+				const auto set = m.u32(actor + 0x14), owner = vm->actor_sector(super_object);
+				// 0x494610 leaves out scenery when the set disables it or the stored sector is virtual.
+				if((set && (m.u8(set + 0x42) & 1)) || (owner && m.u8(m.u32(owner + 4) + 0x7C)))
+					return world_collision{};
+			}
+			return all_sectors.in_sectors(vm->collision_sectors(super_object));
+		}();
 		// 0x431AD0 clears the transform-change report each mechanics tick,
 		// then 0x436B80 compares translation and rotation before publishing it.
 		// Camera commit uses this bit to retry an obstacle recovery while moving.
