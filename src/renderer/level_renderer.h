@@ -100,6 +100,9 @@ namespace openrayman
 			// camera-facing or ground-flat square (a slide streak, a hit ribbon).
 			bool oriented = false;
 			glm::vec3 axis_x{ 0 }, axis_y{ 0 };
+			// Ours (card 53): an oriented quad that samples only a thin band of the texture's rim
+			// (u 0.3..0.7 along axis_y, v 0..0.12 across), for wake arms made of a ripple ring.
+			bool rim = false;
 		};
 		void set_particles(std::vector<particle> particles) { m_particles = std::move(particles); }
 

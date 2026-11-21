@@ -2361,10 +2361,17 @@ namespace openrayman
 					// 0x460A10 draw modes 0x3/0x4/0x5: a plain quad on the two half axes the game
 					// gave the particle (main.cc works them out from the speed or from its +0x0C end).
 					glm::vec4 bounds{ 0, 0, 1, 1 };
-					const vertex bl{ p->center - p->axis_x - p->axis_y, { 0, 1 }, lit, bounds },
-						br{ p->center + p->axis_x - p->axis_y, { 1, 1 }, lit, bounds };
-					const vertex tl{ p->center - p->axis_x + p->axis_y, { 0, 0 }, lit, bounds },
-						tr{ p->center + p->axis_x + p->axis_y, { 1, 0 }, lit, bounds };
+					// Corner texture coordinates, by (across, along) sign: the whole texture, or for
+					// a rim quad a thin band of the ring's edge with u running along the quad.
+					auto uv = [&](float across, float along) {
+						if(p->rim)
+							return glm::vec2(0.5f + 0.2f * along, 0.06f + 0.06f * across);
+						return glm::vec2(across < 0 ? 0.0f : 1.0f, along < 0 ? 1.0f : 0.0f);
+					};
+					const vertex bl{ p->center - p->axis_x - p->axis_y, uv(-1, -1), lit, bounds },
+						br{ p->center + p->axis_x - p->axis_y, uv(1, -1), lit, bounds };
+					const vertex tl{ p->center - p->axis_x + p->axis_y, uv(-1, 1), lit, bounds },
+						tr{ p->center + p->axis_x + p->axis_y, uv(1, 1), lit, bounds };
 					append_particle(*p, m, { bl, tl, br, br, tl, tr });
 					continue;
 				}

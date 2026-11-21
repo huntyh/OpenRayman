@@ -165,25 +165,27 @@ namespace openrayman::game
 			const float pace = std::sqrt(speed[0] * speed[0] + speed[1] * speed[1]);
 			if(richer && pace > 1.5f)
 			{
-				// Ours (docs/IMPROVEMENTS.md, card 53): something moving through water leaves a V,
-				// not circles. Instead of the ring, two flat arms of the ripple's texture trail back
-				// from the point at 35 degrees either side of the path (draw mode 0x3, lying along
-				// their speed). Each arm slides back along itself while it lengthens at the same rate,
-				// so its near end stays where it began; older, longer arms behind the swimmer then
-				// line up into a V that opens at about 20 degrees, fading out within a second.
+				// Ours (docs/IMPROVEMENTS.md, card 53): something moving through water drags a V
+				// behind it, not circles. Instead of the ring, two flat wave lines (a thin slice of
+				// the ripple texture's rim, see main.cc) are laid down behind the point, 20 degrees
+				// either side of the path. They stay where the water has them, lengthen slowly and
+				// drift gently outward while they fade (about 1.6 s), so the trail of them left
+				// behind the swimmer makes the V.
 				const float fx = speed[0] / pace, fy = speed[1] / pace;
-				const float back = 0.82f, out = 0.57f; // cos and sin of 35 degrees
-				const float grow = std::min(1.25f * pace, 12.0f);
-				const float start = std::max(v[2], 0.2f);
+				const float back = 0.94f, out = 0.34f; // cos and sin of 20 degrees
+				const float grow = std::min(0.35f * pace, 2.5f);
+				const float start = std::max(v[2], 0.3f);
 				for(float sign : { 1.0f, -1.0f })
 				{
 					const float bx = -back * fx - sign * out * fy, by = -back * fy + sign * out * fx;
+					const float ox = -sign * fy, oy = sign * fx; // outward, square to the path
 					vec3 at = { point[0] + bx * start, point[1] + by * start, point[2] };
-					if(particle* p = add(0x30003003, at, { bx * grow, by * grow, 0 }, 0, std::max(0.15f, v[2] * 0.4f), material, now))
+					if(particle* p = add(0x30002003, at, { ox * 0.6f, oy * 0.6f, 0 }, 0, std::max(0.1f, v[2] * 0.25f), material, now))
 					{
+						p->end = { bx, by, 0 };
 						p->height = start;
 						p->grow = grow;
-						p->alpha = std::min(v[0], 255.0f);
+						p->alpha = 0.6f * std::min(v[0], 255.0f);
 					}
 				}
 			}

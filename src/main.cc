@@ -1734,13 +1734,17 @@ namespace
 				if(mode == 0x30000000)
 				{
 					// 0x460A10: a slide streak lies flat on the ground along its horizontal speed,
-					// `size` wide across and `height` long.
-					const float length = std::sqrt(p.motion[0] * p.motion[0] + p.motion[1] * p.motion[1]);
+					// `size` wide across and `height` long. Ours: a wake arm (card 53, grow > 0) lies
+					// along `end` instead, drifts with its speed, and shows only a thin slice of its
+					// ring texture's rim, so it reads as one wave line, not a stretched ring.
+					const auto& facing = p.grow > 0 ? p.end : p.motion;
+					const float length = std::sqrt(facing[0] * facing[0] + facing[1] * facing[1]);
 					if(length < 0.01f)
 						continue;
 					drawn.oriented = true;
-					drawn.axis_x = glm::vec3(-p.motion[1], p.motion[0], 0) / length * p.size;
-					drawn.axis_y = glm::vec3(-p.motion[0], -p.motion[1], 0) / length * p.height;
+					drawn.axis_x = glm::vec3(-facing[1], facing[0], 0) / length * p.size;
+					drawn.axis_y = glm::vec3(-facing[0], -facing[1], 0) / length * p.height;
+					drawn.rim = p.grow > 0;
 				}
 				else if(mode == 0x40000000 || mode == 0x50000000)
 				{
