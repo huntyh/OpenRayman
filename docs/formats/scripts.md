@@ -517,6 +517,26 @@ scripts run; it never runs the embedded x86. A probe with another layout would b
 exist in the 70 levels). Own analysis of Rayman2.exe (0x467350, 0x467130) and the probes decoded
 by `ortool run` with `ORTOOL_PROBES=1` (output kept outside the repository), 2026-10-31.
 
+**The CD checks run from scripts (function 273, 0x47AEB0).** Eight more actors, one each in
+Bast_10 (node 82), Cask_30 (95), GLob_10 (75), GLob_20 (69), GLob_30 (44), Helic_10 (102),
+Plum_20 (115) and Whale_00 (91), don't use the startup pass. Their script first decodes var1 (200
+words) and var3 (50 words) itself, four or two words a frame, with function 275 (XOR) chained as
+0x467350 does. Then it runs `var4 := function_273(var1, var3, var5)` and, when `var4 != var2`
+(condition 5), bumps a counter on var6 and sets the pirate flag (Bast_10: `actor 8.var63 := 1`).
+Function 273 takes an optional actor (operator node) before each of its two variable arguments,
+reads the code pointer at the first variable (a zero first byte returns 0 and skips the rest),
+evaluates the flag (non-zero writes the drive letter 0x4A6AD8 into the argument's first byte),
+calls the code with the 0x467130 table, and returns its integer (type 6). Like the startup probes,
+we don't run the code: the handler returns the actor's var2, which is what the GOG stubs make the
+code answer. Without a handler var4 was 0 and the check would have set the pirate flag. Own analysis
+of Rayman2.exe; the office-box Qwen read 0x47AEB0 first and was checked against the decompile and
+the scripts (2026-11-22).
+
+Condition 126 (0x48BBA0 → 0x459BD0) returns the sound system's global stream slot flag 0x4B95B8:
+set when 0x459950 starts that slot successfully, cleared only when the sound system resets
+(0x457DE0 → 0x4597E0). Bonux's node 5 starts sound event procedure 117 only when it is clear. We
+don't model that slot yet, so the condition is always false. Own analysis, 2026-11-22.
+
 The resulting wake path uses the unmodified scripts:
 
 - Node 82's behaviour 1 adds its var7 (10) to node 83's var12 through var6, clears node 83's

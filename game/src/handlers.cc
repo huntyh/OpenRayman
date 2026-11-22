@@ -172,6 +172,25 @@ namespace openrayman::game
 			return c.args;
 		}
 
+		// 273 (0x47AEB0): a copy-protection CD check run from a script, the runtime twin of the
+		// startup probes (initialize_native_check, 0x467350). Arguments: a variable holding x86 code
+		// (the script has just XOR-decoded it with function 275), a variable with its argument (a
+		// path), and a flag; each variable may come as `actor.var` (an operator node). The exe calls
+		// that code with a table of file functions (0x467130) and returns its integer; the script
+		// then compares it with its var2 and, when they differ, sets the pirate flag (Bast_10 node
+		// 82: `actor 8.var63 := 1`). All 8 uses (Bast_10, Cask_30, GLob_10/20/30, Helic_10,
+		// Plum_20, Whale_00) have that layout. The GOG release's table answers as the CD would, so
+		// the check passes there; we never run the embedded code and give the answer the script
+		// expects, as for the startup probes (docs/formats/scripts.md).
+		std::uint32_t cd_check(call& c, value& out)
+		{
+			c.args = c.vm.skip(c.args); // the code variable
+			c.args = c.vm.skip(c.args); // the argument variable
+			value flag; next_arg(c, flag);
+			out = value::integer(c.vm.get_variable(c.self, 2).as_int());
+			return c.args;
+		}
+
 		// 441/442 (0x4720E0 cases 0x1B9/0x1BA -> 0x423EB0/0x423F60).
 		std::uint32_t wave_snapshot(call& c)
 		{
@@ -7145,6 +7164,11 @@ namespace openrayman::game
 		vm.on_procedure(387, switch_actor_light); vm.on_procedure(388, store_level_word); vm.on_procedure(83, select_main_actor);
 		vm.on_procedure(441, wave_snapshot); vm.on_procedure(442, wave_snapshot);
 		vm.on_function(275, bitwise_puzzle); vm.on_function(277, bitwise_puzzle);
+		vm.on_function(273, cd_check);
+		// 126 (0x48BBA0 -> 0x459BD0): the sound system's global stream slot is busy (0x4B95B8: set
+		// when 0x459950 starts it, cleared when the sound system resets, 0x4597E0). Bonux asks it
+		// before starting its sound with procedure 117. We don't track that slot yet: never busy.
+		vm.on_condition(126, [](call& c, bool& result) { result = false; return c.args; });
 		// 256 (0x47ABA0 case 0x100 -> 0x453680): channel 1 group volume.
 		vm.on_function(256, [](call& c, value& out) { out = value::integer(int(c.vm.script_volume[1])); return c.args; });
 

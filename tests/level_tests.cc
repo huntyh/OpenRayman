@@ -3795,6 +3795,35 @@ TEST_CASE("real data: Fairy Glade cage HUD uses chapter total and saved progress
 	CHECK(vm.screen_text().at(16).text.find(revisit ? "2;7" : "1;7") != std::string::npos);
 }
 
+TEST_CASE("real data: Bast_10's script-run CD check passes and leaves the pirate flag alone")
+{
+	// Node 82 decodes x86 code into var1 and calls it with function 273; a result other than var2
+	// sets actor 8's var63 (the pirate flag). We answer as the GOG release's stubs do.
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_10");
+	auto header = read_level_header(files); scene tree(files.memory, header);
+	game::live_memory memory(files.memory);
+	game::interpreter vm(memory, header.placements.at(0).super_object.address());
+	game::register_handlers(vm);
+	const auto check = tree.node(82).at.address();
+	const auto flagged = tree.node(8).at.address();
+	const auto expected = vm.get_variable(check, 2).as_int();
+	REQUIRE(expected != 0); // otherwise a missing handler's 0 would pass too
+	REQUIRE(vm.get_variable(flagged, 63).as_int() == 0);
+
+	const auto actor = *tree.node(82).data;
+	const auto brains = read_brain_at(files.memory, actor);
+	const auto& model = brains.model(brains.actors.at(0));
+	const auto mind = memory.u32(memory.u32(actor.address() + 0x0C));
+	vm.change_behaviour(memory.u32(mind + 4), model.behaviours.at(3).at.address(), false);
+	vm.next_tick();
+	vm.think(check);
+	CHECK(vm.get_variable(check, 4).as_int() == expected);
+	CHECK(vm.get_variable(flagged, 63).as_int() == 0);
+	CHECK(vm.missing.empty());
+}
+
 TEST_CASE("real data: Fairy Glade one-time oxygen Lum sparkles follow visual improvements")
 {
 	auto dir = real_game_dir(); if(!dir) return;
