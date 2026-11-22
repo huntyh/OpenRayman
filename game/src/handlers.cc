@@ -417,6 +417,9 @@ namespace openrayman::game
 		// the Lums it has just created (function 66).
 		std::uint32_t in_world(call& c, bool& result)
 		{
+			// 0x48AF80 takes the "actor:" target first, as the world whose member is tested (0x40C370
+			// compares the actor's world slot owner with it). We keep one world: the target is only consumed.
+			c.vm.target(c.self, true);
 			value a;
 			next_arg(c, a);
 			live_memory& m = c.vm.memory();
@@ -692,6 +695,7 @@ namespace openrayman::game
 		// yet.
 		std::uint32_t not_yet(call& c)
 		{
+			if(c.index == 116) c.vm.target(c.self, true); // 0x4691E0 takes the target and drops it
 			std::uint32_t at = c.args;
 			std::uint8_t indent = c.vm.memory().u8(at - 8 + 6);
 			while(c.vm.memory().u8(at + 6) > indent)
@@ -795,7 +799,8 @@ namespace openrayman::game
 		// change stops the script run (flag 2).
 		std::uint32_t change_state_procedure(call& c)
 		{
-			std::uint32_t self = c.vm.target(c.self, true);
+			// 74 (0x472370) takes no "actor:" target (flag 0); 72/73/75 (0x472290) take it first.
+			std::uint32_t self = c.index == 74 ? c.self : c.vm.target(c.self, true);
 			value target, quiet;
 			next_arg(c, target);
 			if(c.index == 75)
@@ -1524,6 +1529,7 @@ namespace openrayman::game
 		// 109 (0x48B7A0): test a numbered capability bit in a path link.
 		std::uint32_t graph_capability(call& c, bool& result)
 		{
+			c.vm.target(c.self, true); // 0x48B7A0 takes the target first; 109 doesn't use it
 			value mask, bit;
 			next_arg(c, mask);
 			next_arg(c, bit);
@@ -2078,9 +2084,10 @@ namespace openrayman::game
 
 		// 284/285 (0x488590 cases 0x11c/0x11d), 286/287/292/303
 		// (0x4886A0 cases 0x11e/0x11f/0x124/0x12f): selected camera block.
-		std::uint32_t selected_camera_block(call& c, int selector)
+		// The callers read their "actor:" target before the selector, as 0x488590/0x4886A0/0x4894D0.
+		std::uint32_t selected_camera_block(call& c, std::uint32_t self, int selector)
 		{
-			auto& m = c.vm.memory(); auto cam = camera_object(c.vm, c.vm.target(c.self, true));
+			auto& m = c.vm.memory(); auto cam = camera_object(c.vm, self);
 			std::uint32_t which = camera_field::block_current;
 			if(cam && selector == -1) which = camera_field::block_default;
 			else if(cam && selector == 1 && (m.u8(cam + 0x74) & 1)) which = camera_field::block_override;
@@ -2089,7 +2096,8 @@ namespace openrayman::game
 		}
 		std::uint32_t camera_parameter_303(call& c, value& out)
 		{
-			value selector; next_arg(c, selector); auto block = selected_camera_block(c, selector.as_int());
+			const auto self = c.vm.target(c.self, true);
+			value selector; next_arg(c, selector); auto block = selected_camera_block(c, self, selector.as_int());
 			auto& m = c.vm.memory();
 			if(c.index == 284 || c.index == 285)
 			{
@@ -2106,7 +2114,8 @@ namespace openrayman::game
 		// 146 (0x4894D0 case 0x92): selected camera block's fixed-position flag.
 		std::uint32_t camera_fixed_condition(call& c, bool& out)
 		{
-			value selector; next_arg(c, selector); auto block = selected_camera_block(c, selector.as_int());
+			const auto self = c.vm.target(c.self, true);
+			value selector; next_arg(c, selector); auto block = selected_camera_block(c, self, selector.as_int());
 			out = block && (safe_u16(c.vm.memory(), block + 0x72) & 0x2000); return c.args;
 		}
 
@@ -2552,11 +2561,12 @@ namespace openrayman::game
 			return m.read<std::uint16_t>(collide + 2);
 		}
 
-		std::uint32_t contact_report(call& c)
+		std::uint32_t contact_report(call& c, std::uint32_t self)
 		{
-			std::uint32_t base = dynamics_base(c, c.vm.target(c.self, true), 0x10);
+			std::uint32_t base = dynamics_base(c, self, 0x10);
 			return base ? safe_u32(c.vm.memory(), base + 0x150) : 0;
 		}
+		std::uint32_t contact_report(call& c) { return contact_report(c, c.vm.target(c.self, true)); }
 
 		// 190 (0x4785B0, shared with 189): one of the six normals of the actor's contact report
 		// (dynamics base +0x150 points at it; 0x482E20): argument 0..5 picks the 0x28-byte entry,
@@ -2634,10 +2644,10 @@ namespace openrayman::game
 		// gives a zero vector.
 		std::uint32_t contact_slot_point(call& c, value& out)
 		{
+			std::uint32_t report = contact_report(c); // 0x479260 takes the target before the slot
 			value which;
 			next_arg(c, which);
 			live_memory& m = c.vm.memory();
-			std::uint32_t report = contact_report(c);
 			std::int32_t n = which.as_int();
 			vec3 point{};
 			if(report && n >= 0 && n <= 5 && m.contains(report + 8 + std::uint32_t(n) * 0x28 + 0x10, 12))
@@ -2792,11 +2802,11 @@ namespace openrayman::game
 		// slot 2, 0x10000 slot 3, 0x40 slot 4, 0x10 slot 5; a word of 0 means slot 0).
 		std::uint32_t contact_surface(call& c, value& out)
 		{
+			std::uint32_t report = contact_report(c); // 0x479260 takes the target before the slot
 			value which;
 			if(c.index == 197)
 				next_arg(c, which);
 			live_memory& m = c.vm.memory();
-			std::uint32_t report = contact_report(c);
 			std::uint32_t bits = 0;
 			if(report && c.index == 197)
 			{
@@ -2826,7 +2836,7 @@ namespace openrayman::game
 			value mask;
 			next_arg(c, mask);
 			result = false;
-			std::uint32_t report = contact_report(c);
+			std::uint32_t report = contact_report(c, c.self); // 0x48B000 takes no "actor:" target (flag 0)
 			if(!report)
 				return c.args;
 			std::uint32_t word = safe_u32(c.vm.memory(), report + 4);
@@ -4059,11 +4069,13 @@ namespace openrayman::game
 		// came and clears it.
 		std::uint32_t read_collision_event(call& c, value& out)
 		{
+			// 0x4788E0 reads the "actor:" target first: whose collision set (actor +0x14) is read.
+			const auto self = c.vm.target(c.self, true);
 			value slot;
 			if(c.index != 205)
 				next_arg(c, slot);
 			live_memory& m = c.vm.memory();
-			std::uint32_t set = collision_set(c.vm, c.self);
+			std::uint32_t set = collision_set(c.vm, self);
 			std::int32_t i = slot.as_int();
 			bool valid = set && m.contains(set, 0x68);
 			bool in_slot = valid && (i == 0 || i == 1);
@@ -5353,10 +5365,12 @@ namespace openrayman::game
 		// 405/406 (0x471020 -> 0x40FD30): seek the current animation, or choose a random frame.
 		std::uint32_t animation_seek(call& c)
 		{
-			value who, frame;
-			next_arg(c, who);
+			// The actor is the "actor:" target (else the caller), read first; 405 has one argument,
+			// the frame, 406 none (0x471020; the Hall of Doors calls procedure_405(1)).
+			const auto self = c.vm.target(c.self, true);
+			value frame;
 			if(c.index == 405) next_arg(c, frame);
-			const auto data = actor_part(c.vm, super_object_value(c.vm, who), actor_field::data_3d);
+			const auto data = actor_part(c.vm, self, actor_field::data_3d);
 			const auto requested = std::int16_t(frame.as_int());
 			if(data) seek_animation(c.vm.memory(), data, c.index == 406 ? -32768 : (requested == -32768 ? -1 : requested));
 			return c.args;

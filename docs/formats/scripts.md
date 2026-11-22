@@ -222,7 +222,13 @@ arguments (0x469B30 and the rest), and that order matters: an argument that is i
 a target (`var0: procedure_233(100, 0, function_53(...))`) would otherwise use up the one meant
 for the outer call. That was the Learn_30 piranha killing itself with its own bite (card 165).
 The 2026-11-22 sweep fixed the order in 16 handlers and stopped 3 (functions 198/199/201's cast,
-procedures 22 and 94) from taking a target their table entry refuses. Where this came from: own
+procedures 22 and 94) from taking a target their table entry refuses. A second round, checking
+every handler against the flag tables, fixed 10 more: conditions 57, 109, 146 and functions
+192, 197, 205–207, 284–287, 292, 303 now take their target first (205–207 read the *target's*
+collision set, not the caller's); procedure 116 takes and drops one; procedure 74 and
+conditions 61–64 take none. Procedures 405/406 take the actor from the target and have one
+argument (the frame) or none: the Hall of Doors calls `procedure_405(1)` on itself, and the
+old two-argument reading took the frame number for an actor and never seeked. Where this came from: own
 reading of the exe at those addresses; the flag tables were extracted from Rayman2.exe by
 DeepSeek (Reasonix) with sanity checks against known handlers, and the per-handler verdicts by
 DeepSeek and Qwen were spot-checked against the decompilation.
