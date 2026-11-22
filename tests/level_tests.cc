@@ -4506,6 +4506,53 @@ TEST_CASE("real data: Bast_20 piranhas only catch Rayman in their wake region")
 	}
 }
 
+TEST_CASE("real data: a Learn_30 piranha survives biting Rayman")
+{
+	// Its reflex bites with var0: procedure_233(100, 0, function_53(...)); the nested function
+	// used to take the var0 override, the event landed in the fish's own collision set and its
+	// condition 66 sent it to behaviour 11 (destroy). 0x469B30 reads the target first.
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	auto files = load_level_files(*data, "Learn_30");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	auto rayman = header.placements.at(0).super_object.address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree)));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	auto fish = tree.node(42).at.address();
+	auto fish_set = m.u32(vm.actor_of(fish) + 0x14);
+	auto ray_set = m.u32(vm.actor_of(rayman) + 0x14);
+	REQUIRE(fish_set);
+	REQUIRE(ray_set);
+	game::input keys(m, read_input_actions(files));
+	bool bitten = false;
+	for(int tick = 0; tick < 120; ++tick)
+	{
+		game::write_transform(m, rayman, { -4.0f, 211.9f, -4.0f }, { 0, 1, 0, -1, 0, 0, 0, 0, 1 });
+		keys.step();
+		game::step(vm, actors);
+		bitten = bitten || m.u8(ray_set + 0x65) >= 100 || m.f32(ray_set + 0x5C) == 3.0f;
+		CHECK(m.u8(fish_set + 0x65) == 0);
+		REQUIRE_FALSE(vm.removed(fish));
+	}
+	CHECK(bitten);
+}
+
 TEST_CASE("real data: Bast_20 pond capture completes the death and return route")
 {
 	auto dir = real_game_dir();

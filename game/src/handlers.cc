@@ -4019,15 +4019,19 @@ namespace openrayman::game
 		// priority (the first argument) is at least the waiting one's (+0x65), which it replaces.
 		// 232 sets the byte at +0x64, 233 a vector at +0x44 + 0xC x slot, 234 a number at +0x5C + 4 x
 		// slot (slots 0 and 1). Rayman's shot sends priority 10, its direction and its strength.
+		// The target is taken before the arguments, as 0x469B30 does: an argument such as
+		// function_53(...) asks for its own "actor:" override and would otherwise use up the one
+		// meant for this call. The Learn_30 piranha's bite (var0: procedure_233(100, 0,
+		// function_53(...))) then landed in its own set, and its condition 66 killed it.
 		std::uint32_t write_collision_event(call& c)
 		{
+			live_memory& m = c.vm.memory();
+			std::uint32_t set = collision_set(c.vm, c.vm.target(c.self, true));
 			value priority, slot, v;
 			next_arg(c, priority);
 			if(c.index != 232)
 				next_arg(c, slot);
 			next_arg(c, v);
-			live_memory& m = c.vm.memory();
-			std::uint32_t set = collision_set(c.vm, c.vm.target(c.self, true));
 			std::uint8_t p = std::uint8_t(priority.as_int());
 			if(!set || !m.contains(set, 0x68) || p < m.u8(set + 0x65))
 				return c.args;
