@@ -806,6 +806,8 @@ namespace openrayman::game
 			else if(p.type == 14)
 			{
 				// 0x4611A4: each axis closes 6.5 times its gap per second, and snaps there within 0.1.
+				// The spark is gone as soon as any one axis has arrived (0x4612D9 tests the count
+				// against 0, not 3), so it never quite reaches the point.
 				int there = 0;
 				for(int i = 0; i < 3; i++)
 				{
@@ -819,7 +821,7 @@ namespace openrayman::game
 					else
 						p.position[i] += step;
 				}
-				if(there == 3)
+				if(there > 0)
 					p.alpha = 0;
 			}
 			else if(p.type == 11)

@@ -201,6 +201,14 @@ alpha 200, 0xC puts the particle on a circle round the point (centre +0x0C, angl
 | 0x11 | a screen rectangle, drawn once |
 | 0x12 | position += +0x0C each frame; size counts frames, removed at 8 |
 
+In our engine: types 6, 8, 0xA and 0xC have no mover, and nothing we spawn uses them (no
+producer for kinds 31, 35 or 36 exists yet), so nothing on screen is missing. Type 0xE (kind 23's
+twinkle) runs outside `step()` and now ends on the first axis to arrive, like the exe (until
+2026-11-22 it waited for all three). Type 0x12 counts 60 Hz frames from dt, the same as the exe's per-frame
+count at 60 Hz. All gravities and every size and fade class constant were checked against the exe
+(DeepSeek's report H:\r2export\research\mover_gaps\REPORT.md, spot-checked against 0x461120,
+2026-11-22).
+
 A falling drop with 0x20000 that reaches its floor (+0x3C) becomes a ripple (0x10003100, values 0.1,
 alpha 250, kind 7's material).
 
