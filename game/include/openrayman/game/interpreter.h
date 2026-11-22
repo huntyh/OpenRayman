@@ -157,6 +157,19 @@ namespace openrayman::game
 		void on_function(std::uint32_t index, function_handler h) { m_functions[index] = std::move(h); }
 		void on_procedure(std::uint32_t index, procedure_handler h) { m_procedures[index] = std::move(h); }
 		void on_meta_action(std::uint32_t index, meta_handler h) { m_metas[index] = std::move(h); }
+		// Whether a handler is registered for a condition (1), function (3), procedure (4) or
+		// meta-action (5): ortool's coverage report over every script.
+		bool handles(std::uint8_t type, std::uint32_t index) const
+		{
+			switch(type)
+			{
+			case 1: return m_conditions.contains(index);
+			case 3: return m_functions.contains(index);
+			case 4: return m_procedures.contains(index);
+			case 5: return m_metas.contains(index);
+			default: return true;
+			}
+		}
 
 		// For handlers.
 		live_memory& memory() { return m_memory; }

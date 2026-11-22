@@ -43,6 +43,8 @@
 #include <exception>
 #include <filesystem>
 #include <format>
+#include <optional>
+#include <set>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -1437,12 +1439,27 @@ static int cmd_brain(const fs::path& folder, const std::string& name, std::optio
 	std::map<int, std::size_t> types, pointing;
 	std::map<std::pair<int, std::uint32_t>, std::size_t> params; // non-pointer params of table types
 	std::size_t actors = 0, models = 0, behaviours = 0, reflexes = 0, scripts = 0, nodes = 0, variables = 0;
+	// Coverage: every condition/function/procedure/meta-action the scripts name that has no handler.
+	std::map<std::pair<int, std::uint32_t>, std::pair<std::size_t, std::set<std::string>>> unhandled;
+	std::set<std::pair<int, std::uint32_t>> named;
+	const bool show_coverage = std::getenv("ORTOOL_COVERAGE") != nullptr;
 	for(const std::string& level : levels)
 	{
 		level_files files = load_level_files(game, level);
 		level_header header = read_level_header(files);
 		scene tree(files.memory, header);
 		level_brains brains = read_brains(files.memory, tree);
+		// ORTOOL_COVERAGE=1: list the handlers the scripts name that have none (save handlers are
+		// installed per session, so 90..95, 215..217, 258 and 431 show up here although they exist).
+		std::optional<game::live_memory> coverage_memory;
+		std::optional<game::interpreter> coverage;
+		if(show_coverage)
+		{
+			coverage_memory.emplace(files.memory);
+			coverage.emplace(*coverage_memory, header.main_actor ? header.main_actor->address() : 0);
+			game::register_handlers(*coverage);
+			game::register_dialog_handlers(*coverage);
+		}
 		actors += brains.actors.size();
 		models += brains.models.size();
 		for(const auto& [key, m] : brains.models)
@@ -1456,6 +1473,16 @@ static int cmd_brain(const fs::path& folder, const std::string& name, std::optio
 				{
 					nodes++;
 					types[n.type]++;
+					if(coverage && (n.type == 1 || (n.type >= 3 && n.type <= 5)))
+					{
+						named.insert({ n.type, n.param });
+						if(!coverage->handles(n.type, n.param))
+						{
+							auto& u = unhandled[{ n.type, n.param }];
+							u.first++;
+							u.second.insert(level);
+						}
+					}
 					if(n.target)
 						pointing[n.type]++;
 					else if(n.type <= 5 || n.type == 9 || n.type == 17 || n.type == 18 || n.type == 27 || n.type == 30 || n.type == 37)
@@ -1548,6 +1575,18 @@ static int cmd_brain(const fs::path& folder, const std::string& name, std::optio
 		actors, models, behaviours, reflexes, scripts, nodes, variables);
 	for(const auto& [type, n] : types)
 		std::cout << std::format("  type {:>2}: {:>7} nodes, {:>7} pointing somewhere\n", type, n, pointing[type]);
+	if(show_coverage && !only)
+	{
+		static const char* kinds[] = { "", "condition", "", "function", "procedure", "meta_action" };
+		std::cout << std::format("{} distinct handlers named in scripts, {} without a handler:\n", named.size(), unhandled.size());
+		for(const auto& [key, u] : unhandled)
+		{
+			std::cout << std::format("  {} {}: {} nodes in {} levels:", kinds[key.first], key.second, u.first, u.second.size());
+			for(const std::string& l : u.second)
+				std::cout << " " << l;
+			std::cout << "\n";
+		}
+	}
 	if(levels.size() != 1 || !only)
 	{
 		std::map<int, std::uint32_t> highest;
