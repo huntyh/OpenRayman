@@ -1274,9 +1274,10 @@ namespace openrayman::game
 		// the first sector's drawn-with list. Actor children are not queried.
 		std::uint32_t line_of_sight(call& c, bool& out)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			auto self = c.vm.target(c.self, true);
 			value other;
 			next_arg(c, other);
-			auto self = c.vm.target(c.self, true);
 			auto them = super_object_value(c.vm, other);
 			live_memory& m = c.vm.memory();
 			auto sector_of = [&](std::uint32_t so) {
@@ -1327,6 +1328,8 @@ namespace openrayman::game
 		// 114..117 (0x477630): nearest waypoint, or the one most aligned with a direction.
 		std::uint32_t nearest_waypoint(call& c, value& out)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			const auto self = c.vm.target(c.self, true);
 			value graph, obstacles, capability, exclude_a, exclude_b, direction;
 			next_arg(c, graph);
 			next_arg(c, obstacles);
@@ -1347,7 +1350,6 @@ namespace openrayman::game
 			{
 				std::uint32_t node = m.u32(g);
 				std::uint32_t count = m.u32(g + 8);
-				auto self = c.vm.target(c.self, true);
 				vec3 origin = position_of(c.vm, self);
 				auto actor = c.vm.actor_of(self);
 				auto info = actor && m.contains(actor + 0x20, 4) ? m.u32(actor + 0x20) : 0;
@@ -1413,11 +1415,13 @@ namespace openrayman::game
 		// starting at the requested waypoint. 123 wraps path indices.
 		std::uint32_t make_graph_path(call& c, value& out, std::map<std::uint32_t, graph_path>& paths)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			const auto self = c.vm.target(c.self, true);
 			value graph, start;
 			next_arg(c, graph);
 			next_arg(c, start);
 			live_memory& m = c.vm.memory();
-			graph_path& path = paths[c.vm.target(c.self, true)];
+			graph_path& path = paths[self];
 			path = {};
 			path.loop = c.index == 123;
 			std::uint32_t g = graph.word();
@@ -2669,7 +2673,7 @@ namespace openrayman::game
 			}
 			if(mode.as_int() != 0)
 			{
-				const auto self = c.vm.target(c.self, true);
+				const auto self = c.vm.target(c.self, false); // no "actor:" target here (table flag 0)
 				world_collision actors(actor_collision_triangles(c.vm, self, &end, true, &start), true);
 				if(auto hit = actors.first_hit(start, end, flags, true); hit && (!best || length(sub(hit->point, start)) < length(sub(best->point, start)))) best = hit;
 			}
@@ -3450,6 +3454,8 @@ namespace openrayman::game
 		// in this sector or one of its +0x24 neighbours. Ranking uses a frame facing down -Y.
 		std::uint32_t homing_target(call& c, value& out)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			std::uint32_t self = c.vm.target(c.self, true);
 			value mask, weights[3], direction, horizontal, vertical;
 			next_arg(c, mask);
 			for(value& weight : weights)
@@ -3457,7 +3463,6 @@ namespace openrayman::game
 			next_arg(c, direction);
 			if(c.index == 113) { next_arg(c, horizontal); next_arg(c, vertical); }
 			out = value::of(value_type::actor, 0);
-			std::uint32_t self = c.vm.target(c.self, true);
 			vec3 origin = position_of(c.vm, self);
 			std::uint32_t sector = c.vm.sector_at(origin);
 			if(!sector)
@@ -3963,7 +3968,7 @@ namespace openrayman::game
 			m.write<std::uint8_t>(at + actor_list::count, 0);
 			std::uint8_t capacity = m.u8(at + actor_list::capacity);
 			std::uint32_t n = std::uint8_t(number.as_int());
-			std::uint32_t self = c.vm.target(c.self, true);
+			std::uint32_t self = c.vm.target(c.self, false); // no "actor:" target here (table flag 0)
 			std::uint32_t set = collision_set(c.vm, self);
 			std::vector<touch_shape> source = n ? touch_shapes(m, find_zone(c.vm, self, 2, n - 1)) : std::vector<touch_shape>{};
 			if(!capacity || !set || source.empty())
@@ -4788,9 +4793,10 @@ namespace openrayman::game
 		// uses both.
 		std::uint32_t super_object_flag_1(call& c)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			std::uint32_t so = c.vm.target(c.self, true);
 			value v;
 			next_arg(c, v);
-			std::uint32_t so = c.vm.target(c.self, true);
 			live_memory& m = c.vm.memory();
 			if(so && m.contains(so + 0x30, 4))
 			{
@@ -4841,10 +4847,11 @@ namespace openrayman::game
 		// super object (+0x2C) and the 3D data (+0xE8), like procedure 13's bits.
 		std::uint32_t transparency_on(call& c)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			std::uint32_t so = c.vm.target(c.self, true);
 			value on;
 			next_arg(c, on);
 			live_memory& m = c.vm.memory();
-			std::uint32_t so = c.vm.target(c.self, true);
 			if(!so || !m.contains(so + 0x2C, 4))
 				return c.args;
 			std::uint32_t flags = m.u32(so + 0x2C);
@@ -4862,10 +4869,11 @@ namespace openrayman::game
 		// passes draw flag 8 on to them. The intro's Ubisoft logo fades in and out this way.
 		std::uint32_t transparency_level(call& c)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			std::uint32_t so = c.vm.target(c.self, true);
 			value level;
 			next_arg(c, level);
 			live_memory& m = c.vm.memory();
-			std::uint32_t so = c.vm.target(c.self, true);
 			if(!so || !m.contains(so + 0x38, 4))
 				return c.args;
 			float v = level.as_float();
@@ -4890,8 +4898,10 @@ namespace openrayman::game
 		// 14/16 (0x472450 cases 0xE/0x10): set transparency on an animation part.
 		std::uint32_t part_transparency(call& c)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			auto self = c.vm.target(c.self, true);
 			value channel, setting; next_arg(c, channel); next_arg(c, setting);
-			auto& m = c.vm.memory(); auto self = c.vm.target(c.self, true);
+			auto& m = c.vm.memory();
 			auto data = actor_part(c.vm, self, actor_field::data_3d);
 			auto table = data ? safe_u32(m, data + 0x90) : 0;
 			auto part = table ? safe_u32(m, table + (channel.word() & 0xffffu) * 20) : 0;
@@ -4948,7 +4958,8 @@ namespace openrayman::game
 			value list;
 			next_arg(c, list);
 			live_memory& m = c.vm.memory();
-			std::uint32_t actor = c.vm.actor_of(c.vm.target(c.self, true));
+			// No "actor:" target for procedure 94 (table flag 0): a pending one stays for the next call.
+			std::uint32_t actor = c.vm.actor_of(c.vm.target(c.self, false));
 			std::uint32_t data = actor ? m.u32(actor) : 0;
 			if(data)
 				m.write<std::uint32_t>(data + 0x10, list.word());
@@ -4959,10 +4970,12 @@ namespace openrayman::game
 		// holds the event id once the .snd files are applied. Queued for the engine's sound player.
 		std::uint32_t play_sound(call& c)
 		{
+			// 115 sounds from an actor, whose ground picks footstep variants; 117..119 from nowhere.
+			// 115 takes the "actor:" target before its argument; 117..119 take none (table flag 0),
+			// leaving it for the next call (sweep 2026-11-22).
+			std::uint32_t source = c.vm.target(c.self, c.index == 115);
 			value v;
 			next_arg(c, v);
-			// 115 sounds from an actor, whose ground picks footstep variants; 117..119 from nowhere.
-			std::uint32_t source = c.vm.target(c.self, true);
 			if(v.word())
 				c.vm.play_sound(v.word(), source, c.index, c.index == 115 ? c.vm.ground_sound_type(source) : -1);
 			return c.args;
@@ -5223,9 +5236,10 @@ namespace openrayman::game
 		// Rayman's ledge grab (macro 3) puts him at the hanging point this way.
 		std::uint32_t place_self(call& c)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			std::uint32_t so = c.vm.target(c.self, true);
 			value where;
 			next_arg(c, where);
-			std::uint32_t so = c.vm.target(c.self, true);
 			if(std::uint32_t t = transform_of(c.vm, so))
 				write3(c.vm.memory(), t + 4, vec_of(where));
 			// A queued move, not a teleport (that is 0x432DA0): the dynamics still collides it, so
@@ -5246,10 +5260,11 @@ namespace openrayman::game
 		// Rayman's shot starts 0.8 above his hand this way.
 		std::uint32_t shift_self(call& c)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			std::uint32_t so = c.vm.target(c.self, true);
 			value by, world;
 			next_arg(c, by);
 			next_arg(c, world);
-			std::uint32_t so = c.vm.target(c.self, true);
 			std::uint32_t t = transform_of(c.vm, so);
 			if(!t)
 				return c.args;
@@ -5357,10 +5372,12 @@ namespace openrayman::game
 		// 393 (0x470F20 -> 0x416D70): select a saved vertex colour set.
 		std::uint32_t select_colour_set(call& c)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			const auto self = c.vm.target(c.self, true);
 			value selected;
 			next_arg(c, selected);
 			auto& memory = c.vm.memory();
-			std::uint32_t object = actor_part(c.vm, c.vm.target(c.self, true), 0x1C);
+			std::uint32_t object = actor_part(c.vm, self, 0x1C);
 			if(object && memory.contains(object + 0x38, 8))
 			{
 				memory.write<std::uint8_t>(object + 0x38, 1);
@@ -5443,11 +5460,12 @@ namespace openrayman::game
 		// 409 (0x4710C0, case 0x199): register the actor in the persistent screen-object pass.
 		std::uint32_t place_screen_object(call& c)
 		{
+			// The exe takes the "actor:" target before the arguments (sweep 2026-11-22).
+			std::uint32_t self = c.vm.target(c.self, true);
 			value x, y, depth;
 			next_arg(c, x);
 			next_arg(c, y);
 			next_arg(c, depth);
-			std::uint32_t self = c.vm.target(c.self, true);
 			if(self)
 				c.vm.screen_objects()[self].at = { x.as_int(), y.as_int(), depth.as_int() };
 			return c.args;

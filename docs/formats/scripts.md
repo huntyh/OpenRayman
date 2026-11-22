@@ -211,6 +211,22 @@ gameplay (decided when the interpreter runs, milestone 3b).
 
 Every operator in the game's data has exactly the number of arguments its form needs.
 
+**Operator 24's target is one-shot, and each call decides whether it takes it.** The operator
+stores the named actor in the global 0x4B9C28; 0x4825B0 (flag, self, &out) hands it to a handler
+and clears it only when the flag is nonzero, otherwise the handler runs on itself and the target
+stays pending for a later call. The flag is the byte at +4 of the call's 8-byte table entry
+(+0 is the handler): procedures 0x4A43E0 (299 of 514 take a target), functions 0x4A5460 (155 of
+314), conditions 0x4A5EE0 (85 of 149). Procedure 94, 117–119 and function 273 take none; 232–234,
+function 53 and condition 54 do. Handlers that take one read it **before** evaluating their
+arguments (0x469B30 and the rest), and that order matters: an argument that is itself a call with
+a target (`var0: procedure_233(100, 0, function_53(...))`) would otherwise use up the one meant
+for the outer call. That was the Learn_30 piranha killing itself with its own bite (card 165).
+The 2026-11-22 sweep fixed the order in 16 handlers and stopped 3 (functions 198/199/201's cast,
+procedures 22 and 94) from taking a target their table entry refuses. Where this came from: own
+reading of the exe at those addresses; the flag tables were extracted from Rayman2.exe by
+DeepSeek (Reasonix) with sanity checks against known handlers, and the per-handler verdicts by
+DeepSeek and Qwen were spot-checked against the decompilation.
+
 Conditions, functions, procedures and meta-actions without a name yet are printed by number; each
 gets a name when its handler is read from the exe and implemented. `ortool brain <game> <level> <node>`
 prints an actor's scripts in this form.
