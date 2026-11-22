@@ -152,4 +152,8 @@ TEST_CASE("camera offset rays preserve the executable endpoint scaling")
 	CHECK_FALSE(game::camera_route_obstructed(world, { 2, 2.2f, 0 }, { -2, 2.2f, 0 }, 0.35f, 0.35f, 3));
 	// A vertical route uses X as the perpendicular reference instead of Z.
 	CHECK_FALSE(game::camera_route_obstructed(world, { 1, 0, -1 }, { 1, 0, 1 }, 0.35f, 0.35f, 3));
+	// 0x45D8F0 -> 0x48EE70 is one-sided: a ray leaving the wall's back side passes
+	// (card 137: the climbing anchor sat just under the Bast_20 floor).
+	CHECK_FALSE(game::camera_route_obstructed(world, { -2, 0, 0 }, { 2, 0, 0 }, 0.35f, 0.35f, 1));
+	CHECK_FALSE(game::camera_route_obstructed(world, { -2, 0, 0 }, { 2, 0, 0 }, 0.35f, 0.35f, 3));
 }

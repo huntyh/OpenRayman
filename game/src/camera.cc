@@ -365,7 +365,11 @@ namespace openrayman::game
 				a[k] = std::trunc(a[k] * 1000) * 0.001f;
 				b[k] = std::trunc(b[k] * 1000) * 0.001f;
 			}
-			return world.first_hit(a, b).has_value();
+			// 0x45D8F0 -> 0x48EE70 tests triangles one-sided (front faces only), like condition
+			// 54's scene ray. A two-sided test saw the floor from below whenever the climbing
+			// block's offset put the anchor just under it (Bast_20 ladder, card 137) and
+			// relocated the camera for no reason.
+			return world.first_hit(a, b, 0, false, 0, true).has_value();
 		};
 		if(count == 1) return hit(from, to);
 		if(count == 0 || length(sub(to, from)) < 1e-9f) return false;
@@ -909,8 +913,8 @@ namespace openrayman::game
 		if(state.trace_collisions && target_transform && !vm.world().empty())
 		{
 			vec3 anchor = add(read3(m, target_transform + 4), rotate(m, target_transform, read3(m, block + camera_field::vector_b)));
-			state.trace.view_blocked = vm.world().first_hit(anchor, position).has_value();
-			state.trace.wanted_blocked = vm.world().first_hit(anchor, want).has_value();
+			state.trace.view_blocked = vm.world().first_hit(anchor, position, 0, false, 0, true).has_value();
+			state.trace.wanted_blocked = vm.world().first_hit(anchor, want, 0, false, 0, true).has_value();
 		}
 		state.super_object = super_object;
 		state.trace.collision_radius = camera_radius(m, super_object);

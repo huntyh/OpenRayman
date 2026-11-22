@@ -3334,7 +3334,13 @@ TEST_CASE("real data: camera fallback relocates across an unreachable wall and r
 	lower.corners = { vec3{ 0, -2, -4 }, vec3{ 0, 2, -4 }, vec3{ 0, 2, 4 } };
 	upper.corners = { vec3{ 0, -2, -4 }, vec3{ 0, 2, 4 }, vec3{ 0, -2, 4 } };
 	lower.normal = upper.normal = { 1, 0, 0 };
-	vm.set_world(game::world_collision({ lower, upper }));
+	// The camera's rays are one-sided (0x45D8F0 -> 0x48EE70), so the wall faces both ways to
+	// stop the movement rays from the eye's side too.
+	collision_triangle lower_back = lower, upper_back = upper;
+	std::swap(lower_back.corners[1], lower_back.corners[2]);
+	std::swap(upper_back.corners[1], upper_back.corners[2]);
+	lower_back.normal = upper_back.normal = { -1, 0, 0 };
+	vm.set_world(game::world_collision({ lower, upper, lower_back, upper_back }));
 	auto& state = vm.camera_motion();
 	state.valid = true;
 	state.look_at = { 2, 0, 0 };
