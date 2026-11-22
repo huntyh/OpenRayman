@@ -153,6 +153,13 @@ namespace openrayman::game
 		// actor's brain to every Nth frame to save time on 1999 computers.
 		bool honour_brain_period = false;
 
+		// Our change (docs/IMPROVEMENTS.md, card 149): an actor the "far" gate holds (+0x29 bit 0x80
+		// with custom bit 0x80000) still takes its first brain step once it is awake, so a script
+		// that only picks its look there (the Bast_20 tunnel Lums: behaviour 0 sets state 2) shows
+		// that look from afar instead of the saved placeholder. Later steps keep the gate.
+		bool first_look = true;
+		std::set<std::uint32_t> first_look_done;
+
 		void on_condition(std::uint32_t index, condition_handler h) { m_conditions[index] = std::move(h); }
 		void on_function(std::uint32_t index, function_handler h) { m_functions[index] = std::move(h); }
 		void on_procedure(std::uint32_t index, procedure_handler h) { m_procedures[index] = std::move(h); }

@@ -5603,6 +5603,60 @@ TEST_CASE("real data: Bast_20 enables the lower web and Rayman climbs the whole 
 	CHECK(pose->m[2][3] > -4.0f); // stepped off onto the upper platform
 }
 
+TEST_CASE("real data: Bast_20 tunnel Lums take their first look from afar (card 149)")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_20");
+	auto header = read_level_header(files); scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	bool first_look = true;
+	SUBCASE("our first-look step") {}
+	SUBCASE("the game's rule (OPENRAYMAN_FIRST_LOOK=0)") { first_look = false; }
+	game::live_memory m(files.memory);
+	auto rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	vm.first_look = first_look;
+	game::register_handlers(vm); game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
+	vm.set_animations(&bank); game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& entry : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(entry.node).at.address(), entry.world);
+	for(auto bit : game::start_story_bits("Bast_20", true)) vm.set_story_bit(actors, bit);
+	game::input keys(m, read_input_actions(files));
+	for(int tick = 0; tick < 640; ++tick)
+	{
+		if(tick == 600) // the tunnel entrance, 28+ units from the nearest of them
+		{
+			game::write_transform(m, rayman, {48.7f, 52.4f, -77.5f}, {1, 0, 0, 0, 1, 0, 0, 0, 1});
+			vm.camera_motion().tracked_target = 0;
+		}
+		keys.set_key(0x1C, (tick >= 80 && tick < 90) || (tick >= 200 && tick < 210) || (tick >= 480 && tick < 490));
+		keys.step(); game::step(vm, actors);
+		// Headless equivalent of the viewer's visibility pass (all in view), as in ortool run.
+		for(auto so : actors) if(vm.active(so))
+		{
+			auto standard = m.u32(vm.actor_of(so) + 4);
+			m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) & ~0x800u);
+		}
+	}
+	for(unsigned node : { 55u, 57u, 58u, 59u, 60u })
+	{
+		auto so = tree.node(node).at.address();
+		CHECK_FALSE(vm.removed(so)); // not collected from afar
+		auto data_3d = m.u32(vm.actor_of(so));
+		auto state = m.u32(data_3d + 4);
+		// State 2 of the Lum family plays animation 278 (the real look); the saved state 0 plays 276.
+		auto animation = m.read<std::uint16_t>(m.u32(state + 4) + 0x18);
+		CHECK(animation == (first_look ? 278 : 276));
+	}
+}
+
 TEST_CASE("real data: Bast_20 recorded barrel approaches the cave from a different collision sector")
 {
 	auto dir = real_game_dir(); if(!dir) return;

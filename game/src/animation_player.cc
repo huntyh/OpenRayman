@@ -672,7 +672,21 @@ namespace openrayman::game
 					m.write<std::uint8_t>(standard + 0x29, float(m.u8(standard + 0x33)) <= distance ? flags | 0x80 : flags & 0x7F);
 				}
 			}
+			// Our first-look step (interpreter::first_look): one step past the far gate.
+			// Spent only on a frame where the far flag is all that holds the brain (not, say, the
+			// "thinks only in view" bits on the wake frame, before the renderer has looked).
+			const std::uint8_t gated = m.u8(standard + 0x29);
+			bool first = false;
+			if(vm.first_look && (gated & 0x80) && (m.u32(standard + 0x24) & 0x80000) && !vm.first_look_done.contains(self))
+			{
+				m.write<std::uint8_t>(standard + 0x29, gated & 0x7F);
+				first = vm.brain_runs(self);
+				if(!first) m.write<std::uint8_t>(standard + 0x29, gated);
+			}
+			if(first || (!(gated & 0x80) && vm.brain_runs(self)))
+				vm.first_look_done.insert(self); // stepped now, or thinks normally anyway
 			think(self);
+			if(first && !vm.removed(self)) m.write<std::uint8_t>(standard + 0x29, m.u8(standard + 0x29) | 0x80);
 			advance(self);
 			if(!vm.removed(self)) vm.update_moved_actor_sector(self);
 		};

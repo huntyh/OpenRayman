@@ -536,6 +536,9 @@ namespace openrayman::game
 	interpreter::interpreter(live_memory& memory, std::uint32_t main_actor)
 		: m_memory(memory), m_main_actor(main_actor)
 	{
+		// OPENRAYMAN_FIRST_LOOK=0 restores the game's rule: no step at all while far (card 149).
+		if(const char* look = std::getenv("OPENRAYMAN_FIRST_LOOK"); look && std::strcmp(look, "0") == 0)
+			first_look = false;
 		// How long a game material's animated texture runs: its visual material (+0) lists frames
 		// from +0x64 (+0x6C of them; a frame is texture, f32 seconds, next).
 		m_particles.set_animation_lengths([&memory](std::uint32_t material) {
@@ -1624,6 +1627,7 @@ namespace openrayman::game
 	void interpreter::reset_actor(std::uint32_t self)
 	{
 		m_channel_placements.erase(self);
+		first_look_done.erase(self); // back in its saved state: it picks its look again
 		std::uint32_t actor = actor_of(self);
 		if(!actor)
 			return;
