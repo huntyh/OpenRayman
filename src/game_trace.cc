@@ -110,7 +110,11 @@ namespace openrayman
 			s.emplace_back("axes", "X " + axis(0) + " Y " + axis(1) + " Z " + axis(2));
 		}
 		if(std::uint32_t data = word(m, actor))
+		{
 			s.emplace_back("state", std::format("0x{:X}", word(m, data + 4)));
+			if(m.contains(data + 0x74, 2)) // as r2live: the frame the animation shows (u16 at 3D data +0x74)
+				s.emplace_back("anim_frame", std::to_string(m.read<std::uint16_t>(data + 0x74)));
+		}
 		std::uint32_t base = word(m, word(m, actor + 8));
 		if(base && m.contains(base, 0x184))
 		{
