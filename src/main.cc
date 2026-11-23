@@ -247,7 +247,7 @@ namespace
 		struct held_key { std::uint8_t key; long from, to; };
 		std::vector<held_key> held_keys;
 		std::shared_ptr<openrayman::game::save_session> saves = std::make_shared<openrayman::game::save_session>();
-		unsigned save_slot = 0; // --save 1..3: restore the installed slot at level load
+		unsigned save_slot = 0; // --save 1..999: restore the installed slot at level load
 		bool new_game = false; // --start new: levels start as on a new game, not as reached from the hub
 		bool from_hub = false; // this level was asked for from the Hall of Doors: its portal takes Rayman before the first frame
 		bool intro_start = false; // run the level's opening scene
@@ -3081,7 +3081,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	for(int n = 1; n < argc; ++n)
 		if(std::string_view(argv[n]) == "--save" && n + 1 == argc)
 		{
-			SDL_Log("--save requires a slot number from 1 to 3");
+			SDL_Log("--save requires a slot number from 1 to 999");
 			return SDL_APP_FAILURE;
 		}
 	for(int n = 1; n + 1 < argc; n++)
@@ -3149,13 +3149,19 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			a->show_collision = std::string_view(argv[n + 1]) == "on";
 		else if(arg == "--save")
 		{
+			// Any slot our menu can make (1..999, 353e5e5), not just the game's three.
 			std::string_view slot = argv[n + 1];
-			if(slot != "1" && slot != "2" && slot != "3")
+			unsigned number = 0;
+			const bool digits = !slot.empty() && slot.size() <= 3 &&
+				std::all_of(slot.begin(), slot.end(), [](char c) { return c >= '0' && c <= '9'; });
+			if(digits)
+				for(char c : slot) number = number * 10 + unsigned(c - '0');
+			if(number < 1 || number > 999)
 			{
-				SDL_Log("--save requires a slot number from 1 to 3");
+				SDL_Log("--save requires a slot number from 1 to 999");
 				return SDL_APP_FAILURE;
 			}
-			a->save_slot = unsigned(slot[0] - '0');
+			a->save_slot = number;
 		}
 		else if(arg == "--start") // portal (default): as reached from the hub; new: as on a new game; intro: a new game that plays the level's opening scene (Learn_10, work in progress)
 		{

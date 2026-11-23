@@ -63,6 +63,8 @@ the maintainer's local helper outputs as well; `build/` is not in the repository
 | [formats/sound.md](formats/sound.md) | BNM banks, events and resources, the `.snd` slot fix-up, music themes, where sounds come from |
 | [formats/menu.md](formats/menu.md) | The main menu level and its screen-space text layer |
 | [formats/camera.md](formats/camera.md) | The camera actor, its parameter blocks, the solve and mechanics, Q/W turning |
+| [formats/text.md](formats/text.md) | Text rendering: the shared font data and the game's two drawing paths |
+| [formats/jail20-handover.md](formats/jail20-handover.md) | The Jail_20 hand-over: Globox, the dialogue and settling |
 | [formats/saves.md](formats/saves.md) | General and level saves: registered variables, the type-5 out-of-world bits, the HUD counters, our revisit snapshot |
 
 ## CNT texture archives

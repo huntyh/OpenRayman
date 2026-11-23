@@ -81,7 +81,7 @@ alongside it, the menu and the pirate ship's two intro levels first.
   ([formats/generated.md](formats/generated.md)); homing (user confirmed 2026-11-02)), the
   long-idle animations (the "basketball" one), and the game camera following him: scripts
   fill the parameter blocks, the solve and mechanics move it, Q/W turning swings round in pi/8
-  steps like the exe, camera collision, and an interim obstacle search the user is happy with
+  steps like the exe, camera collision, and the exe's obstacle search (f24609d replaced the interim one)
   ([formats/camera.md](formats/camera.md)).
 - ✅ **3d sound**: the BNM format and reader ([formats/sound.md](formats/sound.md), all 405 banks;
   `ortool bank` / `ortool sound`), effects and voices from the scripts and animations, and the
@@ -162,9 +162,6 @@ source of truth and has the detail; in short:
 - The cutscene black bars: an option to turn them off, with darker text behind (#5)
 - Unported exe pieces: the particle kinds we don't make yet (listed in formats/particle_kinds.md),
   their per-particle draw value and screen dimming (#17)
-- The pirate ship (Jail_20): the chute entry. Walls use the body sphere (4121b2b), Rayman sinks
-  over a lip and the trigger zone test matches the exe (c58c1e3); huntyh to check, and a path far
-  to the left may still miss the camera cut (#106)
 - Bast_20's pirate fight: the barrels' arc and trail are done (#121); moving objects now change
   sector after their move, so the barrels bounce off the slope above the cave (#127, 7b60a7d,
   huntyh to check)
@@ -240,9 +237,6 @@ Vikunja is the source of truth for the open work; the card numbers point to the 
 - Smoother cut-out textures (#52): colour-keyed and alpha-tested textures have jagged, "cut out
   with scissors" edges (Globox's eyes); smoothing their edges, as we did for the leaves in 2c.
   The menu's foliage has the same kind of edge (#60)
-- Richer water while running (#53, optional, off by default): the game only leaves ripples when
-  Rayman runs through shallow water, while jumping in throws droplets apart (particle kind 60) and
-  bubbles; a few of those droplets and bubbles on each step would look livelier (user's idea)
 - Ultrawide (21:9 and beyond, #94), and longer save names (up to about 12 characters) with a
   Continue entry that loads the latest save (#147)
 - Rumble, our own addition, with the moments the user picks (#102)

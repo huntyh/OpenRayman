@@ -4,7 +4,7 @@ OpenRayman aims to play like Rayman 2, but where the original shows a limit of 1
 glitch, we may do better. Every such change is listed here, so it's always clear what is the game
 and what is ours. When reporting a difference from the game, check this list first.
 
-Some changes are switches (G for the scripts, L for the lighting); a "faithful mode" that turns all
+Some changes are switches (L for the lighting); a "faithful mode" that turns all
 of them off may come later.
 
 ## Graphics
@@ -38,7 +38,6 @@ saved in `openrayman.cfg`. Individual renderer environment overrides still apply
 | Soft-edged effects | The Voodoo renderer (GliVd1vf.dll) alpha-tests cut-outs at 192 of 255, so soft edges like the water splash's come out hard and pixelated | Real alpha blending: effect textures marked `_aaa` always blend with their own alpha | 3c |
 | The Menu's Teensy rock | The big green rock the left Teensy stands on (Menu level) has its texture smeared into long streaks, stretched as if towards infinity | The rock's texture shows normally (user 2026-11-04, side by side; cause in the game not traced, we just draw the level's texture coordinates) | 4 |
 | Looping animations and state changes | A loop whose last pose doesn't match its first jumps when it restarts (the swinging cages, 2 degrees on three channels); so does a state change whose next animation starts slightly off (the Jail_20 cell wake-up, card 100: animation 310 to 311, parts up to about 0.14 units apart) | One mechanism for both: after a loop has really started over (same state, the frame jumped back), or after a state change whose new pose is within 0.25 units of the last one drawn, the first frames (up to 4, at most a quarter of the animation) fade out of the pose drawn before the switch, in the actor's own space. Bigger changes snap as in the game (intended cuts). Nothing is blended ahead of the end: an earlier seam that glided into frame 0 in advance showed a stepping pose for two frames when the Jail_20 director switched states first (card 97, docs/formats/animation.md) | 3b |
-
 | Cameras riding an animation part | Function 210 (a part's world position) reads the part at the whole frame the animation has reached, so a camera tied to it moves only when a new frame comes: in Jail_20 the camera following Globox down the chute (animation 354, about half a frame per tick) moved on 2 of every 3 or 4 ticks and stuttered | Our fallback poses the part at the in-between frame (elapsed ms x rate, the same frame the renderer draws), so the camera moves every tick. Held last frames stay whole | 3c |
 ## The scripts
 
@@ -114,8 +113,8 @@ the saved sum without that stand-in, as needed by the intro logo, whose own ligh
 - Messages to the engine and the scripts' fog override (procedures 42..47) are read but have no
   effect yet.
 - Physics is partial (docs/formats/dynamics.md): an actor is a small disc that finds the floor
-  straight below it, not the game's collision spheres. Walls now stop it, as a cylinder from 0.5 up to
-  1.8 above its feet, the radius of its first kind-1 zone (Rayman's 0.8); ceilings stop a jump
+  straight below it, not the game's collision spheres. Walls now stop its body sphere (4121b2b), the
+  radius of its first kind-1 zone (Rayman's 0.8 to 0.9); ceilings stop a jump
   where the top of his head (2.2 above his feet) would pass a downward-facing surface; slopes
   slide downhill but with the wrong acceleration.
 

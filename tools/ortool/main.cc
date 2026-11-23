@@ -1656,7 +1656,7 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	// "handover" starts a first visit after the intro, retaining tutorial actors
 	// such as Learn_10's moving trapdoor (a completed revisit removes it).
 	bool first_visit = intro || (start && (std::string_view(start) == "new" || std::string_view(start) == "handover")) || game::only_new_game(name);
-	// ORTOOL_SAVE=1..3: start from that slot of our save folder (the viewer's --save), instead of
+	// ORTOOL_SAVE=1..999: start from that slot of our save folder (the viewer's --save), instead of
 	// the start's story bits and the interim revisit snapshot.
 	const unsigned save_slot = std::getenv("ORTOOL_SAVE") ? unsigned(std::atoi(std::getenv("ORTOOL_SAVE"))) : 0;
 	if(save_slot)

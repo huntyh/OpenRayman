@@ -48,7 +48,7 @@ What works today:
   and the Rayman 2 logo, the story text, Rayman in his cell, and the slide down the chute into
   Jail_20.
 - Saves: OpenRayman reads the game's own save format, in slots in its own folder, and starts a
-  level from one (`--save 1..3`).
+  level from one (`--save 1..999`).
 - A texture browser, `ortool` for looking inside the game's files, and `tools/r2record.py`, which
   records a playthrough of the real game for studying it.
 

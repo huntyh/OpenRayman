@@ -1,6 +1,6 @@
 # Saves
 
-OpenRayman saves can be restored in game mode with `--save 1`, `--save 2` or `--save 3`.
+OpenRayman saves can be restored in game mode with `--save <slot>` (1 to 999, like the menu's slots).
 Without that option the interim revisit snapshot remains the default. Scripted writing
 (functions 90/93/95, card #24) now drives the original success and failure screens.
 
