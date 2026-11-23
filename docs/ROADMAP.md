@@ -119,7 +119,7 @@ alongside it, the menu and the pirate ship's two intro levels first.
   fog per drawn sector, and `--screenshot` draws solid scenery again; the texture colour keys
   (+0x2C) and the one-sided materials (flag 0x400) match the game
   ([formats/geometry.md](formats/geometry.md)).
-- ✅ **Reading real saves** ([formats/saves.md](formats/saves.md)): `--save 1..3` restores a slot,
+- ✅ **Reading real saves** ([formats/saves.md](formats/saves.md)): `--save 1..999` restores a slot,
   `ortool save` decodes one, and saves live in OpenRayman's own folder (per-user, or `portable.txt`
   beside the executable, `OPENRAYMAN_SAVE_DIR` overrides); `ortool mksave` writes test slots.
 - ✅ **Woken actors only**: an actor thinks only after the exe's wake pass moves it to the active
@@ -146,6 +146,64 @@ alongside it, the menu and the pirate ship's two intro levels first.
   switches fade over a second (#115), the Bast_20 pirate's barrels fly a flat arc with a fiery
   trail (#121), the fight camera returns after the side tunnel (#125), and the oxygen bar's two
   halves line up underwater (#130).
+- ✅ **The 2026-11-14/15 loose ends**: entering a new wake region resets its residents, and the
+  exe's "far" flag means actors beyond their own distance don't think, move or animate (card 110,
+  fdbb169, 12a9ab9); Bast_20's first pirate wakes and fires, one loop stack with the waypoint
+  functions 115-117 (card 112, ee05525); the camera mechanics' eases follow the exe and the floor
+  fitting happens only with ground contact (card 120, b8ffc7d), with the Bast_20 cutscene end
+  cutting to Rayman (card 63, 3d8a891); Rayman keeps the ground over crests and follows it down
+  steps again, with the F10 floor log and `ortool floor` (368c920, 16560d2); a level that opens with
+  a cutscene starts with its black bars already in (Learn_10 and Bast_20, f3bfc2e, 6619fe0); and the
+  look-at card's mode 2 keeps the card's own axis while mode 1 uses the camera's up (card 98,
+  3a49330).
+- ✅ **Swimming and the water's look** (#118, #53): Rayman stays at the river's surface, can't rise
+  out of the water, turns, and neither surfacing nor jumping out throws him onto the floor or into
+  water above the surface (939df50, 0f552b5, 0a11c29, 78b8f4a); a V-shaped wake stays put and opens
+  up behind swimmers as subtle wave lines, and running in shallow water throws drops and foam with
+  each ripple (aba5c79, cce76bd, fa57041, 66c2a30, 9e5f206).
+- ✅ **Ladders and vines** (cards 129, 133, 166): steady upward on ladders and vines with no
+  shrinking, and the Learn_31 ladder's wall contacts carry their material (2defe02, cc7e963).
+  Rayman hangs 2.34 under overhead vines as r2live shows and slides along their edge; the wall hold
+  reaches its length only along the held normal, so it no longer bridges the Learn_31 vine gap and
+  climbing down onto ground steps him off at the tree bottom (0dc7eb3, f9ff3c8).
+- ✅ **The script handlers we were missing** (2026-11-17): the game's missing commands landed in
+  batches (Learn_30's, then Learn_31's and Bast_20's, then the rest), with the commands every level
+  uses (condition 54, function 313, procedure 135) and the checkpoints for the Learn_30 markers
+  (procedures 140 and 365) (5ff02f9, b8b2969, b01e3ee, 22e0e07, 2c6843a, c8711d2); the carriers are
+  procedures 301, 302 and 304 (card 141, a386249), and `ortool brain` with `ORTOOL_COVERAGE=1`
+  lists the handlers we still don't have (8e2f1b8).
+- ✅ **Handlers take their "actor:" target as the exe's flag tables say** (2026-11-22): checked
+  case by case, 13 handlers read the target first and three stopped taking one their table refuses;
+  procedures 232-234 take their target before the arguments, and function 273 (the script-run CD
+  check) and condition 126 are read (9c52de0, 94abd11, e76f011, 9669e59, ca44ec7). Far actors take
+  their first brain step from afar (94abd11, card 149, our change).
+- ✅ **Particles read and drawn**: every kind of the effect spawner (procedure 503) is now read with
+  its PC handler and how many levels use it, kinds 8, 10, 26, 27, 47, 48, 52, 67, 69, 71 and 158
+  line by line, and the pool slot layout is found (6dbbc6a, bd57a4c, 878c57a); the mover's missing
+  falling types, size and fade classes landed (0x461120, 37f5993) and kinds 8, 26, 27, 69 and 71
+  draw, with the streak and ribbon modes (6950036, 76662a1); the gathering twinkle ends when any
+  axis arrives (0c4101a).
+- ✅ **Collision and the levels' fixes**: Bast_20's barrels hit the floor instead of passing through
+  it, with swept spheres for basic-dynamics actors, and moving actors change sector after their move
+  as the exe (#127, 469ef4a, e984438, d8d6edb, 7b60a7d); the Jail_20 chute entry, where Rayman sinks
+  over a lip and the body is a sphere, not a cylinder (#106, c58c1e3, 4121b2b); actors without a
+  bounding volume of their own take their family's, as the exe at 0x40BCC0, so the Learn_31 cave's
+  red Lums are within his pickup radius (8a53775); the Learn_30 bouncy mushroom throws Rayman up
+  (card 128, 18301bb); deadly water returns him to the checkpoint (card 136, e61a16e); the Learn_31
+  dust creature patrols upright (card 66, d665995); the Jail_20 cell fan no longer grows 3.3x when
+  its region wakes (card 160, 3097f8c); generated actors start in their creator's sector when it
+  holds the spawn point (card 127, 35d09a6); 0x432EE0's turning path turns about -Z from the actor's
+  current axes (58ead2f); and the camera's view and movement rays are one-sided, as
+  0x45D8F0 -> 0x48EE70 (c41c8c2, card 137's ray test).
+- ✅ **Learn_30 plays through** (#134, #150, #152, #153, #154, #155, #157; 36c9ab4, tested by
+  huntyh): the overhead vines hold from the ceiling's 0x20 triangles with no floating shadow under
+  Rayman, the oxygen Lum pickup gets its sparkles and sounds, the cage and Lum HUD counts come from
+  the world controller's variables, a checkpoint respawn keeps the music theme, deadly water
+  rebuilds the sector's activation even in the same sector, and the hanging cage auto-targets.
+- ✅ **Sound across the lake**: an actor the exe stops running when far fades out from three
+  quarters of that distance and is silent past it, and continuous loops play through their seam, so
+  the Learn_30 Globox kids are no longer heard across the lake and the helicopter's ear spin no
+  longer stalls at every turn (3edfbf6).
 
 Dated details of everything above, and the user's look-by-look feedback, are in
 [ROADMAP_LOG.md](ROADMAP_LOG.md).
@@ -160,8 +218,9 @@ source of truth and has the detail; in short:
 - Sound (#7): music and effect levels (loudness by distance follows the exe already; immediate
   theme switches fade over a second, #115)
 - The cutscene black bars: an option to turn them off, with darker text behind (#5)
-- Unported exe pieces: the particle kinds we don't make yet (listed in formats/particle_kinds.md),
-  their per-particle draw value and screen dimming (#17)
+- Unported exe pieces: the particle kinds we don't make yet (listed in formats/particle_kinds.md;
+  every kind is read now and 8, 26, 27, 69 and 71 draw), their per-particle draw value and screen
+  dimming (#17)
 - Bast_20's pirate fight: the barrels' arc and trail are done (#121); moving objects now change
   sector after their move, so the barrels bounce off the slope above the cave (#127, 7b60a7d,
   huntyh to check)
@@ -193,6 +252,39 @@ Everything the PC game has, working before we port it anywhere.
 - The new-game intro cutscene in front of the first-visit start, Jail_10 and Jail_20 (#23): the
   sea pan, the logos, the counters and the cell, then Learn_10's opening scene on a new game and
   on the Jail_20 -> Learn_10 fall (user confirmed 2026-11-14)
+- Loading screens between levels (2026-11-16): started after the scripts ask for the level, with the
+  level's own picture while the new level waits under it, the sound paused (not just silent) under
+  the picture and none when the menu loads a save, the Lums coming in after the load with their hops
+  starting once shown, and the level's DSB found case-insensitively (Linux had none for many levels)
+  (fd0ad9d, 967ac6c, 57ce79c, 1fbc03d, 867fdb3, 6166b5c, 119c9b0, 1068f16)
+- The pause menu (#38): Esc freezes the world and only the menu runs, the HUD's level counters wait
+  and the HUD head gives way to the selection Lum, and the swirl draws with the exe's dark
+  background, alpha order and actor colours, its centre a seamless polar spiral that continues the
+  funnel's own spiral to a soft dark point (8a2a0c7, 314fc5f, f5bc014, ea71f43, 624c9c4, 0d9340a,
+  ae5560b, 6fbb85a; menu.md has when its Hall of Doors unlocks and F1's close/reopen path)
+- The Options page (cards 25, 61): our own, engine-driven, in the game's look (6985334), with the
+  visual improvements behind one On/Off switch in Options > Display (#146, 36c9ab4) and fullscreen
+  modes and prompts on their own screen (b256bdd)
+- Menus, round three (cards 143, 148): Back entries, the real menu sounds and strings in all five
+  languages (aa50283), typed names and mouse and touch (b256bdd), Abandon asking "Save before
+  abandoning?" first so Quit only confirms (834dbd2), Esc on a sub-page going back to the main menu
+  and not the Hall of Doors (d44581f), and the name screen marking one character with a screen-slot
+  flash while Up/Down change only the letter, never select Back (#105, 0393b66, d201edc)
+- Saves, round two (#24, card 40): no limit of three slots — slots go up to 999 in every save
+  handler, with the slot labels and dates as the game writes them, so a New Game with three used
+  slots saves into slot 4 (353e5e5), and `--save` takes 1..999 to match the menu (eff9a03); the
+  Saving Lum sits to the left of "Saving..." rather than on top of it, with its wings a touch closer
+  and beating 20% faster (3129570, 823873b, b857b91)
+- New Game starts clean (#161): the story and general state the menu inherited are dropped, a New
+  Game carries the exe's new-game general block (health 15/30, designer values reset) and Rayman's
+  own Fix health, and the Menu sending the game to the pirate ship always resets (34d9b2e, bbd2e04,
+  7eab3d0, 46ca154, c0bf9b6)
+- The Hall of Doors' loose ends: the portal takes Rayman before the first frame again, and answering
+  No to the save prompt no longer costs a black second (card 123, 15ebb05, a6b0ddf)
+- Builds and speed: CI builds and tests on Ubuntu and Windows and installs SDL3's Linux build
+  packages (card 144, 55e8983, eda697e); the renderer makes far fewer draw calls and state changes
+  with the same pixels (card 55, 1684d62); holding F12 runs the game 8x faster as a testing aid
+  (a5fd360)
 
 **Open**, in the order the user set (2026-11-02):
 
@@ -201,7 +293,9 @@ Everything the PC game has, working before we port it anywhere.
    menu's scenery, and the music still missing in a few places (#31).
 2. Save games: reading, writing, loading and autosave are done ([formats/saves.md](formats/saves.md));
    left: checking saves on the later levels as they become playable (#126).
-3. The pause menu and F1 Murfy's help (board #38).
+3. The pause menu and F1 Murfy's help (board #38): the pause menu itself landed 2026-11-15 (the
+   world freezes, the swirl and the selection Lum, the menu's own sounds and five-language strings);
+   left is the user's look by eye, and F1 Murfy's help in the pause menu.
 4. The Hall of Doors: the way from one level to the next (board #39); left: a level started
    with a plain `--level` (no `--start new`) recording 0 Lums and 0 cages when Rayman leaves (#122).
 5. ✅ Optional autosave, chosen per slot (docs/IMPROVEMENTS.md; board #40).
@@ -225,9 +319,11 @@ Vikunja is the source of truth for the open work; the card numbers point to the 
   both change how the lights are used). Two separate things to research first: rendering in high
   dynamic range (lighting in floating point, then tone mapping down to the screen) and HDR output
   (HDR10 / scRGB to an HDR display, which needs the swap chain and the OS to cooperate)
-- Gamepads through SDL3 are in, the Steam Controller first; the pad checks in
-  [TESTING.md](TESTING.md) await the user's look (#101). Left: the right button icons (#49) and
-  optional rumble, our own extra (#102)
+- Gamepads through SDL3 are in, the Steam Controller first (1c63fe0, and SDL 3.4.20 for native Steam
+  Controller support, 049c9f5): the right stick turns the camera and X recentres it as with Ray2Fix
+  while only B shoots (89353b1, 61c548b, 5f80321), and Rayman walks with the left stick through
+  procedure 346's analog actions (8b42ca1); the pad checks in [TESTING.md](TESTING.md) await the
+  user's look (#101). Left: the right button icons (#49) and optional rumble, our own extra (#102)
 - Sharper logos (#50): the Ubisoft logo and the tiled Rayman 2 logo look rough in the original;
   upscale them, or use a better texture if the data has one (optional, the user's wish)
 - Antialiasing (#51): MSAA, with alpha to coverage for cut-out textures, first; SMAA as a cheap
