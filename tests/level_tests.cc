@@ -5747,6 +5747,7 @@ TEST_CASE("real data: Bast_20 enables the lower web and Rayman climbs the whole 
 	CHECK_FALSE(probe_web());
 	game::input keys(m, read_input_actions(files));
 	bool held_lower = false, held_upper = false;
+	float top = -1e6f;
 	for(int tick = 0; tick <= 1800; ++tick)
 	{
 		if(tick == 960)
@@ -5767,11 +5768,14 @@ TEST_CASE("real data: Bast_20 enables the lower web and Rayman climbs the whole 
 			held_lower |= pose->m[2][3] < -68.0f;
 			held_upper |= pose->m[2][3] > -50.0f;
 		}
+		if(held_upper)
+			if(const auto pose = game::global_placement(m, rayman)) top = std::max(top, pose->m[2][3]);
 	}
 	CHECK(held_lower);
 	CHECK(held_upper);
-	const auto pose = game::global_placement(m, rayman); REQUIRE(pose);
-	CHECK(pose->m[2][3] > -4.0f); // stepped off onto the upper platform
+	// He stepped off onto the upper platform (held Up then walks him on and off its far edge,
+	// so where he is at the last tick says nothing).
+	CHECK(top > -4.0f);
 }
 
 TEST_CASE("real data: Bast_20 tunnel Lums take their first look from afar (card 149)")

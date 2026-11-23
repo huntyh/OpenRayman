@@ -293,12 +293,17 @@ namespace openrayman
 			visited[c] = 1;
 			affine parent = channels[c].parent ? resolve(resolve, *channels[c].parent) : actor.world;
 			affine local = channels[c].local;
-			// A scale the scripts set on the part (procedure 231) stretches it along its own axes,
-			// and its children with it.
+			// A scale the scripts set on the part (procedure 231) replaces the animation's along the
+			// part's own axes (0x445F90 rebuilds the axes from the rotation x the new scale), and its
+			// children follow. Multiplying it in made the Bast_20 beams 0.53 to 0.66 too short.
 			if(auto s = scales.find(channels[c].id); s != scales.end())
-				for(int r = 0; r < 3; r++)
-					for(int k = 0; k < 3; k++)
-						local.m[r][k] *= s->second[std::size_t(k)];
+				for(int k = 0; k < 3; k++)
+				{
+					const float length = std::sqrt(local.m[0][k] * local.m[0][k] + local.m[1][k] * local.m[1][k] + local.m[2][k] * local.m[2][k]);
+					if(length < 1e-6f) continue;
+					for(int r = 0; r < 3; r++)
+						local.m[r][k] *= s->second[std::size_t(k)] / length;
+				}
 			// A move the scripts added up in the part's own frame (procedure 219).
 			if(auto mv = moves.find(channels[c].id); mv != moves.end())
 				for(int r = 0; r < 3; r++)

@@ -1636,6 +1636,11 @@ namespace openrayman::game
 		// 0x40, such as the one joining the pillars, only block. H is 0.75 with end flag 0x10, else
 		// the move's length x tan 60 degrees, at least 0.45 (0x49C7B8, 0x49C7B0, 0x49C7A0). Ours
 		// looks with a sphere at body height instead of sweeping his zones between two positions.
+		// The move a wall hold asked for, along the wall: what the speed is made of. The hold's own
+		// corrections (following the face, turning to a new one) aren't speed (0x43A260 works it out
+		// first); counting the turn's shift flipped the climb script between left and right on the
+		// Learn_31 tree's angled faces (F10 2026-11-24).
+		std::optional<vec> held_move;
 		if((flags & 0x40) && !(flags & 0x10) && has_collision && !placed)
 		{
 			vec n = read_vec(m, b + 0x1CC);
@@ -1644,6 +1649,7 @@ namespace openrayman::game
 				for(int i = 0; i < 3; i++)
 					d[std::size_t(i)] -= n[std::size_t(i)] * along;
 			set_move(d);
+			held_move = d;
 			const float h = (m.u32(b + base::end_flags) & 0x10) ? 0.75f : std::max(grip_reach, vlen(d) * 1.7320508f);
 			const float steep = m.f32(b + 0x18);
 			const vec y_axis = axes[1];
@@ -1660,7 +1666,10 @@ namespace openrayman::game
 			// isn't 0x8000 and 0x435EF0 takes for ground): he stays put with end flag 0x10000, as at the
 			// bottom of the Learn_31 tree (r2live, 2026-11-23: end 0x816807 at z 62.53, then walking).
 			bool on_floor = false;
-			if(d[2] < 0)
+			// Only when he wasn't standing already (0x43A260 tests the contact word's ground bit): from
+			// the ground, grabbing a wall asks for a slightly downward move, and the check let go at
+			// once, so walking into the Bast_20 ladder and web never started a climb (F10 2026-11-24).
+			if(d[2] < 0 && !stood_last_tick)
 			{
 				auto floor = [&](const world_collision::segment_hit& s) {
 					return s.normal[2] >= steep && !(material_flags(m, s.material) & 0x8000);
@@ -2097,14 +2106,14 @@ namespace openrayman::game
 		// (the real game's portal release: 0.3 off the wall in one frame, sideways speed -0.07);
 		// what went into the wall is taken off instead. Vertically the floor's answer counts.
 		vec speed;
-		vec along = asked;
+		vec along = held_move ? *held_move : asked;
 		if(on_wall)
 			if(float into = along[0] * wall_normal[0] + along[1] * wall_normal[1]; into < 0)
 				for(int i = 0; i < 2; i++)
 					along[std::size_t(i)] -= wall_normal[std::size_t(i)] * into;
 		for(int i = 0; i < 2; i++)
 			speed[std::size_t(i)] = along[std::size_t(i)] / dt;
-		speed[2] = (target[2] - current[2]) / dt;
+		speed[2] = held_move ? (*held_move)[2] / dt : (target[2] - current[2]) / dt;
 		if(slope_move)
 			for(int i = 0; i < 3; i++)
 				speed[std::size_t(i)] = slope_displacement[std::size_t(i)] / dt;
