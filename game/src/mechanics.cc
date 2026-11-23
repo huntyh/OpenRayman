@@ -483,7 +483,7 @@ namespace openrayman::game
 		return best;
 	}
 
-	std::optional<world_collision::segment_hit> world_collision::sphere_touch(const std::array<float, 3>& centre, float radius, std::uint16_t flags, const std::function<bool(const segment_hit&)>& accept) const
+	std::optional<world_collision::segment_hit> world_collision::sphere_touch(const std::array<float, 3>& centre, float radius, std::uint16_t flags, const std::function<bool(const segment_hit&)>& accept, bool no_contact_too) const
 	{
 		std::optional<segment_hit> best;
 		float nearest = radius;
@@ -496,7 +496,7 @@ namespace openrayman::game
 				for(std::uint32_t i : it->second)
 				{
 					const collision_triangle& t = m_geometry->triangles[i];
-					if(!accepts(t) || (t.flags & flags) != flags || (t.flags & surface::no_contact))
+					if(!accepts(t) || (t.flags & flags) != flags || ((t.flags & surface::no_contact) && !no_contact_too))
 						continue;
 					vec q = closest_on_triangle(centre, t.corners[0], t.corners[1], t.corners[2]);
 					// Surfaces are one-sided: only a sphere on the front of one touches it, so a probe
@@ -1647,7 +1647,35 @@ namespace openrayman::game
 			};
 			const vec centre = vadd(target, vmul(axes[2], grip_height));
 			const float radius = body_radius(zone_spheres(m, actor));
-			if(auto wall = world.sphere_touch(centre, radius + h, climbable_wall, holdable))
+			// The exe sweeps the zones along the held normal, from H in front of the moved position to H
+			// behind it (0x43A260 -> 0x43EEC0), so the hold reaches H towards and away from the wall but
+			// only the sphere's own radius sideways: a gap in the vines or their bottom edge lets go.
+			// Ours steps the sphere along that line; the first touch (from the front) is the one held.
+			// Climbing down onto a floor lets go (0x43A260: moving down, a zone touching a surface that
+			// isn't 0x8000 and 0x435EF0 takes for ground): he stays put with end flag 0x10000, as at the
+			// bottom of the Learn_31 tree (r2live, 2026-11-23: end 0x816807 at z 62.53, then walking).
+			bool on_floor = false;
+			if(d[2] < 0)
+			{
+				auto floor = [&](const world_collision::segment_hit& s) {
+					return s.normal[2] >= steep && !(material_flags(m, s.material) & 0x8000);
+				};
+				on_floor = world.sphere_touch(vadd(target, vmul(axes[2], radius)), radius + 0.02f, 0, floor).has_value();
+			}
+			auto find_wall = [&]() -> std::optional<world_collision::segment_hit> {
+				if(vlen(n) <= 0.5f)
+					return world.sphere_touch(centre, radius + h, climbable_wall, holdable);
+				const int steps = std::max(2, int(std::ceil(2 * h / (radius * 0.5f))));
+				for(int i = 0; i <= steps; ++i)
+				{
+					const float along = h - 2 * h * float(i) / float(steps);
+					if(auto touch = world.sphere_touch(vadd(centre, vmul(n, along)), radius, climbable_wall, holdable))
+						return touch;
+				}
+				return std::nullopt;
+			};
+			auto wall = on_floor ? std::nullopt : find_wall();
+			if(wall)
 			{
 				const vec& w = wall->normal;
 				// Follow the contact plane at the sphere's radius, then resolve overlap with
@@ -1664,6 +1692,28 @@ namespace openrayman::game
 					held_centre = vadd(held_centre, vmul(outward, radius - distance));
 				}
 				target = vadd(target, vsub(held_centre, centre));
+				// What sticks out in front of the held surface blocks the body: 0x43A260 keeps a second
+				// contact that isn't climbable (0x8000 ones count here), lies at least 45 degrees off the
+				// held one (0x49C7A4) and 0.1 in front of it (0x49C7BC), and slides the move along it. At
+				// the Learn_31 vine gap that is the 0x8040 underside of the band above: the real game
+				// stops his body sphere's top there, 1.8 above his feet (r2live slot 5, 2026-11-23).
+				vec body = vadd(target, vmul(axes[2], grip_height));
+				auto sticks_out = [&](const world_collision::segment_hit& s) {
+					const auto f = material_flags(m, s.material);
+					return !((f & climbable_wall) && !(f & surface::no_contact)) && vdot(s.normal, w) < 0.707f &&
+						vdot(w, vsub(s.point, wall->point)) > 0.1f;
+				};
+				for(int pass = 0; pass < 3; ++pass)
+				{
+					auto block = world.sphere_touch(body, radius, 0, sticks_out, true);
+					if(!block) break;
+					const vec offset = vsub(body, block->point);
+					const float distance = vlen(offset);
+					if(radius - distance < 0.0001f) break;
+					const vec push = vmul(distance > 0.0001f ? vmul(offset, 1 / distance) : block->normal, radius - distance);
+					target = vadd(target, push);
+					body = vadd(body, push);
+				}
 				wall_grip = world_collision::wall_hit{wall->point, w, wall->material};
 				write_vec(m, b + 0x1CC, w);
 				if(std::abs(w[0] - y_axis[0]) >= 0.001f || std::abs(w[1] - y_axis[1]) >= 0.001f || std::abs(w[2] - y_axis[2]) >= 0.001f)

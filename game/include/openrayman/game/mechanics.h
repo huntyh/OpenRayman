@@ -112,8 +112,9 @@ namespace openrayman::game
 		// it closest to the centre, within `radius`, its normal and material. What a ledge probe of
 		// Rayman's finds (his collision zones with flag 0x8 against grabbable 0x4 surfaces).
 		// `accept`, when given, can turn a surface down (it then doesn't count as the nearest).
+		// no_contact_too also lets 0x8000 surfaces count (the wall hold's blockers, 0x43A260).
 		std::optional<segment_hit> sphere_touch(const std::array<float, 3>& centre, float radius, std::uint16_t flags,
-			const std::function<bool(const segment_hit&)>& accept = {}) const;
+			const std::function<bool(const segment_hit&)>& accept = {}, bool no_contact_too = false) const;
 
 	private:
 		// The triangles of the cell (x, y) lies in, or an empty list.
