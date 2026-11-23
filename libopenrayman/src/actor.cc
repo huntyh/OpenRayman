@@ -238,7 +238,7 @@ namespace openrayman
 	}
 
 	void pose_actor(const actor_set::entry& actor, const animation_bank& bank, double frame, std::vector<posed_part>& out,
-		const channel_positions& positions)
+		const channel_positions& positions, const channel_positions& scales, const channel_positions& moves)
 	{
 		auto add = [&](std::size_t object, const affine& world) {
 			if(object >= actor.meshes.size() || !actor.meshes[object])
@@ -265,7 +265,7 @@ namespace openrayman
 		// fade out of the pose drawn before it, in the actor's own space so the two animations' part
 		// hierarchies need not match. Never ahead of a switch (a seam that glided into frame 0 early
 		// showed a pose that never came: Jail_20, card 97). Not with script-placed parts.
-		if(actor.blend > 0 && positions.empty() && actor.blend_animation < bank.animations.size())
+		if(actor.blend > 0 && positions.empty() && scales.empty() && moves.empty() && actor.blend_animation < bank.animations.size())
 		{
 			const std::vector<channel_pose> before = pose(bank, actor.blend_animation, actor.blend_frame);
 			const std::vector<affine> from = actor_space(before), to = actor_space(channels);
@@ -292,7 +292,18 @@ namespace openrayman
 			if(visited[c] == 1) return actor.world; // malformed hierarchy cycle
 			visited[c] = 1;
 			affine parent = channels[c].parent ? resolve(resolve, *channels[c].parent) : actor.world;
-			worlds[c] = parent * channels[c].local;
+			affine local = channels[c].local;
+			// A scale the scripts set on the part (procedure 231) stretches it along its own axes,
+			// and its children with it.
+			if(auto s = scales.find(channels[c].id); s != scales.end())
+				for(int r = 0; r < 3; r++)
+					for(int k = 0; k < 3; k++)
+						local.m[r][k] *= s->second[std::size_t(k)];
+			// A move the scripts added up in the part's own frame (procedure 219).
+			if(auto mv = moves.find(channels[c].id); mv != moves.end())
+				for(int r = 0; r < 3; r++)
+					local.m[r][3] += local.m[r][0] * mv->second[0] + local.m[r][1] * mv->second[1] + local.m[r][2] * mv->second[2];
+			worlds[c] = parent * local;
 			if(auto p = positions.find(channels[c].id); p != positions.end())
 				for(std::size_t axis = 0; axis < 3; ++axis) worlds[c].m[axis][3] = p->second[axis];
 			visited[c] = 2;

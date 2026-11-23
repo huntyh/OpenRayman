@@ -1666,7 +1666,11 @@ namespace
 				const channel_positions empty;
 				const auto& positions = a.vm && a.scripts && i < a.super_object_at.size()
 					? a.vm->placed_channels(a.super_object_at[i]) : empty;
-				pose_actor(actor, a.bank, frame, parts, positions);
+				const auto& scales = a.vm && a.scripts && i < a.super_object_at.size()
+					? a.vm->scaled_channels(a.super_object_at[i]) : empty;
+				const auto& moves = a.vm && a.scripts && i < a.super_object_at.size()
+					? a.vm->moved_channels(a.super_object_at[i]) : empty;
+				pose_actor(actor, a.bank, frame, parts, positions, scales, moves);
 			}
 			catch(const std::exception&)
 			{

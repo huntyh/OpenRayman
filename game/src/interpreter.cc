@@ -1810,6 +1810,8 @@ namespace openrayman::game
 		m_attachments.clear();
 		m_surface_cache = {};
 		m_channel_placements.clear();
+		m_channel_scales.clear();
+		m_channel_moves.clear();
 		m_screen_objects.clear();
 		screen_object_stack.clear();
 		set_paused(false);

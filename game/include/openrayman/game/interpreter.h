@@ -195,6 +195,31 @@ namespace openrayman::game
 			placed.tick = m_ticks;
 			placed.positions[channel] = position;
 		}
+		// Procedure 231 (0x46AB20 case 0xE7): a part's scale. It stays until set again: the channels
+		// it is used on are the scripts' (procedure 97), and their one-frame animation never writes
+		// them over (the Bast_20 laser beams grow from 0.01 to 6.5, then stay, behaviours 1 and 3).
+		void scale_channel(std::uint32_t actor, std::int16_t channel, const vec3& scale)
+		{
+			m_channel_scales[actor].positions[channel] = scale;
+		}
+		// Procedure 219 without a part table: moves in the part's own frame, added up and kept.
+		void move_channel(std::uint32_t actor, std::int16_t channel, const vec3& by)
+		{
+			auto& moved = m_channel_moves[actor].positions[channel];
+			for(std::size_t i = 0; i < 3; ++i) moved[i] += by[i];
+		}
+		const channel_positions& moved_channels(std::uint32_t actor) const
+		{
+			static const channel_positions empty;
+			auto p = m_channel_moves.find(actor);
+			return p != m_channel_moves.end() ? p->second.positions : empty;
+		}
+		const channel_positions& scaled_channels(std::uint32_t actor) const
+		{
+			static const channel_positions empty;
+			auto p = m_channel_scales.find(actor);
+			return p != m_channel_scales.end() ? p->second.positions : empty;
+		}
 		const channel_positions& placed_channels(std::uint32_t actor) const
 		{
 			static const channel_positions empty;
@@ -575,7 +600,7 @@ namespace openrayman::game
 		std::uint32_t m_paused_clock = 0;
 		bool m_paused = false;
 		struct channel_placement { std::uint64_t tick = 0; channel_positions positions; };
-		std::map<std::uint32_t, channel_placement> m_channel_placements;
+		std::map<std::uint32_t, channel_placement> m_channel_placements, m_channel_scales, m_channel_moves;
 		std::uint32_t m_frame_ms = 16;
 		game::particles m_particles;
 		game::screen_text m_screen_text;

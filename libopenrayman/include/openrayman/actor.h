@@ -117,7 +117,7 @@ namespace openrayman
 	// channels both animations have (by channel id), parents applied. Infinite when they share none.
 	float pose_gap(const animation_bank& bank, std::uint16_t a, double a_frame, std::uint16_t b, double b_frame);
 	void pose_actor(const actor_set::entry& actor, const animation_bank& bank, double frame, std::vector<posed_part>& out,
-		const channel_positions& positions = {});
+		const channel_positions& positions = {}, const channel_positions& scales = {}, const channel_positions& moves = {});
 
 	// Geometry of every actor in the dynamic world, posed at the first frame of its current
 	// animation.

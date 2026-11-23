@@ -3793,8 +3793,11 @@ namespace openrayman::game
 			auto data = actor_part(c.vm, self, actor_field::data_3d), table = data ? safe_u32(m, data + 0x90) : 0;
 			auto part = table ? safe_u32(m, table + std::uint32_t(id) * 20) : 0;
 			auto t = part ? safe_u32(m, part + 0x24) : 0;
+			auto scale = vec_of(v); if(part && (safe_u32(m, part + 0x30) & 8)) scale[1] = scale[2] = scale[0];
+			// The renderer poses channels itself; our 3D data has no part table (+0x90, built by the
+			// exe's animation player), so the scale goes to the pose by channel id regardless.
+			if(!part || !(safe_u32(m, part + 0x30) & 4)) c.vm.scale_channel(self, std::int16_t(id), scale);
 			if(!t || !m.contains(t, 0x58) || (safe_u32(m, part + 0x30) & 4)) return c.args;
-			auto scale = vec_of(v); if(safe_u32(m, part + 0x30) & 8) scale[1] = scale[2] = scale[0];
 			auto type = m.u32(t); bool identity = std::abs(scale[0]-1) < 0.01f && std::abs(scale[1]-1) < 0.01f && std::abs(scale[2]-1) < 0.01f;
 			for(unsigned i = 0; i < 3; ++i)
 			{
@@ -3871,7 +3874,10 @@ namespace openrayman::game
 			vec3 world = vec_of(point);
 			if(c.index == 219)
 			{
-				// 0x46AB20 case 0xDB: translate in the selected part's frame.
+				// 0x46AB20 case 0xDB: translate in the selected part's frame, adding up. Without the
+				// exe's part table (ours has none) the pose keeps the sum per channel instead: the
+				// Bast_20 ladder (node 66) slides its two sections 34 x 0.2 this way.
+				if(!part && !(flags.word() & 1)) { c.vm.move_channel(self, id, vec_of(point)); return c.args; }
 				if(!part || !transform) return c.args;
 				auto origin = read3(m, transform + 4);
 				if(!(flags.word() & 1) && m.u32(transform) > 2) world = sub(touch_world(m, transform, world), origin);
