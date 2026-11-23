@@ -3706,6 +3706,7 @@ TEST_CASE("real data: Fairy Glade mushroom launches Rayman onto the overhead vin
 	for(auto bit : game::start_story_bits("Learn_30", false)) vm.set_story_bit(actors, bit);
 	game::apply_revisit_state(vm, tree, "Learn_30");
 	game::input keys(m, read_input_actions(files));
+	const game::world_collision vines(static_collision(files.memory, tree));
 	float highest = -100; bool supported = false; std::size_t errors = 0;
 	const auto mushroom = tree.node(4).at.address();
 	const auto base = m.u32(m.u32(vm.actor_of(rayman) + 8));
@@ -3742,6 +3743,14 @@ TEST_CASE("real data: Fairy Glade mushroom launches Rayman onto the overhead vin
 			auto position = game::global_placement(m, rayman);
 			REQUIRE(position);
 			CHECK(position->m[0][3] > -73.0f); // past the far lip of the riverbank
+			if(tick == 1200)
+			{
+				// The real game hangs him 2.335..2.353 under the vine (r2live, 2026-11-23).
+				const float x = position->m[0][3], y = position->m[1][3], z = position->m[2][3];
+				auto vine = vines.ceiling_at(x, y, z + 2.9f, z + 1.8f);
+				REQUIRE(vine);
+				CHECK(vine->height - z == doctest::Approx(2.34f).epsilon(0.005));
+			}
 			if(tick == 1260)
 			{
 				CHECK((m.u32(contact + 4) & 0x11) == 0x01);

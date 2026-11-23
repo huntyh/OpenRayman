@@ -56,6 +56,10 @@ namespace openrayman::game
 		// How high a ceiling stops a jump: the top of Rayman's ears. The body (1.8) let the ears
 		// through the Learn_10 bridge, which the game never does (user, 2026-11-02); tuned by eye.
 		constexpr float head_height = 2.2f;
+		// How far below an overhead vine Rayman hangs (behaviours 30/31): the real game holds
+		// 2.335..2.353 between his origin and the vine's contact point (r2live, Learn_30, 2026-11-23).
+		// 2.2 put his hand nearly fully into the vines (user).
+		constexpr float hang_height = 2.34f;
 		constexpr float wall_touch = 0.05f; // how near a wall counts as touching it
 		constexpr float grip_height = 0.9f, grip_reach = 0.45f;
 		constexpr float floor_normal = 0.5f; // cos 60°, the support limit of 0x43A260
@@ -1817,11 +1821,38 @@ namespace openrayman::game
 			// surface up and down as the hanging animation moves across it.
 			if(held_ceiling_last_tick && (flags & (resolver_439730 | has_gravity)) == resolver_439730)
 			{
-				auto grip = surface_at(&world_collision::ceiling_at, target[0], target[1], top + climb_up, top - climb_up, true);
-				if(grip && (material_flags(m, grip->material) & surface::ceiling_grip))
+				auto grip_at = [&](float x, float y, float z) {
+					const float hang_top = z + hang_height;
+					auto grip = surface_at(&world_collision::ceiling_at, x, y, hang_top + climb_up, hang_top - climb_up, true);
+					if(grip && !(material_flags(m, grip->material) & surface::ceiling_grip))
+						grip.reset();
+					return grip;
+				};
+				auto grip = grip_at(target[0], target[1], target[2]);
+				// One leaves the vines by letting go (the scripts turn gravity back on), never by moving
+				// off them: past the edge the move slides along it, turned up to 90 degrees and shortened
+				// as a slide would be, or stops. With 2.2 the body sphere met a wall at the Learn_30
+				// vine's edge; at the real hang height it passes under it.
+				if(!grip)
+				{
+					const float dx = target[0] - current[0], dy = target[1] - current[1];
+					for(float degrees : {30.0f, -30.0f, 60.0f, -60.0f, 90.0f, -90.0f})
+					{
+						const float a = degrees * 3.14159265f / 180, c = std::cos(a), s = std::sin(a);
+						const float k = degrees == 90.0f || degrees == -90.0f ? 0.0f : c;
+						const float x = current[0] + k * (c * dx - s * dy), y = current[1] + k * (s * dx + c * dy);
+						if((grip = grip_at(x, y, current[2])))
+						{
+							target[0] = x;
+							target[1] = y;
+							break;
+						}
+					}
+				}
+				if(grip)
 				{
 					ceiling = grip;
-					target[2] = grip->height - head_height;
+					target[2] = grip->height - hang_height;
 				}
 			}
 			if(!ceiling)
