@@ -238,6 +238,12 @@ Mode 0 disables offsets, 1 advances them, and 2 keeps a fixed offset. `0x40AE5E`
 milliseconds divided by nominal-frame milliseconds through `0x424BD0`; `0x421670` derives the
 nominal period from the driver's refresh rate, defaulting to 60 Hz. OpenRayman uses 60 Hz.
 
+In Menu, scene node 59's sky shell has 30 vertices and 46 triangles. Its visual material
+(`05/02 +0x20968`) uses `foret_sky_txy`, a 128x128 tile that repeats on both axes, with
+a saved offset and speed of `(0, -0.0025)`. The triangles lay the tile across the bowl;
+the cloud image is a repeating tile, with no painted horizon. Source is the installed
+GOG level, inspected with `ortool scene`, `mesh`, and `peek`, and the decoded texture.
+
 ### Texture binding and deferred alpha triangles (card 38)
 
 Texture bit `0x40` means **no depth writes**, not an inverse-colour or multitexture effect.

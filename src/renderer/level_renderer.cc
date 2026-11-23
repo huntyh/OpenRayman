@@ -150,6 +150,7 @@ namespace openrayman
 			uniform float u_sky_haze;
 			uniform vec3 u_sky_haze_color;
 			uniform vec2 u_uv_offset; // scrolling textures (water, mist, clouds)
+			uniform float u_angular_sky; // texture repeats per turn (0 uses the mesh UVs)
 			uniform vec4 u_well; // star depth: enabled, depth scale, slow drift u, v; zero for all other surfaces
 			uniform vec2 u_lake; // the star lake's ripples: enabled, seconds
 			uniform float u_twinkle; // the star layers' stars twinkle (Learn_10's well)
@@ -358,6 +359,21 @@ namespace openrayman
 					polar_dy.y += 8.0 * round(dFdy(turn));
 					polar_mix = 1.0 - smoothstep(1.5, 4.0, radius);
 					core_fade = mix(0.35, 1.0, smoothstep(0.0, 1.4, radius));
+				}
+				if(u_angular_sky > 0.0)
+				{
+					// The shell gives coverage. Only the direction of the ray locates the clouds.
+					const float radians_per_turn = 6.2831853;
+					vec3 ray = normalize(v_world_position - u_camera);
+					float horizontal = length(ray.xy);
+					float turn = horizontal > 1e-5 ? atan(ray.y, ray.x) / radians_per_turn : 0.0;
+					float elevation = atan(ray.z, max(horizontal, 1e-5));
+					uv = vec2(turn, -elevation / radians_per_turn) * u_angular_sky;
+					// A whole turn wraps across the seam. Keep that jump out of mip selection.
+					uv_dx = dFdx(uv);
+					uv_dy = dFdy(uv);
+					uv_dx.x -= u_angular_sky * round(dFdx(turn));
+					uv_dy.x -= u_angular_sky * round(dFdy(turn));
 				}
 				vec4 texel = textureGrad(u_texture, uv + u_uv_offset, uv_dx, uv_dy);
 				if(u_falls.x > 0.5)
@@ -620,6 +636,7 @@ namespace openrayman
 		m_u_view_projection = glGetUniformLocation(m_program, "u_view_projection");
 		m_u_model = glGetUniformLocation(m_program, "u_model");
 		m_u_uv_offset = glGetUniformLocation(m_program, "u_uv_offset");
+		m_u_angular_sky = glGetUniformLocation(m_program, "u_angular_sky");
 		m_u_well = glGetUniformLocation(m_program, "u_well");
 		m_u_lake = glGetUniformLocation(m_program, "u_lake");
 		m_u_star_floor = glGetUniformLocation(m_program, "u_star_floor");
@@ -701,6 +718,7 @@ namespace openrayman
 				glDeleteTextures(1, &texture.id);
 		}
 		m_textures.clear();
+		m_menu_sky_texture = 0;
 		m_lightning_textures.clear();
 		m_batches.clear();
 		m_see_through.clear();
@@ -1420,6 +1438,11 @@ namespace openrayman
 
 	void level_renderer::set_visual_improvements(const std::string& level, bool enabled)
 	{
+		m_menu_sky_texture = 0;
+		if(enabled && level == menu_sky.level)
+			if(auto texture = m_textures.find(menu_sky.texture_path); texture != m_textures.end())
+				m_menu_sky_texture = texture->second.id;
+
 		auto option = [enabled](const char* name) {
 			const char* value = std::getenv(name);
 			return value ? std::strcmp(value, "0") != 0 : enabled;
@@ -1774,7 +1797,8 @@ namespace openrayman
 					glDisable(GL_DEPTH_TEST);
 				}
 				// 0x424C00 wraps the current offset at a whole texture width, including mirrored textures.
-				const double scroll_time = m_time * (sky_pass ? m_sky_drift : 1.0f);
+				const bool angular_sky = texture != 0 && texture == m_menu_sky_texture;
+				const double scroll_time = m_time * (angular_sky ? menu_sky.drift : (sky_pass ? m_sky_drift : 1.0f));
 				// Ours: the Hall of Doors' river spreads out from the waterfall's foot (u_falls).
 				const bool falls = m_falls_reversed && b.well == 3 && m_fall_foot;
 				submission::Uniform4f(m_u_falls, falls ? 1.0f : 0.0f, falls ? m_fall_foot->x : 0.0f, falls ? m_fall_foot->y : 0.0f, falls ? float(std::fmod(m_time, 3600.0)) : 0.0f);
@@ -1782,7 +1806,9 @@ namespace openrayman
 				// position, so wrapping every width would reshuffle the whole field.
 				const double wrap = m_well && (b.well == 1 || b.well == 2) ? 1000.0 : 1.0;
 				glm::vec2 offset(std::fmod(b.scroll_offset.x + double(b.scroll.x) * scroll_time, wrap), std::fmod(b.scroll_offset.y + double(b.scroll.y) * scroll_time, wrap));
-				submission::Uniform2f(m_u_uv_offset, offset.x, offset.y);
+				// The Menu shell scrolls along V. Use that drift to turn the sky around Z.
+				submission::Uniform2f(m_u_uv_offset, angular_sky ? offset.y : offset.x, angular_sky ? 0.0f : offset.y);
+				if(angular_sky) submission::Uniform1f(m_u_angular_sky, menu_sky.repeats_per_turn);
 				submission::Uniform2f(m_u_swirl, m_swirl_centre && m_world_hidden && b.pause_swirl ? 1.0f : 0.0f, m_world_hidden && b.pause_swirl ? float(m_time) : 0.0f);
 				if(m_lake && b.well == 2)
 				{
@@ -1811,6 +1837,7 @@ namespace openrayman
 				}
 				else
 					draw_triangles(b.first, b.count);
+				if(angular_sky) submission::Uniform1f(m_u_angular_sky, 0.0f);
 				submission::Uniform2f(m_u_swirl, 0, 0);
 				glDepthMask(mode == blend::none || cores ? GL_TRUE : GL_FALSE);
 				submission::Uniform4f(m_u_well, 0, 0, 0, 0);

@@ -261,6 +261,7 @@ namespace openrayman
 		GLint m_u_sky_haze = -1, m_u_sky_eye = -1, m_u_sky_haze_color = -1;
 		GLint m_u_fog_model = -1;
 		GLint m_u_uv_offset = -1;
+		GLint m_u_angular_sky = -1;
 		GLint m_u_well = -1;
 		GLint m_u_lake = -1;
 		GLint m_u_star_floor = -1;
@@ -289,6 +290,7 @@ namespace openrayman
 		GLuint m_white = 0; // for untextured materials
 		std::map<std::string, gpu_texture> m_textures; // by CNT path, id 0 if missing
 		std::set<GLuint> m_lightning_textures;
+		GLuint m_menu_sky_texture = 0;
 		std::vector<batch> m_batches; // of the static geometry: solid surfaces
 		struct see_through
 		{

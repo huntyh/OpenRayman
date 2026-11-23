@@ -24,4 +24,15 @@ namespace openrayman
 		// its exit and all actors remain in the normal pass.
 		{ "Jail_20", jail_20_backdrop, {}, { 393.22f, 321.303f, 275.931f }, 0.1f },
 	};
+
+	struct angular_sky_recipe
+	{
+		std::string_view level;
+		const char* texture_path;
+		float repeats_per_turn, drift;
+	};
+
+	inline constexpr angular_sky_recipe menu_sky = {
+		"Menu", "textures_foret/foret_sky_txy.gf", 10.0f, 0.2f,
+	};
 }
