@@ -5242,6 +5242,71 @@ TEST_CASE("fast mechanics applies an imposed world speed once and retains it")
 	CHECK((m.u32(base + 0x0C) & 0x01000000) == 0);
 }
 
+TEST_CASE("real data: Bast_20 chute barrel follows Rayman while carried and launches on throw")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_20");
+	auto header = read_level_header(files); scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	const auto rayman = header.main_actor->address();
+	const auto barrel = tree.node(13).at.address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm); game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& entry : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(entry.node).at.address(), entry.world);
+	for(auto bit : game::start_story_bits("Bast_20", false)) vm.set_story_bit(actors, bit);
+	game::apply_revisit_state(vm, tree, "Bast_20");
+	game::initialize_level_cage_counter(vm, header, "Bast_20");
+
+	// Stand by the chute and face the barrel. Its script offers pickup on contact.
+	const float yaw = -48 * 0.01745329f;
+	const float fx = std::cos(yaw), fy = std::sin(yaw);
+	game::write_transform(m, rayman, {145.15f, -36.14f, 3.018f}, {-fy, fx, 0, -fx, -fy, 0, 0, 0, 1});
+	auto position = [&](std::uint32_t so) {
+		const auto placement = game::global_placement(m, so); REQUIRE(placement);
+		return vec3{placement->m[0][3], placement->m[1][3], placement->m[2][3]};
+	};
+	auto distance = [](const vec3& a, const vec3& b) {
+		return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+	};
+
+	game::input keys(m, read_input_actions(files));
+	vec3 chute{}, walk_start{}, carried_at_end{};
+	for(int tick = 0; tick < 200; ++tick)
+	{
+		keys.set_key(0xCD, tick >= 65 && tick < 146); // Right
+		keys.set_key(0x39, tick >= 155 && tick < 163); // Space throws the held barrel
+		keys.step();
+		game::step(vm, actors);
+		if(tick == 15) chute = position(barrel);
+		if(tick == 64) walk_start = position(rayman);
+		if(tick >= 60 && tick < 155)
+		{
+			CAPTURE(tick);
+			// The carry cycle moves the hands from about 1.4 to 1.8 units from Rayman's origin.
+			CHECK(distance(position(barrel), position(rayman)) < 1.9f);
+		}
+		if(tick == 154)
+		{
+			carried_at_end = position(barrel);
+			CHECK(distance(position(rayman), walk_start) > 3.0f);
+			CHECK(distance(carried_at_end, chute) > 3.0f);
+		}
+	}
+	CHECK(distance(position(barrel), carried_at_end) > 5.0f);
+	CHECK(position(barrel)[2] > carried_at_end[2] + 2.0f);
+}
+
 TEST_CASE("real data: Bast_20 gravity barrel sweeps its selected collision sphere")
 {
 	auto dir = real_game_dir(); if(!dir) return;

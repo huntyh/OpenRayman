@@ -3053,6 +3053,39 @@ namespace openrayman::game
 			return c.args;
 		}
 
+		// The executable builds part super objects. When their table is absent, sample the
+		// fractional frame so an attached actor or camera moves between whole frames too.
+		std::optional<affine> posed_channel_world(interpreter& vm, std::uint32_t so, std::uint32_t data, std::int16_t id)
+		{
+			const auto* bank = vm.animations();
+			if(!bank || !data) return std::nullopt;
+			const auto& m = vm.memory();
+			const auto state_at = safe_u32(m, data + data_3d::current_state);
+			const auto reference = state_at ? safe_u32(m, state_at + state::animation) : 0;
+			const auto world = global_placement(m, so);
+			if(!reference || !m.contains(reference + 0x18, 2) || !world) return std::nullopt;
+			const auto animation = m.read<std::uint16_t>(reference + 0x18);
+			if(animation >= bank->animations.size()) return std::nullopt;
+
+			double frame = m.read<std::uint16_t>(data + data_3d::frame);
+			const auto rate = m.u8(data + data_3d::playback_rate);
+			const auto frames = bank->animations[animation].frames;
+			if(rate && frames && !m.u8(data + data_3d::reached_end))
+				frame = std::min(double(m.u32(data + data_3d::elapsed)) * rate / 1000.0, double(frames - 1));
+
+			const auto channels = pose(*bank, animation, frame);
+			const auto found = std::ranges::find(channels, id, &channel_pose::id);
+			if(found == channels.end()) return std::nullopt;
+			std::optional<std::size_t> current = std::size_t(found - channels.begin());
+			affine local;
+			for(std::size_t n = 0; current && *current < channels.size() && n < channels.size(); ++n)
+			{
+				local = channels[*current].local * local;
+				current = channels[*current].parent;
+			}
+			return *world * local;
+		}
+
 		// 210..213 (0x478AA0): world/local position, world scale, world -Y direction of a numbered animation part, falling back to the
 		// target itself when there is no part at that index. 255 means no part.
 		std::uint32_t channel_position(call& c, value& out)
@@ -3068,45 +3101,12 @@ namespace openrayman::game
 			std::uint32_t data = actor ? safe_u32(m, actor) : 0;
 			std::uint32_t table = data ? safe_u32(m, data + 0x90) : 0;
 			std::uint32_t part = table ? safe_u32(m, table + index * 20) : 0;
-			// The executable materializes animated parts as super objects. Our runtime normally
-			// poses them on demand, so recover the world position when that table is absent.
-			if(!part && !table && c.index == 210 && data && c.vm.animations())
-			{
-				std::uint32_t state_at = safe_u32(m, data + data_3d::current_state);
-				std::uint32_t reference = state_at ? safe_u32(m, state_at + state::animation) : 0;
-				auto world = global_placement(m, so);
-				if(reference && m.contains(reference + 0x18, 2) && world)
+			if(!table && c.index == 210)
+				if(auto world = posed_channel_world(c.vm, so, data, std::int16_t(index)))
 				{
-					std::uint16_t animation = m.read<std::uint16_t>(reference + 0x18);
-					if(animation < c.vm.animations()->animations.size())
-					{
-						// The in-between frame the renderer draws (elapsed ms x rate), not the stored
-						// whole frame: a camera tied to a part (Jail_20, the camera riding Globox's
-						// slide, animation 354 at ~0.5 frames per tick) otherwise moved on only 2 of
-						// every 3 or 4 ticks and stuttered (docs/IMPROVEMENTS.md).
-						double frame = m.read<std::uint16_t>(data + data_3d::frame);
-						const std::uint8_t rate = m.u8(data + data_3d::playback_rate);
-						const std::uint16_t frames = c.vm.animations()->animations[animation].frames;
-						if(rate && frames && !m.u8(data + data_3d::reached_end))
-							frame = std::min(double(m.u32(data + data_3d::elapsed)) * rate / 1000.0, double(frames - 1));
-						auto channels = pose(*c.vm.animations(), animation, frame);
-						auto found = std::ranges::find(channels, std::int16_t(index), &channel_pose::id);
-						if(found != channels.end())
-						{
-							std::optional<std::size_t> current = std::size_t(found - channels.begin());
-							affine local;
-							for(std::size_t n = 0; current && *current < channels.size() && n < channels.size(); ++n)
-							{
-								local = channels[*current].local * local;
-								current = channels[*current].parent;
-							}
-							affine result = *world * local;
-							out = value::vector(result.m[0][3], result.m[1][3], result.m[2][3]);
-							return c.args;
-						}
-					}
+					out = value::vector(world->m[0][3], world->m[1][3], world->m[2][3]);
+					return c.args;
 				}
-			}
 			if(part) so = part;
 			std::uint32_t transform = so ? safe_u32(m, so + (c.index == 211 ? 0x20 : 0x24)) : 0;
 			if(transform && m.contains(transform, 0x58))
@@ -3765,6 +3765,8 @@ namespace openrayman::game
 			return c.args;
 		}
 
+		void queue_pivot_shift(call& c, std::uint32_t self, const vec3& shift, const vec3 (&previous_axes)[3]);
+
 		// 158 (0x46AB20 case 0x9e, operation 1): copy another actor's part transform.
 		std::uint32_t copy_animation_part(call& c)
 		{
@@ -3775,12 +3777,26 @@ namespace openrayman::game
 			if(id == 0xff) return c.args;
 			auto& m = c.vm.memory(); auto data = actor_part(c.vm, other, actor_field::data_3d);
 			auto table = data ? safe_u32(m, data + 0x90) : 0;
-			auto part = table ? safe_u32(m, table + std::uint32_t(id) * 20) : 0;
-			auto from = part ? safe_u32(m, part + 0x24) : 0, to = transform_of(c.vm, self);
-			if(!from || !to || !m.contains(from, 0x58) || !m.contains(to, 0x58)) return c.args;
-			for(unsigned i = 0; i < 0x58; i += 4) m.write(to + i, m.u32(from + i));
+			auto to = transform_of(c.vm, self);
+			if(!to || !m.contains(to, 0x58)) return c.args;
+			if(table)
+			{
+				auto part = safe_u32(m, table + std::uint32_t(id) * 20);
+				auto from = part ? safe_u32(m, part + 0x24) : 0;
+				if(!from || !m.contains(from, 0x58)) return c.args;
+				for(unsigned i = 0; i < 0x58; i += 4) m.write(to + i, m.u32(from + i));
+				if(m.contains(data + 0xfc)) m.write<std::uint8_t>(data + 0xfc, 1);
+			}
+			else
+			{
+				const auto world = posed_channel_world(c.vm, other, data, id);
+				if(!world) return c.args;
+				const auto before = read3(m, to + 4);
+				const vec3 previous_axes[3] = {read3(m, to + 0x10), read3(m, to + 0x1c), read3(m, to + 0x28)};
+				set_global_placement(m, self, *world);
+				queue_pivot_shift(c, self, sub(read3(m, to + 4), before), previous_axes);
+			}
 			m.write(self + 0x28, c.vm.frame_number());
-			if(data && m.contains(data + 0xfc)) m.write<std::uint8_t>(data + 0xfc, 1);
 			return c.args;
 		}
 

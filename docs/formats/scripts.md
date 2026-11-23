@@ -1245,7 +1245,12 @@ Where this came from: own reading of the executable at the addresses shown, guid
 - Procedure 437 (0x46FBC0): extend the analog calibration window to the current axis values.
 - Procedure 349 (0x46F830 case 0x15D): write packed analog calibration values to variables.
 - Procedure 219 (0x46AB20 case 0xDB): move an animation part relative to its position.
-- Procedure 158 (0x46AB20 case 0x9E): copy another actor's part matrix.
+- Procedure 158 (0x46AB20 case 0x9E): copy another actor's part world matrix to the receiver.
+  The executable rebuilds the receiver's local transform through 0x45C030 and hands the
+  displacement to dynamics through 0x4329B0. Bast_20's carry macro on node 13 uses this
+  procedure with Rayman's channel 14, then turns the barrel with procedure 163. OpenRayman
+  samples the same fractional animation pose as function 210 when the part table is absent.
+  The handler and call sites come from our executable analysis and the Bast_20 script dump.
 - Procedure 231 (0x46AB20 case 0xE7): set an animation part's scale.
 - Procedure 356 (0x46FE00): queue a display-mode request.
 - Function 64 (0x47CBF0): read an analog input value as an integer.
