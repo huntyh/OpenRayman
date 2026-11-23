@@ -80,6 +80,7 @@ are kept as the game has them, since changing their timing could change gameplay
 | What | The game | OpenRayman | Since |
 | --- | --- | --- | --- |
 | 3D sound | Each sound's distance from the listener is turned into volume and panning by the sound DLL (0x40A0A0, not traced further) | The exe's own distance curve (0x459C90/0x459D30, `Snd_Cpa.ini` saturation 8, fade 30: full volume within 8 units, then linear, held at 77 beyond 30; ae1c155); panning from the angle to the listener is still ours (docs/formats/sound.md) | 3d |
+| Far actors' sounds | An actor without its own distance pair uses the default curve, which never falls silent (77 of 127 at any distance past 30), so the Learn_30 dancing Globox kids (nodes 7/8) could be heard from across the lake (user, 2026-11-23; in the real game they show only up close) | An actor the exe stops running when far (custom bits 0x4C0000, its Manhattan distance to Rayman at least standard +0x33; the kids: 70) and that has no pair of its own fades out from 3/4 of that distance and is silent past it (`sound_placement` in src/main.cc). Actors with their own pair keep it | 4 |
 | Sound loops | Loop points from the sample's decoder DLL | Whole samples loop when the (tentative) +0x30 flag is set; some seam clicks remain | 3d |
 | Music themes | The theme player sequences a theme's segments and transitions between them | The same player, driven by the sectors' entry lists and the scripts; the first 12 segments of the woods' theme switch within 0.02 s of the recorded game (`OPENRAYMAN_MUSIC_LOG=1` logs each) | 3d |
 

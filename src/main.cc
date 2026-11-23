@@ -1059,6 +1059,23 @@ namespace
 				fade = float(std::int32_t(a.live->u32(own + 4))) / 65536.0f;
 			}
 		float gain = game::sound_distance_volume(distance, saturation, fade) / 127.0f;
+		// Ours (docs/IMPROVEMENTS.md): the default curve never reaches silence (it holds 77/127 past
+		// 30), so an actor without its own pair is heard across a whole level. One the exe stops
+		// running when far (custom bits 0x4C0000; its Manhattan distance to Rayman at least standard
+		// +0x33, see animation_player.cc) fades out from 3/4 of that distance and is silent past it.
+		// The Learn_30 dancing Globox kids (nodes 7/8, 70) were heard from the far side of the lake,
+		// where the real game only shows them up close (user, 2026-11-23).
+		if(std::uint32_t actor = a.vm ? a.vm->actor_of(source) : 0; actor && a.live->contains(actor + 0x2C, 4) && !a.live->u32(actor + 0x2C))
+			if(std::uint32_t standard = a.live->u32(actor + 4); standard && a.live->contains(standard + 0x24, 0x10)
+				&& (a.live->u32(standard + 0x24) & 0x4C0000) && a.live->u8(standard + 0x33))
+				if(auto main = openrayman::game::global_placement(*a.live, a.vm->main_actor()))
+				{
+					float manhattan = 0;
+					for(int axis = 0; axis < 3; axis++)
+						manhattan += std::abs(placed->m[axis][3] - main->m[axis][3]);
+					const float far = a.live->u8(standard + 0x33);
+					gain *= std::clamp((far - manhattan) / (far * 0.25f), 0.0f, 1.0f);
+				}
 		glm::vec3 right = glm::cross(a.camera.forward(), glm::vec3(0, 0, 1));
 		float pan = straight > 1e-3f && glm::length(right) > 1e-4f ? 0.8f * glm::dot(to / straight, glm::normalize(right)) : 0.0f;
 		return { gain, pan };
@@ -1576,7 +1593,14 @@ namespace
 						// 0x40E800 holds the last frame for the script pass, including
 						// self-looping states. Extrapolating here wrapped the fish early.
 						if(a.live->u8(data + openrayman::game::data_3d::reached_end))
-							frame = a.live->read<std::uint16_t>(data + openrayman::game::data_3d::frame);
+						{
+							const double whole = a.live->read<std::uint16_t>(data + openrayman::game::data_3d::frame);
+							// Hold what was drawn rather than step back to the whole frame: the helicopter loop
+							// went 23.98 -> 23.0 at every turn (user, 2026-11-23).
+							const auto held = a.loop_watches.find(i);
+							frame = held != a.loop_watches.end() && held->second.state == actor.state
+								&& held->second.frame > whole && held->second.frame < whole + 1 ? held->second.frame : whole;
+						}
 					}
 					// A state that moves on to another holds its last frame until the next tick switches.
 					std::uint16_t frames = a.bank.animations[*actor.animation].frames;
@@ -1607,7 +1631,17 @@ namespace
 							start_blend(*watch.animation);
 					}
 					else if(actor.loops && frames > 1 && frame + frames / 2.0 < watch.frame)
-						start_blend(*actor.animation);
+					{
+						// Only where the loop has a seam: its last pose jumps to the first by clearly more
+						// than a step between frames (the cages' 2 degrees). A continuous loop such as the
+						// helicopter's ear spin (animation 22) flows on; blending it from the last frame
+						// stalled the ears for a moment at every turn (user, 2026-11-23).
+						const std::uint16_t loop = *actor.animation;
+						const float seam = openrayman::pose_gap(a.bank, loop, frames - 1, loop, 0);
+						const float step = frames > 2 ? openrayman::pose_gap(a.bank, loop, frames - 2, loop, frames - 1) : 0.0f;
+						if(seam > 2 * step + 0.005f)
+							start_blend(loop);
+					}
 					const double into = frame - watch.start;
 					if(watch.blending && window > 0 && into >= 0 && into < window)
 					{
