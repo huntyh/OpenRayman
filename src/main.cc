@@ -3619,8 +3619,12 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 			if(a.loading_time >= length)
 			{
 				a.loading_time = 0;
+				// The level appears at once when the loading picture is done: no fade out of it
+				// (user's trial, 2026-11-23; the fade into the picture at a level's end stays).
+				// Set loading_fades_out to bring the old fade back.
+				constexpr bool loading_fades_out = false;
 				a.loading_at = a.loading_at == app::loading_phase::in ? app::loading_phase::hold
-					: a.loading_at == app::loading_phase::hold ? app::loading_phase::out : app::loading_phase::none;
+					: a.loading_at == app::loading_phase::hold && loading_fades_out ? app::loading_phase::out : app::loading_phase::none;
 			}
 		}
 		// While the picture fades in the old level stands still, and the new one waits under it
