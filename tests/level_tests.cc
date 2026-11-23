@@ -3763,6 +3763,26 @@ TEST_CASE("real data: Fairy Glade mushroom launches Rayman onto the overhead vin
 	CHECK(highest > 1.0f);
 }
 
+TEST_CASE("real data: Rayman's super object gets his family's bounding sphere (Learn_31 cave Lums)")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Learn_31");
+	auto header = read_level_header(files); scene tree(files.memory, header);
+	game::live_memory m(files.memory);
+	auto rayman = header.placements.at(0).super_object.address();
+	game::interpreter vm(m, rayman);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes()) if(n.type == super_object_type::actor) actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	// The exe hands an actor its family's volume (family +0x2C, 0x40BCC0); Rayman's is centred
+	// 1.4 above his feet, radius 3.3. Measured from his feet, function 10 missed the cave's red Lums.
+	const std::uint32_t sphere = m.u32(rayman + 0x34);
+	REQUIRE(sphere);
+	CHECK(m.f32(sphere + 8) == doctest::Approx(1.4f));
+	CHECK(m.f32(sphere + 12) == doctest::Approx(3.3f));
+}
+
 TEST_CASE("real data: Fairy Glade cage HUD uses chapter total and saved progress")
 {
 	auto dir = real_game_dir(); if(!dir) return;
