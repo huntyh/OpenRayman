@@ -6213,3 +6213,59 @@ TEST_CASE("real data: Rayman rests still on Learn_31's overhanging side vines")
 	CHECK(high - low < 0.05f);
 }
 
+
+TEST_CASE("real data: stopping a sideways climb on Learn_31 doesn't flip left and right")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	// After a sideways move the hold's rounding left a speed of about 0.001 that changed direction
+	// every tick, and the climb script (behaviour 27, field_17 from the speed) switched between its
+	// two sideways states with it for about 0.1 s (F10 2026-11-23). The exe stops him exactly.
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Learn_31");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	auto rayman = tree.node(75).at.address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree)));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	for(auto bit : game::start_story_bits("Learn_31", false)) vm.set_story_bit(actors, bit);
+	game::apply_revisit_state(vm, tree, "Learn_31");
+	game::input keys(m, read_input_actions(files));
+	bool attached_once = false, attached_end = false;
+	std::uint32_t last_state = 0;
+	int flips = 0, moved = 0;
+	for(int tick = 0; tick < 420; ++tick)
+	{
+		if(tick == 150)
+		{
+			game::write_transform(m, rayman, {-176.85f, 492.33f, 15.9f}, {0.797f, -0.603f, 0, 0.603f, 0.797f, -0.017f, 0, 0.017f, 1});
+			vm.camera_motion().tracked_target = 0;
+		}
+		keys.set_key(0xCB, tick >= 200 && tick < 240);
+		keys.step(); game::step(vm, actors);
+		if(tick < 150) continue;
+		const bool attached = vm.get_variable(rayman, 9).as_int() == 22;
+		attached_once |= attached;
+		attached_end = attached;
+		const std::uint32_t state = m.u32(m.u32(m.u32(rayman + 4)) + 4);
+		const vec3 speed{ m.f32(m.u32(m.u32(m.u32(rayman + 4) + 8)) + 0x3C), m.f32(m.u32(m.u32(m.u32(rayman + 4) + 8)) + 0x40), 0 };
+		if(tick >= 200 && tick < 240 && std::abs(speed[0]) + std::abs(speed[1]) > 1) ++moved;
+		if(tick > 241 && tick < 290 && state != last_state) ++flips;
+		last_state = state;
+	}
+	CHECK(attached_end);
+	CHECK(moved > 20);
+	CHECK(flips <= 2);
+}

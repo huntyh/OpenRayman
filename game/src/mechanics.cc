@@ -1688,6 +1688,7 @@ namespace openrayman::game
 			if(wall)
 			{
 				const vec& w = wall->normal;
+				const vec unheld = target;
 				// Follow the contact plane at the sphere's radius, then resolve overlap with
 				// neighboring climbable triangles using the same sphere, including at bends.
 				vec held_centre = vadd(centre, vmul(w, radius - vdot(vsub(centre, wall->point), w)));
@@ -1724,6 +1725,13 @@ namespace openrayman::game
 					target = vadd(target, push);
 					body = vadd(body, push);
 				}
+				// Resting (no move asked), a correction under 0.002 is rounding at these coordinates:
+				// keep him exactly where he is, as the exe copies the old position back. The noise
+				// came out as a speed of about 0.001 that changed direction every tick, and the climb
+				// script turned left and right with it after a sideways move (F10 2026-11-23).
+				if(vlen(d) < 1e-6f && std::abs(target[0] - unheld[0]) < 0.002f && std::abs(target[1] - unheld[1]) < 0.002f &&
+					std::abs(target[2] - unheld[2]) < 0.002f)
+					target = unheld;
 				wall_grip = world_collision::wall_hit{wall->point, w, wall->material};
 				write_vec(m, b + 0x1CC, w);
 				if(std::abs(w[0] - y_axis[0]) >= 0.001f || std::abs(w[1] - y_axis[1]) >= 0.001f || std::abs(w[2] - y_axis[2]) >= 0.001f)
