@@ -3,8 +3,205 @@
 The dated investigation notes from `ROADMAP.md`, kept here so the roadmap stays short. Newest
 first. The format docs under `formats/` are the permanent home of the findings themselves.
 
+## 2026-11-23: vines hold where they are; sounds fade far away
+
+- **Vines and hanging**: Rayman hangs 2.34 under overhead vines, as r2live shows, and at that
+  height the body sphere no longer meets the wall at the vine's edge, so he slides along it or
+  leaves by letting go (0dc7eb3). The wall hold reaches its length only along the held normal, as
+  0x43A260 does: it no longer bridges the Learn_31 vine gap, non-climbable faces that stick out
+  in front block him, and climbing down onto ground steps him off at the tree bottom (f9ff3c8,
+  card 166).
+- **Sound**: an actor the exe stops running when far fades out from three quarters of that
+  distance, silent past it (3edfbf6, IMPROVEMENTS) — the Learn_30 dancing Globox kids are no
+  longer heard across the lake. Continuous loops play through their seam: the loop-restart
+  smoothing now runs only where a loop really has one, and the helicopter's ear spin no longer
+  stalls at every turn (3edfbf6).
+- **Collision**: actors without a bounding volume of their own take their family's, as the exe
+  (0x40BCC0), so sliding under the Learn_31 cave's red Lums he is 0.9 from them, inside their
+  pickup radius (8a53775).
+- Docs catch-up from the audit; `--save` now takes slots 1..999 to match the menu (eff9a03).
+
+## 2026-11-22: the script target sweep and the saves' slots
+
+- **Scripts**: every handler now takes its "actor:" target the way the exe's per-call flag tables
+  (0x4A43E0, 0x4A5460, 0x4A5EE0) say, checked case by case by the helpers and spot-checked (9c52de0,
+  94abd11, e76f011; 13 handlers read the target first, three stop taking one their table refuses;
+  second round: conditions 57/109/146 and functions 192/197/205-207/284-287/292/303, procedure
+  116, and 405/406, which took the Hall of Doors' frame argument for an actor). Procedures
+  232-234 take their target before the arguments (9669e59); function 273 (the script-run CD
+  check) and condition 126 are read (ca44ec7).
+- **Saves**: no limit of three slots; slots go up to 999 in every save handler, with the slot
+  labels and dates as the game writes them (353e5e5) — a New Game with three used slots saves
+  into slot 4, and the autosave question comes. The loading screen fades in 0.25 s.
+- **Far actors** take their first brain step from afar (94abd11, card 149, our change).
+- The camera's view and movement rays are one-sided, as 0x45D8F0 -> 0x48EE70 (c41c8c2, card 137).
+- Particles: the gathering twinkle (type 0xE) ends when any axis arrives (0c4101a).
+- The Save Lum sits back to the left of "Saving...", not on top of it (3129570); the trace now
+  logs the animation frame (3D data +0x74), as r2live does (d27f2b7). `ortool brain` with
+  `ORTOOL_COVERAGE=1` lists the script handlers we don't have (8e2f1b8); the empty-name guard on
+  the name screen is listed in IMPROVEMENTS (#105, 629009f).
+
+## 2026-11-21: particles read, water wake, the barrel's sector
+
+- **Particles**: every kind of the effect spawner (procedure 503) is read with its PC handler and
+  how many levels use it (6dbbc6a); kinds 8, 10, 26, 27, 47, 48, 52, 67, 69, 71 and 158 were read
+  line by line (bd57a4c), and the pool slot layout found — +0x0C is a per-type field that starts
+  as the position (878c57a). The mover's missing falling types, size and fade classes landed
+  (37f5993, 0x461120), and kinds 8, 26, 27, 69 and 71 are drawn, with the streak and ribbon draw
+  modes (6950036): kind 8 draws flat streaks along its speed (0x30000000), not tall particles
+  (76662a1).
+- **Water** (#53): a V-shaped wake stays put behind swimmers and opens up, as subtle wave lines
+  rather than stretched rings (aba5c79, cce76bd, fa57041); running in shallow water throws a few
+  drops and foam with each ripple (66c2a30); and the drops come from the start, denser and
+  fainter, with a wavy wake (9e5f206).
+- **Bast_20 barrels**: moving actors change sector after their move, as the exe does (7b60a7d,
+  #127).
+- **Jail_20 chute entry** (#106): Rayman sinks over a lip, and the zone test now matches the exe
+  (c58c1e3).
+- New Game: Rayman starts with Fix's own health (12/30), not the slot's 15/30 (46ca154, #161);
+  the Menu sending the game to the pirate ship always resets (c0bf9b6, #161), and his health is
+  logged at every level load while that is diagnosed (61f6709).
+
+## 2026-11-20: the name screen, the chute entry and New Game's state
+
+- **New Game after playing or Abandon**: the menu's inherited story and general state is dropped
+  (34d9b2e) and the boot snapshot no longer keeps the inherited story bits (bbd2e04); a New Game
+  carries the exe's new-game general block, health 15/30 with the designer values reset
+  (7eab3d0).
+- **The name screen** (#105): one character is marked by a screen-slot flash (0393b66), and
+  Up/Down change only the letter, never select Back (d201edc).
+- **Jail_20 chute entry** (#106): the investigation notes (c431d57), and the body is a sphere,
+  not a cylinder (4121b2b, IMPROVEMENTS).
+- The Jail_20 cell fan (node 30) no longer grows 3.3x when its region wakes (3097f8c, card 160).
+- Holding F12 runs the game 8x faster, a testing aid (a5fd360); the format notes explain the
+  H:\r2export paths (683c307).
+- **Learn_30 and respawns** (36c9ab4, tested by huntyh): the overhead vines hold from the
+  ceiling's 0x20 triangles with no floating shadow under Rayman (#134, #154); the oxygen Lum
+  pickup gets its sparkles and sounds (#150); the cage and Lum HUD counts come from the world
+  controller's variables (#152); a checkpoint respawn keeps the music theme, and deadly water
+  rebuilds the sector's activation even in the same sector (#153, #155); the hanging cage
+  auto-targets (#157); and the visual improvements got one On/Off switch in Options > Display
+  (#146, IMPROVEMENTS).
+- Docs housekeeping: the roadmap, README, testing and menu notes match the board (3150ff6).
+
+## 2026-11-18: menus, options, CI, carriers and the renderer
+
+- **Menus**: fullscreen modes, prompts on their own screen, typed names, and mouse and touch
+  (b256bdd); Back entries, the real menu sounds, and five-language strings (aa50283, cards 143,
+  148); Abandon asks "Save before abandoning?" first, so Quit then only confirms (834dbd2);
+  Esc on a sub-page goes back to the main menu, not the Hall of Doors (d44581f).
+- **The Options page**: our own, engine-driven, in the game's look (6985334, cards 25 and 61).
+- **CI**: builds and tests on Ubuntu and Windows (55e8983, card 144; eda697e the Linux build
+  packages).
+- **Carriers**: procedures 301, 302 and 304 (a386249, card 141).
+- **Renderer**: far fewer draw calls and state changes, same pixels (1684d62, card 55).
+- Loading screens find the level's DSB case-insensitively — Linux had none for many levels
+  (1068f16); the sound under the picture is paused, not just silent (867fdb3).
+- Generated actors start in their creator's sector when it holds the spawn point (35d09a6, card
+  127); 0x432EE0's turning local path turns about -Z, starting from the actor's current axes
+  (58ead2f, Jail_20).
+- The modern renderer is Vulkan only, no Direct3D 12 (393c4cb).
+
+## 2026-11-17: the handler batches
+
+- The remaining missing script commands landed in batches: Learn_30's (56-58, 2, 64/65, 350,
+  366, 422/423, 436; functions 68, 208, 256, 303) (5ff02f9), then 152, 153, 296, 357, 502, 513
+  with functions 257 and 263 (b8b2969) and 22 more for Learn_31 and Bast_20 (b01e3ee), and the
+  rest of the game's missing commands, 33 more (22e0e07).
+- Commands used by every level: condition 54, function 313, procedure 135 (2c6843a); checkpoints,
+  procedures 140 and 365, for the Learn_30 markers (c8711d2).
+
+## 2026-11-16: loading screens, swimming, the barrel and the ladder
+
+- **Loading screens between levels**: started after the scripts ask for the level (fd0ad9d,
+  967ac6c), with the level's own picture while the new level waits under it (57ce79c), sound
+  fading with the picture and none when the menu loads a save (1fbc03d), and the Lums coming in
+  after the load, their hops starting once shown (6166b5c, 119c9b0).
+- **Swimming** (#118): Rayman stays at the river's surface (939df50), can't rise out of the
+  water and he turns (0f552b5), surfacing no longer slams him to the river floor (0a11c29), and
+  jumping out no longer lands him in water above the surface (78b8f4a).
+- **Climbing**: steady upward on ladders and vines, no shrinking (2defe02, cards 129 and 133);
+  the Learn_31 ladder's wall contacts carry their material (cc7e963, card 129).
+- **Bast_20 barrels** (#127): they hit the floor instead of passing through it (469ef4a), with
+  swept spheres for basic-dynamics actors (e984438), and the crossing pinned in the tests with
+  no behaviour change (d8d6edb).
+- The Learn_30 bouncy mushroom throws Rayman up (18301bb, card 128); the Learn_31 dust creature
+  patrols upright (d665995, card 66); deadly water returns Rayman to the checkpoint (e61a16e,
+  card 136).
+- The Hall of Doors: the portal takes Rayman before the first frame again (15ebb05), and
+  answering No to the save prompt no longer costs a black second (a6b0ddf, card 123).
+- The HUD's gauge keeps its filled and empty parts to the same screen edge (bca5c9b, card 130,
+  and a141848 the follow-up); the Saving Lum shows for 4.5 seconds, its wings a touch closer and
+  beating 20% faster (823873b, b857b91).
+- Docs: ROADMAP and TESTING follow the board (ad94ccd, 118d491).
+
+## 2026-11-15: the pause menu, real saves, the star well
+
+- **The pause menu** (#38): Esc freezes the world and only the menu runs (8a2a0c7); the HUD's
+  level counters wait while paused (314fc5f), the HUD head goes away and the selection Lum shows
+  (f5bc014); the swirl draws with the exe's dark background, alpha order and actor colours
+  (ea71f43, 6a2d229, 624c9c4); the Lum's face shows and the swirl's centre turns into a
+  seamless polar spiral that continues the funnel's own spiral to a soft dark point (0d9340a,
+  ae5560b, 6fbb85a); menu.md has when the pause menu's Hall of Doors unlocks and F1's
+  close/reopen path (c18a207).
+- **Saves** (#24, #40): the scripts write real saves, and autosave is a per-slot choice asked on
+  the first save, with the green Lum (62b6aec, ba7f3be); the autosave question replaces the
+  first save's success text, and the Saving Lum uses the Lums' own wing animation, "Saving..."
+  floating with it, its dots hopping one after another (3b25f74, 29c4dea, 5490bbf, card 40);
+  the menu loads slots, function 91 (9609543); with autosave on, quitting from the menu no
+  longer saves on its own, so it never stores the Hall portal selected at the last Esc —
+  quitting always asks (e5e44da).
+- **Sound**: the distance estimate follows the exe (ba7f3be, card 114); immediate theme switches
+  fade out over one second (081d026, card 115).
+- **Bast_20**: the pirate's barrels fly a flat arc with a fiery trail (5379642, card 121), and
+  the fight camera comes back after the side tunnel (191bb8e, card 125).
+- **The star well** (#39, #111): the star texture as three layers below the surface (6c0c213),
+  the Hall of Doors star lake and waterfall, P saves a screenshot (40d6e84), and scrambled
+  tiles with a flat floor and twinkle in Learn_10 (dddb780).
+- The Hall of Doors: beams between linked portals, no square around the selection sparkles
+  (e96b5d5, card 117), a completed level's portal shows red (ee0b12d, card 119).
+- The Lums' halo line is gone (76f348a, card 124, with `OPENRAYMAN_HIDE_TEXTURES`); the camera
+  mechanics' eases follow the exe and the floor fitting only with ground contact (b8ffc7d, card
+  120); the Bast_20 cutscene end cuts to Rayman, with floor fitting for the fight framing
+  (3d8a891, card 63).
+- Rayman keeps the ground over crests (368c920) and follows the ground down steps again
+  (16560d2), with the F10 floor log and `ortool floor`; Murfy's subtitles wait while paused.
+- The gamepad's X recentres the camera as with Ray2Fix, only B shoots (5f80321, card 101).
+
+## 2026-11-14: waking, the gamepad, the camera's obstacle search
+
+- **Waking**: entering a new wake region resets its residents (fdbb169, card 110); the "far"
+  flag means actors beyond their own distance don't think, move or animate (12a9ab9, card 110).
+- **Gamepad** (#101): SDL3's gamepads feed the game's pad tests (1c63fe0); the right stick
+  turns the camera like the shoulders, the right way round (89353b1, 61c548b); and Rayman walks
+  with the stick, procedure 346 reading the analog actions (8b42ca1).
+- **The game camera**: the exe's obstacle search and transition replace the interim one
+  (f24609d, cards 13 and 63); the look-at card's mode 2 keeps the card's own axis, mode 1 the
+  camera's up (3a49330, card 98).
+- **Learn_10**: the kids' scene replays again on a revisit, as in the game (a0931ed, card 78);
+  the opening starts with its cutscene bars already in (f3bfc2e), as on every level that opens
+  with a cutscene, Bast_20 included (6619fe0).
+- **Bast_20**: the first pirate wakes and fires, one loop stack with the waypoint functions
+  115-117 (ee05525, card 112).
+- **Tools and notes**: r2live's `--animation-parts` logs the live part transforms of an
+  animation's actors, with each part's world matrix and the transform types (f5de563, 2e04e95,
+  card 98); `ortool anim` prints each frame's hierarchy links (e48c79f), and `ORTOOL_MATRIX=1`
+  the local transforms with a morphs listing (89c8597); `ortool pose` prints each part mesh's
+  geometric object address (b90b935); the F10 recordings list the actors still sounding every
+  half second (a9be51b, card 95); the keyframe's second quaternion turns the scale's axes
+  (5030288, card 98); menu.md explains how the pause menu and F1 run in the game (38903b6,
+  card 38); IMPROVEMENTS notes why the original asks for the language every start (aafdd75);
+  geometry.md has where the one-sided test's draw mask comes from (08b1b36, card 113).
+- The Hall of Doors: arriving, Murfy's tutorial, choosing a door, and leaving for the Fairy
+  Glade (e53e4e5, card 39).
+
 ## 2026-11-13: animation transitions, the menu, SDL and the Site entry
 
+- **First visits**: Learn_10's opening scene plays on first visits now (e957699, card 23), and the
+  state mechanics install at once.
+- **Sounds**: an actor falling asleep stops all its voices (c7f34e9, card 110).
+- Learn_10's portal well got a finer second star layer drifting on its own (84ddc53, card 111), and
+  the pause menu is centred again: centred slots never count as edge HUD (7043b42).
 - **Animation**: a transition with byte +0x0C = 1 starts its in-between state where the old
   animation was, in proportion (0x415210); procedure 75's number is a quiet start (0x40E9E0's third
   argument, so sound events up to the start frame stay silent), not "skip the transitions".
