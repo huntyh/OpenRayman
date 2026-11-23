@@ -290,6 +290,8 @@ namespace
 			double from_frame = 0, start = 0;
 		};
 		std::map<std::size_t, loop_watch> loop_watches;
+		// Our easing of Rayman's turn onto each wall face while climbing (Visual improvements, card 173).
+		struct climb_ease_state { bool active = false; openrayman::affine shown, last; glm::vec3 offset{}; } climb_ease;
 		// Actors the scripts create (function 66, Rayman's shots): what each template looks like, read
 		// at load since the renderer takes every mesh then, and per pool slot the entry that shows it.
 		struct generated_look
@@ -1422,6 +1424,45 @@ namespace
 		for(std::size_t i = 0; i < a.actors.actors.size() && i < a.super_object_at.size(); i++)
 			if(auto placed = openrayman::game::global_placement(*a.live, a.super_object_at[i]))
 				a.actors.actors[i].world = *placed;
+		// Our smoothing (Visual improvements, card 173): on a round trunk the wall hold turns Rayman to
+		// each new face in one go and shifts him by up to 0.2 (0x4394A0), as the game does. Only what
+		// is drawn eases into it: the axes over about 0.06 s, and the shift as a fading offset. The
+		// game state is untouched.
+		if(a.vm && a.options.visual_improvements)
+			for(std::size_t i = 0; i < a.actors.actors.size() && i < a.super_object_at.size(); i++)
+			{
+				if(a.super_object_at[i] != a.vm->main_actor()) continue;
+				openrayman::affine& w = a.actors.actors[i].world;
+				auto& e = a.climb_ease;
+				const bool holding = a.vm->get_variable(a.super_object_at[i], 9).as_int() == 22;
+				if(!holding || !e.active)
+				{
+					e = { holding, w, w, {} };
+					break;
+				}
+				float turned = 0;
+				for(int r = 0; r < 3; r++)
+					for(int c = 0; c < 3; c++)
+						turned = std::max(turned, std::abs(w.m[r][c] - e.last.m[r][c]));
+				const glm::vec3 step(w.m[0][3] - e.last.m[0][3], w.m[1][3] - e.last.m[1][3], w.m[2][3] - e.last.m[2][3]);
+				// A turn's shift is drawn as no move at all at first; it then fades in.
+				if(turned > 0.01f && glm::length(step) < 0.5f) e.offset -= step;
+				e.last = w;
+				const float keep = std::exp(-float(seconds) / 0.06f);
+				e.offset *= keep;
+				for(int c = 0; c < 3; c++)
+				{
+					glm::vec3 axis(e.shown.m[0][c], e.shown.m[1][c], e.shown.m[2][c]);
+					const glm::vec3 target(w.m[0][c], w.m[1][c], w.m[2][c]);
+					axis = target + (axis - target) * keep;
+					if(float l = glm::length(axis), want = glm::length(target); l > 1e-6f)
+						axis *= want / l;
+					for(int r = 0; r < 3; r++) e.shown.m[r][c] = axis[r];
+				}
+				for(int r = 0; r < 3; r++) e.shown.m[r][3] = w.m[r][3] + e.offset[r];
+				w = e.shown;
+				break;
+			}
 		// The current state is the first word after the initial state in the actor's 3D data.
 		for(std::size_t i = 0; i < a.actors.actors.size() && i < a.actor_at.size(); i++)
 		{
