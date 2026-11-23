@@ -33,6 +33,6 @@ namespace openrayman
 	};
 
 	inline constexpr angular_sky_recipe menu_sky = {
-		"Menu", "textures_foret/foret_sky_txy.gf", 10.0f, 0.2f,
+		"Menu", "textures_foret/foret_sky_txy.gf", 10.0f, 0.5f, // drift 2.5x the first try: a wild storm over the abyss (huntyh, 2026-11-24)
 	};
 }
