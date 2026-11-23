@@ -184,7 +184,7 @@ TEST_CASE("ordinary wall sphere resolves finite edges and applies pull-up and gr
 	CHECK(hit.normal == wall.normal);
 	CHECK(world.wall_push(centre, 0.8f, 1.1f) == std::array<float, 2>{});
 	CHECK(world.wall_push(centre, 0.8f, 0.9f, nullptr, true) == std::array<float, 2>{});
-	CHECK(world.wall_hold_push(centre[0], centre[1], 0.9f, 1.8f, 0.8f, nullptr, true) == std::array<float, 2>{});
+	CHECK(world.wall_hold_push(centre[0], centre[1], 0.9f, 1.8f, 0.8f, nullptr, &wall.normal) == std::array<float, 2>{});
 
 	// A tangent corner above the body cannot invent a horizontal correction.
 	CHECK(world.wall_push({ 0, 2, 1.8f }, 0.8f, 0.9f) == std::array<float, 2>{});

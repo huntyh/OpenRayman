@@ -713,7 +713,7 @@ namespace openrayman::game
 	}
 
 	std::array<float, 2> world_collision::wall_hold_push(float x, float y, float bottom, float top, float radius,
-		wall_hit* contact, bool holding_wall) const
+		wall_hit* contact, const std::array<float, 3>* held_normal) const
 	{
 		if(radius <= 0 || top <= bottom)
 			return { 0.0f, 0.0f };
@@ -739,8 +739,13 @@ namespace openrayman::game
 				const collision_triangle& t = m_geometry->triangles[i];
 				if(!accepts(t) || std::abs(t.normal[2]) >= floor_normal || (t.flags & surface::no_contact))
 					continue; // floors, ceilings, and water (actors swim through it) or surfaces without contact
-				if(holding_wall && (t.flags & climbable_wall))
+				if(held_normal && (t.flags & climbable_wall))
 					continue; // the body sphere resolves these faces, including bends in the vine
+				// Bark beside the vine, facing the same way: the exe's hold resolver doesn't push off
+				// it (0x49C7A4). Pushing only sideways off an overhanging one kept lifting a resting
+				// Rayman 0.025 a tick (Learn_31 side vines, F10 2026-11-23).
+				if(held_normal && vdot(t.normal, *held_normal) >= 0.707f)
+					continue;
 				std::vector<vec> slice = height_slice(t, bottom, top);
 				if(slice.size() < 2)
 					continue; // it doesn't meet the cylinder's height
@@ -1650,7 +1655,7 @@ namespace openrayman::game
 			// The exe sweeps the zones along the held normal, from H in front of the moved position to H
 			// behind it (0x43A260 -> 0x43EEC0), so the hold reaches H towards and away from the wall but
 			// only the sphere's own radius sideways: a gap in the vines or their bottom edge lets go.
-			// Ours steps the sphere along that line; the first touch (from the front) is the one held.
+			// Ours steps the sphere along that line (after trying where he is); the first touch is held.
 			// Climbing down onto a floor lets go (0x43A260: moving down, a zone touching a surface that
 			// isn't 0x8000 and 0x435EF0 takes for ground): he stays put with end flag 0x10000, as at the
 			// bottom of the Learn_31 tree (r2live, 2026-11-23: end 0x816807 at z 62.53, then walking).
@@ -1665,6 +1670,11 @@ namespace openrayman::game
 			auto find_wall = [&]() -> std::optional<world_collision::segment_hit> {
 				if(vlen(n) <= 0.5f)
 					return world.sphere_touch(centre, radius + h, climbable_wall, holdable);
+				// Where he is first: at a bend the nearest face there is stable, while the first touch
+				// from in front flipped between the bend's two faces every tick and each flip turned
+				// him (a 0.4 jitter, Learn_31 side vines, F10 2026-11-23).
+				if(auto touch = world.sphere_touch(centre, radius, climbable_wall, holdable))
+					return touch;
 				const int steps = std::max(2, int(std::ceil(2 * h / (radius * 0.5f))));
 				for(int i = 0; i <= steps; ++i)
 				{
@@ -1778,7 +1788,7 @@ namespace openrayman::game
 				const float bottom = climbing ? std::max(feet + climb_up, climb_height) : feet + climb_up;
 				if(holding)
 					return geometry.wall_hold_push(centre[0], centre[1], bottom, feet + body_height, reach, contact,
-						&geometry == &world && wall_grip.has_value());
+						&geometry == &world && wall_grip ? &wall_grip->normal : nullptr);
 				return geometry.wall_push(centre, reach, bottom, contact, climbing);
 			};
 

@@ -5541,8 +5541,15 @@ TEST_CASE("real data: Learn_31 climbable tree reports its wall material and hold
 		keys.step(); game::step(vm, actors);
 		if(tick < 150) continue;
 		const bool attached = vm.get_variable(rayman, 9).as_int() == 22;
-		if(sideways && tick >= 185)
-			REQUIRE(attached);
+		// Toward decreasing X he holds on past the bend and lets go only at the vines' end,
+		// beyond x -165 (the exe's hold leaves the bark beside the vine out, 2026-11-23).
+		if(sideways && tick >= 185 && !attached)
+		{
+			auto at = game::global_placement(m, rayman); REQUIRE(at);
+			REQUIRE(sideways < 0);
+			REQUIRE(at->m[0][3] < -165.0f);
+			break;
+		}
 		if(attached)
 		{
 			auto pose = game::global_placement(m, rayman); REQUIRE(pose);
@@ -5565,7 +5572,7 @@ TEST_CASE("real data: Learn_31 climbable tree reports its wall material and hold
 		}
 	}
 	CHECK(entered);
-	CHECK(high > entry_height + (sideways > 0 ? 1.0f : overhang ? 3.0f : 0.1f));
+	CHECK(high > entry_height + (sideways > 0 ? 1.0f : sideways < 0 ? 1.5f : overhang ? 3.0f : 0.1f));
 	if(sideways)
 	{
 		auto pose = game::global_placement(m, rayman); REQUIRE(pose);
@@ -6153,5 +6160,56 @@ TEST_CASE("real data: Bast_20 offset sector handoff catches three cave-crossing 
 		landed |= (m.u32(report + 4) & 1) != 0;
 	}
 	CHECK(landed);
+}
+
+
+TEST_CASE("real data: Rayman rests still on Learn_31's overhanging side vines")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	// Hanging with no keys, he kept rising 0.025 a tick: the hold pulled him in towards the
+	// overhanging vine (a little upwards) and the wall push shoved him back out off the bark
+	// beside it, sideways only (F10 2026-11-23, about 1.5 units a second).
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Learn_31");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	auto rayman = tree.node(75).at.address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree)));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	for(auto bit : game::start_story_bits("Learn_31", false)) vm.set_story_bit(actors, bit);
+	game::apply_revisit_state(vm, tree, "Learn_31");
+	game::input keys(m, read_input_actions(files));
+	bool attached_once = false, attached_end = false;
+	float low = 1e6f, high = -1e6f;
+	for(int tick = 0; tick < 420; ++tick)
+	{
+		if(tick == 150)
+		{
+			game::write_transform(m, rayman, {-122.27f, 502.33f, 16.4f}, {0.272f, 0.947f, 0, -0.947f, 0.272f, -0.170f, -0.161f, 0.046f, 0.971f});
+			vm.camera_motion().tracked_target = 0;
+		}
+		keys.step(); game::step(vm, actors);
+		if(tick < 150) continue;
+		const bool attached = vm.get_variable(rayman, 9).as_int() == 22;
+		attached_once |= attached;
+		attached_end = attached;
+		auto pose = game::global_placement(m, rayman);
+		if(pose && attached && tick >= 200) { low = std::min(low, pose->m[2][3]); high = std::max(high, pose->m[2][3]); }
+	}
+	CHECK(attached_end);
+	CHECK(high - low < 0.05f);
 }
 

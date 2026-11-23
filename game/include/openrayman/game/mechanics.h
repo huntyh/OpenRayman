@@ -66,10 +66,11 @@ namespace openrayman::game
 		std::array<float, 2> wall_push(const std::array<float, 3>& centre, float radius, float bottom,
 			wall_hit* contact = nullptr, bool climbing = false) const;
 
-		// Clearance against other faces in the specialized wall-hold resolver. A separate
-		// grip sphere handles climbable scenery when holding_wall is set.
+		// Clearance against other faces in the specialized wall-hold resolver. With held_normal (the
+		// held climbable face's), a separate grip sphere handles climbable scenery, and faces within
+		// 45 degrees of the held one are left out as 0x43A260 leaves them: only what sticks out blocks.
 		std::array<float, 2> wall_hold_push(float x, float y, float bottom, float top, float radius,
-			wall_hit* contact, bool holding_wall) const;
+			wall_hit* contact, const std::array<float, 3>* held_normal) const;
 
 		// The first surface the segment from `start` to `end` meets (water and 0x8000 surfaces let
 		// it through), with the point it meets it at, or nothing (0x474780 over the level geometry).
