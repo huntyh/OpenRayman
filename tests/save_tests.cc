@@ -432,6 +432,42 @@ TEST_CASE("real data: slot occupancy and deletion use the selected save root")
  std::filesystem::remove_all(root);
 }
 
+TEST_CASE("real data: erase packs saves and keeps the active slot")
+{
+ auto dir = real_game_dir(); if(!dir) return;
+ auto data = game_data::locate(*dir); REQUIRE(data);
+ auto files = load_level_files(*data, "Menu"); auto header = read_level_header(files); scene tree(files.memory, header);
+ for(unsigned erased : {1u, 2u, 3u})
+ {
+  game::live_memory memory(files.memory); game::interpreter vm(memory, header.main_actor->address()); game::register_handlers(vm);
+  auto root = std::filesystem::temp_directory_path() / ("openrayman-erase-" + std::to_string(std::random_device{}()));
+  for(unsigned i = 1; i <= 3; ++i)
+   game::write_save_slot(root, *dir, i, { }, {}, i == 1 ? "ONE" : i == 2 ? "TWO" : "THR", i * 100, true);
+  REQUIRE(game::write_autosave(root, 3, true));
+  auto date = std::filesystem::last_write_time(root / "Slot3" / "General.sav");
+  vm.save_folder = root.string(); auto session = std::make_shared<game::save_session>();
+  session->slot = 3; session->settings_slot = 3; session->autosave = true;
+  game::install_save_handlers(vm, files, header, tree, *dir, session);
+  auto script = memory.allocate(24); memory.write<std::uint8_t>(script + 7, std::uint8_t(node_type::function));
+  memory.write<std::uint32_t>(script, 92); memory.write<std::uint32_t>(script + 8, erased);
+  memory.write<std::uint8_t>(script + 14, 1); memory.write<std::uint8_t>(script + 15, std::uint8_t(node_type::integer));
+  auto invoke = [&] { game::value out; vm.eval(header.main_actor->address(), script, out); return out.as_int(); };
+  CHECK(invoke() == 1); CHECK_FALSE(std::filesystem::exists(root / "Slot3"));
+  CHECK(session->slot == (erased == 3 ? 0 : erased));
+  if(erased != 3)
+  {
+   std::ifstream info(root / ("Slot" + std::to_string(erased)) / "slot.txt"); std::string name; unsigned completion = 0;
+   std::getline(info, name); info >> completion;
+   CHECK(name == "THR"); CHECK(completion == 300);
+   CHECK(std::filesystem::last_write_time(root / ("Slot" + std::to_string(erased)) / "General.sav") == date);
+   CHECK(game::read_autosave(root, erased) == true);
+  }
+  memory.write<std::uint32_t>(script + 8, 3); CHECK(invoke() == 0);
+  CHECK_FALSE(std::filesystem::exists(root / "Slot3"));
+  std::filesystem::remove_all(root);
+ }
+}
+
 TEST_CASE("real data: replacement confirmations feed Yes and Esc No through the script input hook")
 {
  auto dir = real_game_dir(); if(!dir) return;

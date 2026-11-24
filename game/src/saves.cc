@@ -572,58 +572,60 @@ namespace openrayman::game
 			unsigned slot = arg.word() ? arg.word() : 1;
 			out = value::integer(0);
 			if(slot < 1 || slot > max_save_slots) return c.args;
-			std::error_code error;
-			auto dest = root / ("Slot" + std::to_string(slot));
 			try
 			{
+				namespace fs = std::filesystem;
 				auto protected_folder = game_folder;
 				if(protected_folder.filename() == "Data" || protected_folder.filename() == "data") protected_folder = protected_folder.parent_path();
-				if(inside(root, protected_folder) || inside(dest, protected_folder)) { session->error = "save destination must be outside the game folder"; return c.args; }
-			}
-			catch(const std::filesystem::filesystem_error& e) { session->error = e.what(); return c.args; }
-			// 0x410FF0 copies the last listed slot over the deleted one, then removes
-			// the old last slot. Move whole directories so our metadata follows the saves.
-			unsigned last = slot;
-			bool present = std::filesystem::exists(dest, error);
-			for(unsigned i = slot + 1; !error && i <= max_save_slots; ++i)
-				if(std::filesystem::exists(root / ("Slot" + std::to_string(i)) / "General.sav", error)) last = i;
-			if(!error && present && last != slot)
-			{
-				auto source = root / ("Slot" + std::to_string(last));
-				auto backup = root / (".Slot-delete-" + std::to_string(std::random_device{}()));
+				if(inside(root, protected_folder)) throw format_error("save destination must be outside the game folder");
+				auto path = [&](unsigned n) { return root / ("Slot" + std::to_string(n)); };
+				auto check = [&](const fs::path& p) {
+					if(!inside(p, root) || inside(p, protected_folder)) throw format_error("save path leaves the save root");
+				};
+				auto dest = path(slot);
+				check(dest);
+				if(!fs::exists(dest / "General.sav")) throw format_error("save slot does not exist");
+				unsigned last = slot;
+				for(unsigned i = slot + 1; i <= max_save_slots; ++i)
+				{
+					auto candidate = path(i); check(candidate);
+					if(fs::exists(candidate / "General.sav")) last = i;
+				}
+				auto source = path(last);
+				auto old_setting = autosave_file(root, slot), new_setting = autosave_file(root, last);
+				check(old_setting); check(new_setting);
+				auto stage = root / (".Slot-delete-" + std::to_string(std::random_device{}()));
+				if(!fs::create_directory(stage)) throw format_error("cannot stage slot deletion");
+				std::vector<std::pair<fs::path, fs::path>> moves;
+				auto move = [&](const fs::path& from, const fs::path& to) {
+					fs::rename(from, to); moves.emplace_back(from, to);
+				};
 				try
 				{
-					auto protected_folder = game_folder;
-					if(protected_folder.filename() == "Data" || protected_folder.filename() == "data") protected_folder = protected_folder.parent_path();
-					if(inside(source, protected_folder) || std::filesystem::exists(backup)) { session->error = "cannot stage slot deletion"; return c.args; }
+					move(dest, stage / "slot");
+					if(fs::exists(old_setting)) move(old_setting, stage / "autosave");
+					if(last != slot)
+					{
+						move(source, dest);
+						if(fs::exists(new_setting)) move(new_setting, old_setting);
+					}
 				}
-				catch(const std::filesystem::filesystem_error& e) { session->error = e.what(); return c.args; }
-				std::filesystem::rename(dest, backup, error);
-				if(!error)
+				catch(...)
 				{
-					std::filesystem::rename(source, dest, error);
-					if(error) { std::error_code ignored; std::filesystem::rename(backup, dest, ignored); }
-					else { std::error_code ignored; std::filesystem::remove_all(backup, ignored); }
+					for(auto it = moves.rbegin(); it != moves.rend(); ++it)
+					{
+						std::error_code rollback_error;
+						fs::rename(it->second, it->first, rollback_error);
+					}
+					std::error_code ignored; fs::remove(stage, ignored);
+					throw;
 				}
-				if(!error)
-				{
-					forget_autosave(root, slot);
-					std::error_code ignored;
-					if(std::filesystem::exists(autosave_file(root, last), ignored))
-						std::filesystem::rename(autosave_file(root, last), autosave_file(root, slot), ignored);
-				}
-			}
-			else if(!error)
-			{
-				std::filesystem::remove_all(dest, error);
-				if(!error) forget_autosave(root, slot);
-			}
-			if(!error)
-			{
+				std::error_code ignored; fs::remove_all(stage, ignored);
 				if(session->slot == slot) { session->slot = 0; session->autosave.reset(); session->settings_slot = 0; }
+				else if(session->slot == last && last != slot) { session->slot = slot; if(session->settings_slot == last) session->settings_slot = slot; }
 				out = value::integer(1);
 			}
-			else session->error = error.message();
+			catch(const std::exception& e) { session->error = e.what(); }
 			return c.args;
 		});
 		// 258 (0x47ABF0 -> 0x404E20): a slot with a nonblank name is occupied.

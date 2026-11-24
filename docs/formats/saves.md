@@ -260,3 +260,23 @@ three cells. The same procedure-507 source string is changed, so function 95,
 431 and the save metadata see the typed name. Trailing unused cells are removed
 when normalising the save name. See menu.md for field mappings and provenance.
 All validation uses the worktree's isolated save root, never installed saves.
+
+
+## Erasing a slot (card 126)
+
+Own analysis of the executable and Menu scripts (2026-11-24): function 92 at
+0x47D830 case 0x5C substitutes slot 1 for argument zero, calls 0x410FF0 and
+then returns the low byte from 0x4083D0. The latter removes the selected list
+entry and returns 1; 0x410FF0 / 0x410EC0 / 0x4081D0 move the last slot into
+the gap. The handler clears the active slot when it equals the erased argument.
+Menu node 6 calls function 92 for `var17 + 1 + var31 * 5` after delete
+confirmation and branches on its result.
+
+OpenRayman moves the complete slot directory, preserving `slot.txt` and file
+timestamps, and moves its separate autosave preference with it. If the active
+slot was the last one moved into the gap, its active number follows the move;
+if erased, it is cleared. This bookkeeping is ours. A missing or unsafe slot,
+or an I/O failure, returns 0; the original list removal assumes a valid menu
+selection. Renames are staged within the save root and reversed on failure;
+an interrupted process or failed rollback can leave a `.Slot-delete-*` folder
+for recovery. No game save files were accessed for this investigation.
