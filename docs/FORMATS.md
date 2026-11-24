@@ -55,7 +55,7 @@ the maintainer's local helper outputs as well; `build/` is not in the repository
 | [formats/collision.md](formats/collision.md) | The level's collision triangles, surface flags, actors' zones and their per-state groups |
 | [formats/input.md](formats/input.md) | Fix's 138 input actions: key expressions and the counters scripts test |
 | [formats/animation.md](formats/animation.md) | Actor object lists, the shared animation bank, posing, blending, events, morphs |
-| [formats/scripts.md](formats/scripts.md) | The AI: brains, models, behaviours, reflexes, macros, the 41 node types, dialogs, the story bit table |
+| [formats/scripts.md](formats/scripts.md) | AI brains, models, behaviours, reflexes, macros, the 41 node types, dialogs, the story bit table and [animated part handlers](formats/scripts.md#animated-part-handlers-in-the-pc-scripts) |
 | [formats/particles.md](formats/particles.md) | Particle effects: how scripts start them, how the engine moves, fades and draws them |
 | [formats/particle_kinds.md](formats/particle_kinds.md) | Every particle kind: PC handler, how many levels use it, whether we have it |
 | [formats/dynamics.md](formats/dynamics.md) | The dynamics base, per-state mechanics, gravity, one tick of movement |

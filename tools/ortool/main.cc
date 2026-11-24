@@ -1443,6 +1443,9 @@ static int cmd_brain(const fs::path& folder, const std::string& name, std::optio
 	std::map<std::pair<int, std::uint32_t>, std::pair<std::size_t, std::set<std::string>>> unhandled;
 	std::set<std::pair<int, std::uint32_t>> named;
 	const bool show_coverage = std::getenv("ORTOOL_COVERAGE") != nullptr;
+	const bool show_usage = std::getenv("ORTOOL_HANDLER_USAGE") != nullptr;
+	std::map<std::pair<int, std::uint32_t>, std::map<std::string, std::size_t>> usage;
+	std::map<std::string, std::size_t> world_moves, dynamic_moves;
 	for(const std::string& level : levels)
 	{
 		level_files files = load_level_files(game, level);
@@ -1469,10 +1472,26 @@ static int cmd_brain(const fs::path& folder, const std::string& name, std::optio
 			variables += m.variables.size();
 			auto count = [&](const script& s) {
 				scripts++;
-				for(const script_node& n : s.nodes)
+				for(auto it = s.nodes.begin(); it != s.nodes.end(); ++it)
 				{
+					const script_node& n = *it;
 					nodes++;
 					types[n.type]++;
+					if(show_usage && (n.type == 1 || (n.type >= 3 && n.type <= 5)))
+						++usage[{ n.type, n.param }][level];
+					if(show_usage && n.type == std::uint8_t(node_type::procedure) && n.param == 219)
+					{
+						unsigned argument = 0;
+						for(auto arg = it + 1; arg != s.nodes.end() && arg->indent > n.indent; ++arg)
+							if(arg->indent == n.indent + 1 && ++argument == 3)
+							{
+								if(arg->type != std::uint8_t(node_type::integer))
+									++dynamic_moves[level];
+								else if(arg->param & 0xFF)
+									++world_moves[level];
+								break;
+							}
+					}
 					if(coverage && (n.type == 1 || (n.type >= 3 && n.type <= 5)))
 					{
 						named.insert({ n.type, n.param });
@@ -1497,6 +1516,9 @@ static int cmd_brain(const fs::path& folder, const std::string& name, std::optio
 					if(b.schedule)
 						count(*b.schedule);
 				}
+			if(show_usage)
+				for(const macro& subroutine : m.macros)
+					count(subroutine.body);
 		}
 		if(levels.size() != 1)
 			continue;
@@ -1571,6 +1593,21 @@ static int cmd_brain(const fs::path& folder, const std::string& name, std::optio
 			print_model_scripts(m, files, tree);
 		}
 	}
+	for(const auto& [handler, locations] : usage)
+	{
+		std::cout << std::format("handler {} {}", handler.first, handler.second);
+		for(const auto& [level, count] : locations)
+			std::cout << std::format(" {}={}", level, count);
+		std::cout << "\n";
+	}
+	for(const auto& [label, locations] : { std::pair{"world", &world_moves}, std::pair{"dynamic", &dynamic_moves} })
+		if(show_usage)
+		{
+			std::cout << "procedure 219 " << label;
+			for(const auto& [level, count] : *locations)
+				std::cout << std::format(" {}={}", level, count);
+			std::cout << "\n";
+		}
 	std::cout << std::format("{} actors with a brain, {} models, {} behaviours, {} reflexes, {} scripts, {} nodes, {} variables\n",
 		actors, models, behaviours, reflexes, scripts, nodes, variables);
 	for(const auto& [type, n] : types)

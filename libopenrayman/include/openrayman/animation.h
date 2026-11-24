@@ -136,6 +136,7 @@ namespace openrayman
 		std::optional<std::uint16_t> object; // index in the actor's object list; none if hidden
 		std::optional<animation_bank::morph_record> morph;
 		affine local;                        // relative to the parent channel, or to the actor
+		std::uint8_t opacity = 0xFF;
 	};
 
 	// Evaluates an animation at a frame, which may lie between frames and wraps around the

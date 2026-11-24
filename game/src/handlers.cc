@@ -1783,9 +1783,37 @@ namespace openrayman::game
 			return local;
 		}
 
+		struct zone_frame
+		{
+			std::uint32_t native = 0;
+			std::optional<affine> posed;
+
+			zone_frame() = default;
+			zone_frame(std::uint32_t address) : native(address) {}
+		};
+
+		std::uint32_t part_object_entry(interpreter& vm, std::uint32_t owner, const channel_pose& channel)
+		{
+			auto object = channel.object;
+			if(channel.morph && channel.morph->amount >= 100) object = channel.morph->target;
+			if(!object) return 0;
+			auto& m = vm.memory();
+			auto data = actor_part(vm, owner, actor_field::data_3d);
+			auto list = data ? safe_u32(m, data + 0x10) : 0;
+			if(!list && data) list = safe_u32(m, data + 0xC);
+			auto entries = list ? safe_u32(m, list + 4) : 0;
+			return entries && *object < safe_u16(m, list + 0xC) ? entries + *object * 0x14u : 0;
+		}
+
+		std::uint32_t part_collision(live_memory& m, std::uint32_t entry)
+		{
+			const auto physical = entry ? safe_u32(m, entry + 4) : 0;
+			return physical ? safe_u32(m, physical + 4) : 0;
+		}
+
 		// 0x40C960: is the other actor's position inside this zone? Only actors whose standard game
 		// +0x29 has bit 2 set are tested. 0x444D60 inverts the zone owner's full transform.
-		bool zone_holds(interpreter& vm, std::uint32_t zone, std::uint32_t transform, std::uint32_t other)
+		bool zone_holds(interpreter& vm, std::uint32_t zone, const zone_frame& frame, std::uint32_t other)
 		{
 			live_memory& m = vm.memory();
 			std::uint32_t actor = vm.actor_of(other);
@@ -1794,6 +1822,12 @@ namespace openrayman::game
 			if(!(sflags & 4))
 				return false;
 			vec3 point = position_of(vm, other);
+			const auto transform = frame.native;
+			if(frame.posed)
+			{
+				const auto inverse = frame.posed->inverse();
+				return inverse && zone_contains(vm, zone, inverse->apply(point));
+			}
 			if(transform && m.contains(transform, 0x58))
 			{
 				const auto type = m.u32(transform);
@@ -1813,7 +1847,7 @@ namespace openrayman::game
 		// The other kinds read the 20-byte-entry table at the 3D data's +0x90 (an entry's object
 		// gives the 3D object, the entry's +0x24 the frame); an entry without byte +0 bits 3 and 4
 		// comes from the second half of the table (index + 0x8000).
-		std::uint32_t find_zone_with_frame(interpreter& vm, std::uint32_t owner, std::uint32_t kind, std::uint32_t number, std::uint32_t& frame,
+		std::uint32_t find_zone_with_frame(interpreter& vm, std::uint32_t owner, std::uint32_t kind, std::uint32_t number, zone_frame& frame,
 			std::uint32_t collision_kind = 0)
 		{
 			frame = 0;
@@ -1830,8 +1864,27 @@ namespace openrayman::game
 			std::uint32_t actor = vm.actor_of(owner);
 			std::uint32_t data = actor ? safe_u32(m, actor) : 0;
 			std::uint32_t table = data ? safe_u32(m, data + 0x90) : 0;
+			static constexpr std::uint32_t offsets[] = {4, 0, 8, 12}; // 0x444790
 			if(!table)
-				return 0;
+			{
+				if(number == 255 || collision_kind >= 4) return 0;
+				const auto parts = vm.posed_channels(owner);
+				const auto find = [&](std::int16_t id) {
+					return std::ranges::find_if(parts, [id](const auto& part) { return part.sample.id == id; });
+				};
+				const auto posed = find(std::int16_t(number));
+				if(posed == parts.end()) return 0;
+				auto collision = part_collision(m, part_object_entry(vm, owner, posed->sample));
+				if(!collision)
+				{
+					const auto fallback = find(std::int16_t(number + 0x8000));
+					if(fallback != parts.end())
+						collision = part_collision(m, part_object_entry(vm, owner, fallback->sample));
+				}
+				if(!collision) return 0;
+				frame.posed = posed->world;
+				return safe_u32(m, collision + offsets[collision_kind]);
+			}
 			auto entry_at = [&](std::uint32_t index) {
 				std::uint32_t at = table + index * 20;
 				return m.contains(at, 20) ? m.u32(at) : 0;
@@ -1852,7 +1905,6 @@ namespace openrayman::game
 			std::uint32_t zone = 0;
 			if(target)
 			{
-				static constexpr std::uint32_t offsets[] = { 4, 0, 8, 12 }; // 0x444790
 				zone = collision_kind < 4 ? safe_u32(m, target + offsets[collision_kind]) : 0;
 			}
 			if(!zone)
@@ -1908,7 +1960,7 @@ namespace openrayman::game
 			result = false;
 			if(a && b)
 			{
-				std::uint32_t frame = 0;
+				zone_frame frame;
 				std::uint32_t zone = find_zone_with_frame(c.vm, a, c.index == 11 ? 1 : 0, number, frame);
 				result = zone && zone_holds(c.vm, zone, frame, b);
 			}
@@ -3053,41 +3105,13 @@ namespace openrayman::game
 			return c.args;
 		}
 
-		// The executable builds part super objects. When their table is absent, sample the
-		// fractional frame so an attached actor or camera moves between whole frames too.
-		std::optional<affine> posed_channel_world(interpreter& vm, std::uint32_t so, std::uint32_t data, std::int16_t id)
+		vec3 channel_axis(const affine& frame, unsigned column)
 		{
-			const auto* bank = vm.animations();
-			if(!bank || !data) return std::nullopt;
-			const auto& m = vm.memory();
-			const auto state_at = safe_u32(m, data + data_3d::current_state);
-			const auto reference = state_at ? safe_u32(m, state_at + state::animation) : 0;
-			const auto world = global_placement(m, so);
-			if(!reference || !m.contains(reference + 0x18, 2) || !world) return std::nullopt;
-			const auto animation = m.read<std::uint16_t>(reference + 0x18);
-			if(animation >= bank->animations.size()) return std::nullopt;
-
-			double frame = m.read<std::uint16_t>(data + data_3d::frame);
-			const auto rate = m.u8(data + data_3d::playback_rate);
-			const auto frames = bank->animations[animation].frames;
-			if(rate && frames && !m.u8(data + data_3d::reached_end))
-				frame = std::min(double(m.u32(data + data_3d::elapsed)) * rate / 1000.0, double(frames - 1));
-
-			const auto channels = pose(*bank, animation, frame);
-			const auto found = std::ranges::find(channels, id, &channel_pose::id);
-			if(found == channels.end()) return std::nullopt;
-			std::optional<std::size_t> current = std::size_t(found - channels.begin());
-			affine local;
-			for(std::size_t n = 0; current && *current < channels.size() && n < channels.size(); ++n)
-			{
-				local = channels[*current].local * local;
-				current = channels[*current].parent;
-			}
-			return *world * local;
+			return {frame.m[0][column], frame.m[1][column], frame.m[2][column]};
 		}
 
-		// 210..213 (0x478AA0): world/local position, world scale, world -Y direction of a numbered animation part, falling back to the
-		// target itself when there is no part at that index. 255 means no part.
+		// 210..213 (0x478AA0): world position, local position, local scale and -Y
+		// direction (local or world). A missing part uses the actor and 255 returns zero.
 		std::uint32_t channel_position(call& c, value& out)
 		{
 			std::uint32_t so = c.vm.target(c.self, true);
@@ -3095,20 +3119,31 @@ namespace openrayman::game
 			next_arg(c, channel);
 			std::uint32_t index = channel.word() & 0xFF;
 			out = value::vector(0, 0, 0);
-			if(index == 0xFF) return c.args;
+			if(index == 0xFF) return c.index == 213 ? c.vm.skip(c.args) : c.args;
+			value world;
+			if(c.index == 213) next_arg(c, world);
+			const bool local = c.index == 211 || c.index == 212 || (c.index == 213 && world.word() == 0);
 			live_memory& m = c.vm.memory();
 			std::uint32_t actor = c.vm.actor_of(so);
 			std::uint32_t data = actor ? safe_u32(m, actor) : 0;
 			std::uint32_t table = data ? safe_u32(m, data + 0x90) : 0;
 			std::uint32_t part = table ? safe_u32(m, table + index * 20) : 0;
-			if(!table && c.index == 210)
-				if(auto world = posed_channel_world(c.vm, so, data, std::int16_t(index)))
+			if(!table)
+				if(const auto posed = c.vm.posed_part(so, std::int16_t(index)))
 				{
-					out = value::vector(world->m[0][3], world->m[1][3], world->m[2][3]);
+					const affine& frame = local ? posed->sample.local : posed->world;
+					if(c.index == 210 || c.index == 211) out = value_of(channel_axis(frame, 3));
+					else if(c.index == 212)
+						out = value::vector(length(channel_axis(frame, 0)), length(channel_axis(frame, 1)), length(channel_axis(frame, 2)));
+					else
+					{
+						const auto y = normalised(channel_axis(frame, 1));
+						out = value::vector(-y[0], -y[1], -y[2]);
+					}
 					return c.args;
 				}
 			if(part) so = part;
-			std::uint32_t transform = so ? safe_u32(m, so + (c.index == 211 ? 0x20 : 0x24)) : 0;
+			std::uint32_t transform = so ? safe_u32(m, so + (local ? 0x20 : 0x24)) : 0;
 			if(transform && m.contains(transform, 0x58))
 			{
 				if(c.index == 210 || c.index == 211) out = value_of(read3(m, transform + 4));
@@ -3554,15 +3589,25 @@ namespace openrayman::game
 		// 0x48F610: do two shapes overlap? Sphere-sphere (0x4902F0) touches at the sum of the radii;
 		// sphere-box (0x490230) needs the centre nearer the box than the radius, in the box owner's
 		// axes. Box-box isn't tested yet (the shot and the cage are spheres).
-		bool touch_overlap(live_memory& m, const touch_shape& a, std::uint32_t ta, const touch_shape& b, std::uint32_t tb)
+		bool touch_overlap(live_memory& m, const touch_shape& a, const zone_frame& ta, const touch_shape& b, const zone_frame& tb)
 		{
+			const auto point = [&](const zone_frame& frame, const vec3& p) {
+				return frame.posed ? frame.posed->apply(p) : touch_world(m, frame.native, p);
+			};
+			const auto scale = [&](const zone_frame& frame) {
+				if(!frame.posed) return touch_scale(m, frame.native);
+				float largest = 0;
+				for(unsigned col = 0; col < 3; ++col)
+					largest = std::max(largest, length(channel_axis(*frame.posed, col)));
+				return largest;
+			};
 			if(a.kind == 8 && b.kind == 8)
 			{
 				// Separating-axis test for the two transformed boxes, including scaled frames.
-				auto box = [&](const touch_shape& shape, std::uint32_t frame) {
+				auto box = [&](const touch_shape& shape, const zone_frame& frame) {
 					std::array<vec3, 4> points{};
-					points[0] = touch_world(m, frame, shape.a);
-					for(int i = 0; i < 3; ++i) { auto p = shape.a; p[i] = shape.b[i]; points[i+1] = sub(touch_world(m, frame, p), points[0]); }
+					points[0] = point(frame, shape.a);
+					for(int i = 0; i < 3; ++i) { auto p = shape.a; p[i] = shape.b[i]; points[i+1] = sub(point(frame, p), points[0]); }
 					return points;
 				};
 				auto x = box(a, ta), y = box(b, tb); auto delta = sub(y[0], x[0]);
@@ -3584,15 +3629,22 @@ namespace openrayman::game
 			}
 			if(a.kind == 8)
 				return touch_overlap(m, b, tb, a, ta);
-			vec3 centre = touch_world(m, ta, a.a);
-			float radius = a.radius * touch_scale(m, ta);
+			vec3 centre = point(ta, a.a);
+			float radius = a.radius * scale(ta);
 			if(b.kind == 7)
 			{
-				vec3 d = sub(centre, touch_world(m, tb, b.a));
-				float r = radius + b.radius * touch_scale(m, tb);
+				vec3 d = sub(centre, point(tb, b.a));
+				float r = radius + b.radius * scale(tb);
 				return dot(d, d) <= r * r;
 			}
-			vec3 p = in_frame(m, tb, centre);
+			vec3 p;
+			if(tb.posed)
+			{
+				const auto inverse = tb.posed->inverse();
+				if(!inverse) return false;
+				p = inverse->apply(centre);
+			}
+			else p = in_frame(m, tb.native, centre);
 			float squared = 0;
 			for(std::size_t i = 0; i < 3; i++)
 			{
@@ -3608,7 +3660,7 @@ namespace openrayman::game
 			value av, ai, bv, bi; next_arg(c, av); next_arg(c, ai); next_arg(c, bv); next_arg(c, bi);
 			auto a = super_object_value(c.vm, av), b = super_object_value(c.vm, bv);
 			result = false; if(!a || !b) return c.args;
-			auto& m = c.vm.memory(); std::uint32_t af = 0, bf = 0;
+			auto& m = c.vm.memory(); zone_frame af, bf;
 			auto az = find_zone_with_frame(c.vm, a, 0, std::uint8_t(ai.as_int()), af, 2);
 			auto bz = find_zone_with_frame(c.vm, b, 0, std::uint8_t(bi.as_int()), bf, 2);
 			for(const auto& x : touch_shapes(m, az)) for(const auto& y : touch_shapes(m, bz))
@@ -3628,11 +3680,11 @@ namespace openrayman::game
 			auto& m = c.vm.memory();
 			auto standard = actor_part(c.vm, b, actor_field::standard_game);
 			if(!standard || !m.contains(standard + 0x29) || !(m.u8(standard + 0x29) & 4)) return c.args;
-			std::uint32_t frame = 0;
+			zone_frame frame;
 			auto zone = find_zone_with_frame(c.vm, a, c.index == 20 ? 1 : 0, std::uint8_t(number.as_int()), frame, 2);
 			auto source = touch_shapes(m, zone);
 			const auto bits = std::uint16_t(mask.as_int());
-			auto overlaps = [&](std::uint32_t target_zone, std::uint32_t target_frame) {
+			auto overlaps = [&](std::uint32_t target_zone, const zone_frame& target_frame) {
 				for(const auto& target : touch_shapes(m, target_zone))
 				{
 					auto material = target.material && target.material != 0xFFFFFFFF ? safe_u32(m, target.material + 0xC) : 0;
@@ -3654,7 +3706,30 @@ namespace openrayman::game
 			// when present. Its geometry's +8 is the kind-2 zone (0x4194B0).
 			auto data = actor_part(c.vm, b, actor_field::data_3d);
 			auto list = data ? safe_u32(m, data + 0x10) : 0;
-			if(list && m.contains(list + 0xE) && (m.u8(list + 0xE) & 2))
+			if(!list || !m.contains(list + 0xE) || !(m.u8(list + 0xE) & 2)) return c.args;
+			if(!safe_u32(m, data + 0x90) && !safe_u32(m, data + 0x98))
+			{
+				if(c.index != 20) return c.args;
+				for(const auto& [part, parent, world] : c.vm.posed_channels(b))
+				{
+					const auto entry = part_object_entry(c.vm, b, part);
+					const auto collision = part_collision(m, entry);
+					if(!collision) continue;
+					zone_frame target_frame;
+					target_frame.posed = world;
+					const auto scale = safe_u32(m, entry);
+					if(scale && m.contains(scale, 12))
+						for(unsigned col = 0; col < 3; ++col)
+							for(unsigned row = 0; row < 3; ++row)
+								target_frame.posed->m[row][col] *= m.f32(scale + col * 4);
+					if(overlaps(safe_u32(m, collision + 8), target_frame))
+					{
+						result = true;
+						break;
+					}
+				}
+			}
+			else
 				for(auto entry = safe_u32(m, data + 0x98); entry; entry = safe_u32(m, entry + 8))
 				{
 					auto part = safe_u32(m, entry + 4);
@@ -3789,11 +3864,11 @@ namespace openrayman::game
 			}
 			else
 			{
-				const auto world = posed_channel_world(c.vm, other, data, id);
-				if(!world) return c.args;
+				const auto posed = c.vm.posed_part(other, id);
+				if(!posed) return c.args;
 				const auto before = read3(m, to + 4);
 				const vec3 previous_axes[3] = {read3(m, to + 0x10), read3(m, to + 0x1c), read3(m, to + 0x28)};
-				set_global_placement(m, self, *world);
+				set_global_placement(m, self, posed->world);
 				queue_pivot_shift(c, self, sub(read3(m, to + 4), before), previous_axes);
 			}
 			m.write(self + 0x28, c.vm.frame_number());
@@ -3838,8 +3913,11 @@ namespace openrayman::game
 			next_arg(c, world); auto& m = c.vm.memory();
 			auto data = actor_part(c.vm, self, actor_field::data_3d), table = data ? safe_u32(m, data + 0x90) : 0;
 			auto part = table ? safe_u32(m, table + id * 20u) : 0, t = part ? safe_u32(m, part + 0x24) : 0;
-			if(!t || !m.contains(t, 0x58)) return c.args;
-			vec3 d = vec_of(direction), old_y = read3(m, t + 0x1c), old_z = read3(m, t + 0x28);
+			const auto posed = table ? std::nullopt : c.vm.posed_part(self, id);
+			if(!posed && (!t || !m.contains(t, 0x58))) return c.args;
+			vec3 d = vec_of(direction);
+			const vec3 old_y = posed ? normalised(channel_axis(posed->world, 1)) : read3(m, t + 0x1c);
+			const vec3 old_z = posed ? normalised(channel_axis(posed->world, 2)) : read3(m, t + 0x28);
 			if(!(world.word() & 0xff))
 			{
 				auto frame = transform_of(c.vm, self);
@@ -3852,6 +3930,22 @@ namespace openrayman::game
 			auto right = cross(reference, y); right[2] = 0; auto z = cross(right, y);
 			if((z[2] > 0) != (old_z[2] > 0)) for(auto& x : z) x = -x;
 			auto x = normalised(cross(y, z)); z = normalised(z);
+			if(length(x) == 0 || length(z) == 0) return c.args;
+			if(posed)
+			{
+				if(const auto inverse = posed->parent.inverse())
+				{
+					affine aimed = posed->world;
+					const vec3 axes[] = {x, y, z};
+					for(unsigned col = 0; col < 3; ++col)
+					{
+						const float scale = length(channel_axis(aimed, col));
+						for(unsigned row = 0; row < 3; ++row) aimed.m[row][col] = axes[col][row] * scale;
+					}
+					c.vm.edit_channel(self, id, *inverse * aimed);
+				}
+				return c.args;
+			}
 			set_axes(m, t, x, y, z); m.write(part + 0x28, c.vm.frame_number());
 			if(m.contains(data + 0xfc)) m.write<std::uint8_t>(data + 0xfc, 1);
 			return c.args;
@@ -3871,35 +3965,55 @@ namespace openrayman::game
 			if(!data) return c.args;
 			auto table = safe_u32(m, data + 0x90);
 			auto part = table ? safe_u32(m, table + std::uint32_t(id) * 20) : 0;
-			// We pose from the animation bank instead of allocating the exe's part super objects.
-			// Accept an existing bank channel when that runtime table has not been built.
-			if(!part)
+			vec3 world = vec_of(point);
+			if(!table)
 			{
-				if(table) return c.args;
-				auto state = safe_u32(m, data + 4), reference = state ? safe_u32(m, state + 4) : 0;
-				const auto* bank = c.vm.animations();
-				auto index = reference ? safe_u16(m, reference + 0x18) : 0xFFFF;
-				if(!bank || index >= bank->animations.size()) return c.args;
-				const auto& animation = bank->animations[index];
-				bool found = false;
-				for(std::size_t i = 0; i < animation.channels && animation.start_channels + i < bank->channels.size(); ++i)
-					found |= bank->channels[animation.start_channels + i].id == id;
-				if(!found) return c.args;
+				const auto posed = c.vm.posed_part(self, id);
+				if(!posed) return c.args;
+				if(c.index == 219)
+				{
+					const auto origin = channel_axis(posed->world, 3);
+					if(!(flags.word() & 0xFF) && !c.vm.placed_channels(self).contains(id))
+					{
+						c.vm.move_channel(self, id, world);
+						return c.args;
+					}
+					if(!(flags.word() & 0xFF))
+					{
+						const auto actor_frame = global_placement(m, self);
+						if(!actor_frame) return c.args;
+						world = sub(actor_frame->apply(world), channel_axis(*actor_frame, 3));
+					}
+					for(unsigned axis = 0; axis < 3; ++axis) world[axis] += origin[axis];
+				}
+				else if(!(flags.word() & 0xFF)) world = touch_world(m, transform_of(c.vm, self), world);
+				if(c.vm.channel_locked(self, id) || c.index == 219)
+				{
+					if(const auto inverse = posed->parent.inverse())
+					{
+						auto local = posed->sample.local;
+						const auto position = inverse->apply(world);
+						for(unsigned row = 0; row < 3; ++row) local.m[row][3] = position[row];
+						c.vm.edit_channel(self, id, local);
+					}
+				}
+				if(c.index == 218 || c.vm.placed_channels(self).contains(id))
+					c.vm.place_channel(self, id, world);
+				return c.args;
 			}
 			auto transform = part ? safe_u32(m, part + 0x24) : 0;
-			vec3 world = vec_of(point);
+			if(!transform || !m.contains(transform, 0x58)) return c.args;
 			if(c.index == 219)
 			{
-				// 0x46AB20 case 0xDB: translate in the selected part's frame, adding up. Without the
-				// exe's part table (ours has none) the pose keeps the sum per channel instead: the
-				// Bast_20 ladder (node 66) slides its two sections 34 x 0.2 this way.
-				if(!part && !(flags.word() & 1)) { c.vm.move_channel(self, id, vec_of(point)); return c.args; }
-				if(!part || !transform) return c.args;
 				auto origin = read3(m, transform + 4);
-				if(!(flags.word() & 1) && m.u32(transform) > 2) world = sub(touch_world(m, transform, world), origin);
-				world = {origin[0] + world[0], origin[1] + world[1], origin[2] + world[2]};
+				if(!(flags.word() & 0xFF))
+				{
+					const auto actor_frame = transform_of(c.vm, self);
+					world = sub(touch_world(m, actor_frame, world), touch_world(m, actor_frame, {}));
+				}
+				for(unsigned axis = 0; axis < 3; ++axis) world[axis] += origin[axis];
 			}
-			else if(!(flags.word() & 1)) world = touch_world(m, transform_of(c.vm, self), world);
+			else if(!(flags.word() & 0xFF)) world = touch_world(m, transform_of(c.vm, self), world);
 			c.vm.place_channel(self, id, world);
 			if(transform && m.contains(transform, 0x58))
 			{
@@ -4720,12 +4834,30 @@ namespace openrayman::game
 			live_memory& m = c.vm.memory();
 			auto table = data ? safe_u32(m, data + 0x90) : 0;
 			unsigned count = data ? safe_u32(m, data + 0x94) : 0;
-			if(!table) return c.args;
 			unsigned first = arg.word() & 0xFFFF, limit = first + 1;
+			const bool lock = c.index == 97 || c.index == 98;
+			if(!table)
+			{
+				const bool all = c.index == 216 || (c.index != 98 && first == 0xFFFF);
+				const auto channels = c.vm.posed_channels(c.self);
+				if(c.index == 98)
+				{
+					first = 0;
+					limit = std::clamp(arg.as_int(), 0, 255);
+				}
+				for(const auto& [part, parent, world] : channels)
+					if(all || (std::uint16_t(part.id) >= first && std::uint16_t(part.id) < limit))
+						c.vm.lock_channel(c.self, part.id, lock, part.local);
+				if(!lock && all)
+					c.vm.unlock_channels(c.self);
+				else if(!lock)
+					c.vm.unlock_channel(c.self, std::int16_t(first));
+				return c.args;
+			}
 			if(c.index == 216 || first == 0xFFFF) { first = 0; limit = count; }
 			if(c.index == 98) { first = 0; limit = std::int32_t(arg.word()) > 0 ? std::min(arg.word(), count) : 0; }
 			for(unsigned j = first; j < limit; ++j)
-				if(m.contains(table + j * 20 + 16)) m.write<std::uint8_t>(table + j * 20 + 16, c.index == 97 || c.index == 98 ? 1 : 0);
+				if(m.contains(table + j * 20 + 16)) m.write<std::uint8_t>(table + j * 20 + 16, lock ? 1 : 0);
 			return c.args;
 		}
 
@@ -4939,6 +5071,19 @@ namespace openrayman::game
 			auto data = actor_part(c.vm, self, actor_field::data_3d);
 			auto table = data ? safe_u32(m, data + 0x90) : 0;
 			auto part = table ? safe_u32(m, table + (channel.word() & 0xffffu) * 20) : 0;
+			if(!table)
+			{
+				const auto id = std::uint16_t(channel.word());
+				if(!data || id >= 255) return c.args;
+				auto& draw = c.vm.edit_channel_appearance(self, std::int16_t(id));
+				if(c.index == 14)
+				{
+					draw.transparent = setting.as_float() != 0;
+					if(!*draw.transparent) draw.alpha.reset();
+				}
+				else draw.alpha = std::clamp(setting.as_float() / 255.0f, 0.0f, 1.0f);
+				return c.args;
+			}
 			if(!part || !m.contains(part + 0x38, 4)) return c.args;
 			if(c.index == 14)
 			{
@@ -5954,20 +6099,24 @@ namespace openrayman::game
 			auto self = c.vm.target(c.self, true); auto& m = c.vm.memory();
 			value angle, pivot, channel; bool part_rotation = c.index >= 221;
 			std::uint32_t part = 0, data = 0;
+			std::optional<posed_channel> posed;
+			std::uint8_t id = 0;
 			if(part_rotation)
 			{
-				next_arg(c, channel); auto id = std::uint8_t(channel.word());
+				next_arg(c, channel); id = std::uint8_t(channel.word());
 				if(id == 0xff) return c.vm.skip(c.args);
 				next_arg(c, angle);
 				data = actor_part(c.vm, self, actor_field::data_3d);
 				auto table = data ? safe_u32(m, data + 0x90) : 0;
-				part = table ? safe_u32(m, table + id * 20u) : 0;
-				if(!part) return c.args;
+				if(table) part = safe_u32(m, table + id * 20u);
+				else posed = c.vm.posed_part(self, id);
 			}
 			else { next_arg(c, angle); next_arg(c, pivot); }
-			auto t = part_rotation ? safe_u32(m, part + 0x24) : transform_of(c.vm, self);
-			if(!t || !m.contains(t, 0x58)) return c.args;
-			vec3 axes[3] = { read3(m, t + 0x10), read3(m, t + 0x1c), read3(m, t + 0x28) };
+			auto t = part_rotation ? safe_u32(m, part ? part + 0x24 : 0) : transform_of(c.vm, self);
+			if(!posed && (!t || !m.contains(t, 0x58))) return c.args;
+			vec3 axes[3];
+			for(unsigned i = 0; i < 3; ++i)
+				axes[i] = posed ? normalised(channel_axis(posed->world, i)) : read3(m, t + 0x10 + i * 12);
 			const vec3 previous[3] = {axes[0], axes[1], axes[2]};
 			auto before = part_rotation ? vec3{} : touch_world(m, t, vec_of(pivot));
 			unsigned axis = c.index - (part_rotation ? 221 : 168);
@@ -5976,6 +6125,20 @@ namespace openrayman::game
 			auto i = (axis + 1) % 3, j = (axis + 2) % 3;
 			auto u = axes[i], v = axes[j];
 			for(unsigned k = 0; k < 3; ++k) { axes[i][k] = cs*u[k] + sn*v[k]; axes[j][k] = cs*v[k] - sn*u[k]; }
+			if(posed)
+			{
+				if(const auto inverse = posed->parent.inverse())
+				{
+					auto rotated = posed->world;
+					for(unsigned col = 0; col < 3; ++col)
+					{
+						const float scale = length(channel_axis(rotated, col));
+						for(unsigned row = 0; row < 3; ++row) rotated.m[row][col] = axes[col][row] * scale;
+					}
+					c.vm.edit_channel(self, id, *inverse * rotated);
+				}
+				return c.args;
+			}
 			set_axes(m, t, axes[0], axes[1], axes[2]);
 			if(part_rotation)
 			{
@@ -6636,11 +6799,11 @@ namespace openrayman::game
 			return c.vm.assign(c.self, c.args, value::vector(m.f32(base + 0x1FC), m.f32(base + 0x200), m.f32(base + 0x204)));
 		}
 
-		// 102, 103 (0x468B10 -> 0x4195A0): hide (102) or show (103) one part of the actor, or all of
+		// 102, 103 (0x468B10 -> 0x4195A0): show (102) or hide (103) one part of the actor, or all of
 		// them for 0xFFFF. Parts: 3D data +0x90, count +0x94, 0x14 bytes each: transform object at +0;
 		// show/hide prefers the visible object at +4, falling back to +0 (0x4195A0). The flag is
-		// kept at +0x11; hiding clears bits 0, 1 and 7 of the part's
-		// super object flags (+0x30), showing sets them.
+		// kept at +0x11; showing clears bits 0, 1 and 7 of the part's
+		// super object flags (+0x30), including the draw-suppression bit.
 		std::uint32_t show_parts(call& c)
 		{
 			std::uint32_t self = c.vm.target(c.self, true);
@@ -6649,20 +6812,27 @@ namespace openrayman::game
 			live_memory& m = c.vm.memory();
 			std::uint32_t data = actor_part(c.vm, self, actor_field::data_3d);
 			std::uint32_t parts = data && m.contains(data + 0x90, 8) ? m.u32(data + 0x90) : 0;
+			const bool hide = c.index == 103;
+			const auto index = std::uint16_t(which.as_int());
 			if(!parts)
+			{
+				if(!data) return c.args;
+				if(index == 0xFFFF)
+					c.vm.set_channels_hidden(self, hide);
+				else if(index < 255)
+					c.vm.edit_channel_appearance(self, std::int16_t(index)).hidden = hide;
 				return c.args;
+			}
 			std::uint32_t count = m.u32(data + 0x94);
-			std::uint8_t hide = c.index == 102;
-			std::uint16_t index = std::uint16_t(which.as_int());
 			auto apply = [&](std::uint32_t entry) {
 				if(!m.contains(entry, 0x14))
 					return;
-				m.write<std::uint8_t>(entry + 0x11, hide);
+				m.write<std::uint8_t>(entry + 0x11, !hide);
 				std::uint32_t part = m.u32(entry + 4) ? m.u32(entry + 4) : m.u32(entry);
 				if(part && m.contains(part + 0x30, 4))
 				{
 					std::uint32_t flags = m.u32(part + 0x30);
-					m.write<std::uint32_t>(part + 0x30, hide ? flags & ~0x83u : flags | 0x83u);
+					m.write<std::uint32_t>(part + 0x30, hide ? flags | 0x83u : flags & ~0x83u);
 				}
 			};
 			if(index != 0xFFFF)

@@ -294,8 +294,9 @@ them a look later) get no shadow yet.
   that actor resets. This follows our own reading of 0x418340 and the level's scripts;
   no executable code was copied. The exe's 0x41A610 skips pose writes for channels
   whose table byte +0x10 is set; 0x419530 changes that byte and reset mode 4 clears
-  it. Bast_20's laser node 8 sets it with procedure 97. Our fallback does not yet
-  model that gating on other animation transitions. Node 66 has 58 actor collision
+  it. Bast_20's laser node 8 sets it with procedure 97. The table-less pose keeps
+  the part's local transform while this byte is set and continues reading the
+  current frame's object choice and hierarchy. Node 66 has 58 actor collision
   triangles; the posed physical parts must follow the same channel adjustments as the
   visible parts. This count and movement were checked with the installed level data.
 

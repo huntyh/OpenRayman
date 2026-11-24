@@ -237,35 +237,20 @@ namespace openrayman
 		}
 	}
 
-	void pose_actor(const actor_set::entry& actor, const animation_bank& bank, double frame, std::vector<posed_part>& out,
-		const channel_positions& positions, const channel_positions& scales, const channel_positions& moves)
+	std::vector<posed_channel> pose_channels(const actor_set::entry& actor, const animation_bank& bank, double frame,
+		const channel_positions& positions, const channel_positions& scales, const channel_positions& moves,
+		const channel_transforms& transforms)
 	{
-		auto add = [&](std::size_t object, const affine& world) {
-			if(object >= actor.meshes.size() || !actor.meshes[object])
-				return;
-			affine placed = world;
-			if(const auto& scale = actor.scales[object])
-			{
-				for(int r = 0; r < 3; r++)
-					for(int c = 0; c < 3; c++)
-						placed.m[r][c] *= (*scale)[c];
-			}
-			out.push_back({ actor.node, *actor.meshes[object], placed });
-		};
-
-		if(!actor.animation)
-		{
-			add(0, actor.world);
-			return;
-		}
+		if(!actor.animation) return {};
 		std::vector<channel_pose> channels = pose(bank, *actor.animation, frame);
-		std::vector<affine> worlds(channels.size());
+		std::vector<posed_channel> result(channels.size());
 		std::vector<std::uint8_t> visited(channels.size());
 		// Our smoothing, only AFTER a switch (a loop's restart or a state change, set by the engine):
 		// fade out of the pose drawn before it, in the actor's own space so the two animations' part
 		// hierarchies need not match. Never ahead of a switch (a seam that glided into frame 0 early
 		// showed a pose that never came: Jail_20, card 97). Not with script-placed parts.
-		if(actor.blend > 0 && positions.empty() && scales.empty() && moves.empty() && actor.blend_animation < bank.animations.size())
+		if(actor.blend > 0 && positions.empty() && scales.empty() && moves.empty() &&
+			transforms.empty() && actor.blend_animation < bank.animations.size())
 		{
 			const std::vector<channel_pose> before = pose(bank, actor.blend_animation, actor.blend_frame);
 			const std::vector<affine> from = actor_space(before), to = actor_space(channels);
@@ -281,18 +266,20 @@ namespace openrayman
 						for(int k = 0; k < 4; k++)
 							blended.m[r][k] += (old.m[r][k] - blended.m[r][k]) * w;
 				}
-				worlds[c] = actor.world * blended;
+				result[c] = { channels[c], actor.world, actor.world * blended };
 				visited[c] = 2;
 			}
 		}
 		// Resolve parents first, including hidden channels. A placed parent carries its children
 		// with it, while each child's own placement can replace its final world position.
 		auto resolve = [&](auto&& resolve, std::size_t c) -> affine {
-			if(visited[c] == 2) return worlds[c];
+			if(visited[c] == 2) return result[c].world;
 			if(visited[c] == 1) return actor.world; // malformed hierarchy cycle
 			visited[c] = 1;
 			affine parent = channels[c].parent ? resolve(resolve, *channels[c].parent) : actor.world;
 			affine local = channels[c].local;
+			if(auto t = transforms.find(channels[c].id); t != transforms.end())
+				local = t->second;
 			// A scale the scripts set on the part (procedure 231) replaces the animation's along the
 			// part's own axes (0x445F90 rebuilds the axes from the rotation x the new scale), and its
 			// children follow. Multiplying it in made the Bast_20 beams 0.53 to 0.66 too short.
@@ -304,30 +291,76 @@ namespace openrayman
 					for(int r = 0; r < 3; r++)
 						local.m[r][k] *= s->second[std::size_t(k)] / length;
 				}
-			// A move the scripts added up in the part's own frame (procedure 219).
+			affine world = parent * local;
+			// The local argument to procedure 219 uses the actor's axes (0x46B7E1).
+			bool moved = false;
 			if(auto mv = moves.find(channels[c].id); mv != moves.end())
+			{
 				for(int r = 0; r < 3; r++)
-					local.m[r][3] += local.m[r][0] * mv->second[0] + local.m[r][1] * mv->second[1] + local.m[r][2] * mv->second[2];
-			worlds[c] = parent * local;
+					for(int axis = 0; axis < 3; axis++)
+						world.m[r][3] += actor.world.m[r][axis] * mv->second[axis];
+				moved = true;
+			}
 			if(auto p = positions.find(channels[c].id); p != positions.end())
-				for(std::size_t axis = 0; axis < 3; ++axis) worlds[c].m[axis][3] = p->second[axis];
+			{
+				for(std::size_t axis = 0; axis < 3; ++axis) world.m[axis][3] = p->second[axis];
+				moved = true;
+			}
+			if(moved)
+				if(const auto inverse = parent.inverse())
+					local = *inverse * world;
+			result[c] = { channels[c], parent, world };
+			result[c].sample.local = local;
 			visited[c] = 2;
-			return worlds[c];
+			return world;
 		};
 		for(std::size_t c = 0; c < channels.size(); c++)
+			resolve(resolve, c);
+		return result;
+	}
+
+	void pose_actor(const actor_set::entry& actor, const animation_bank& bank, double frame, std::vector<posed_part>& out,
+		const channel_positions& positions, const channel_positions& scales, const channel_positions& moves,
+		const channel_transforms& transforms, const channel_draws& draws, std::optional<bool> actor_transparent, float alpha_level)
+	{
+		const float alpha = actor_transparent.value_or(false) ? alpha_level : 1;
+		auto add = [&](std::size_t object, affine world, float opacity) {
+			if(object >= actor.meshes.size() || !actor.meshes[object] || opacity <= 0)
+				return;
+			if(const auto& scale = actor.scales[object])
+				for(int r = 0; r < 3; r++)
+					for(int c = 0; c < 3; c++)
+						world.m[r][c] *= (*scale)[c];
+			out.push_back({ actor.node, *actor.meshes[object], world });
+			out.back().alpha = opacity;
+		};
+		if(!actor.animation)
 		{
-			if(!channels[c].object)
+			add(0, actor.world, alpha);
+			return;
+		}
+		for(const auto& [part, parent, world] : pose_channels(actor, bank, frame, positions, scales, moves, transforms))
+		{
+			if(!part.object || draws.hides(part.id))
 				continue;
-			std::size_t object = *channels[c].object;
-			if(channels[c].morph && channels[c].morph->amount >= 100)
-				object = channels[c].morph->target;
-			const auto before = out.size();
-			add(object, resolve(resolve, c));
-			if(channels[c].morph && channels[c].morph->amount < 100 && out.size() != before &&
-				channels[c].morph->target < actor.meshes.size() && actor.meshes[channels[c].morph->target])
+			const bool authored_alpha = actor_transparent == false && part.opacity != 0xFF;
+			bool transparent = actor_transparent.value_or(false) || authored_alpha;
+			float level = authored_alpha ? part.opacity / 255.0f : alpha_level;
+			if(auto draw = draws.parts.find(part.id); draw != draws.parts.end())
 			{
-				out.back().morph_mesh = *actor.meshes[channels[c].morph->target];
-				out.back().morph_amount = channels[c].morph->amount;
+				transparent = draw->second.transparent.value_or(transparent);
+				level = draw->second.alpha.value_or(level);
+			}
+			std::size_t object = *part.object;
+			if(part.morph && part.morph->amount >= 100)
+				object = part.morph->target;
+			const auto before = out.size();
+			add(object, world, transparent ? level : 1);
+			if(part.morph && part.morph->amount < 100 && out.size() != before &&
+				part.morph->target < actor.meshes.size() && actor.meshes[part.morph->target])
+			{
+				out.back().morph_mesh = *actor.meshes[part.morph->target];
+				out.back().morph_amount = part.morph->amount;
 			}
 		}
 	}

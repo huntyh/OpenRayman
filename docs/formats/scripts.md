@@ -897,9 +897,10 @@ identify the observations, not source code to copy.
   or the first box corner at that position, keeping a box's extent. Procedure 420
   (0x471A90 -> 0x41E6C0) replaces kind-1 sphere radius. Ours invalidates the surface
   cache; native cached normals/bounds are not used by our zone tests.
-- Functions 211/212/213 share 0x478AA0 with 210: local part position, world scale
-  lengths, world minus-Y direction. Verified the second switch's mapping in executable
-  table 0x478DD8. Like 210, channel 255 returns zero without selecting a part.
+- Functions 211/212/213 share 0x478AA0 with 210: local part position, local scale
+  lengths and minus-Y direction. 213 takes a second argument, zero for local or
+  nonzero for world. Verified both dispatch tables at 0x478D88 and 0x478DD8.
+  Channel 255 returns zero and skips any remaining argument.
 - Conditions 38..40 (0x48A6F0 -> 0x4831D0/0x483210/0x483260) ask whether a list
   contains the named actor / an actor of a model / an actor of a family.
 - Procedure 340 (0x46E2A0 -> 0x417AA0) stores the low byte in collision +0x40.
@@ -956,9 +957,9 @@ identify the observations, not source code to copy.
   No route clears the existing path; absent cursor/graph returns 0 without changing it.
 
 - Procedures 97/98/99/216 (0x468970 -> 0x419530) change the running actor's channel
-  entry byte +0x10 (20-byte table at 3D data +0x90, count +0x94): enable one,
-  enable the first N, disable one, disable all. Index 0xFFFF means all channels.
-  These store the native channel state; downstream per-part update gating is not added here.
+  entry byte +0x10 (20-byte table at 3D data +0x90, count +0x94). They respectively
+  give scripts control of one or the first N channels, or return one or all
+  channels to animation control. 0xFFFF selects all for 97 and 99.
 - Function 148 (0x477F90 -> 0x40FE50) returns the current state's animation frame count
   (u16 at the animation reference's start).
 - Function 118 (0x477A80) returns the waypoint at the cheapest outgoing link sharing a
@@ -993,8 +994,8 @@ identify the observations, not source code to copy.
 Procedure **218** (`0x46AB20`, argument branch `0x46AFF0`, position write
 `0x46B846`, shared tail `0x46B8B4`) takes a vector, an unsigned-byte channel
 number and flags. Channel 255 skips the remaining argument without evaluating it.
-With flag bit 0 clear, the vector is a point in the target actor's frame; with
-bit 0 set it is already a world point. The chosen part keeps its global rotation
+With the low byte zero, the vector is a point in the target actor's frame. A
+nonzero byte means the point is already in world space. The chosen part keeps its global rotation
 and scale and takes the new position. The exe stamps the part's super object
 `+0x28`, rebuilds its local transform from its parent (`0x45C030`), refreshes
 children (`0x45C170`) and sets 3D data `+0xFC` to 1. Missing parts do nothing;
@@ -1010,17 +1011,13 @@ optional visible super object: show/hide (`0x4195A0`, procedures 102/103) prefer
 that pointer and falls back to `+0`. Placement and position queries use `+0`
 unconditionally. These are distinct operations, not contradictory field layouts.
 
-OpenRayman poses from the animation bank rather than allocating these runtime
-part objects. The interpreter therefore records per-actor channel-ID world
-positions and the tick on which each actor's placements were made. Only the
-current tick's placements reach `pose_actor`; an unplaced next tick restores
-the normal animation. Posing resolves parents first, replaces only each placed
-channel's world translation, then composes children from that world matrix.
-Hidden parent channels still carry their children. An explicit child placement
-wins over its parent's translation. The renderer passes the current placements
-for the actor; reset/removal clears them. If a native part table exists, 218
-also writes its selected part's global position and frame stamp. With no table,
-only IDs present in the actor's current animation are accepted.
+The interpreter stores positions by actor and channel ID. The shared pose
+resolver applies each placement in world space for the current tick and
+composes descendants from the resulting matrix, even when the placed channel
+is hidden. An explicitly placed child can override its inherited translation.
+On a script-controlled channel, 218 also saves the equivalent parent-local
+transform. That transform survives the next tick and follows the parent.
+Reset or removal clears the channel's state.
 
 Learn_31 node 8 stores a history of head positions and places channels 3..8 at
 positions from 3, 6, 9, 12, 15 and 18 ticks earlier. Thus its six trailing segments
@@ -1045,10 +1042,85 @@ the collide material, whose flags are the u16 at `+2` (`0x42DB70`, `0x42DB30`,
 `0x42DE00`, `0x42DDD0`). A missing zone or actor returns false. The mutual
 custom-bit 0x8 / collision-set `+0x42` bit 0x40 exclusions belong to the sector
 walk in `0x40CD30` (procedure 22); the direct two-actor `0x40D350` call does not
-apply that walk's exclusions. Both conditions reuse our existing sphere/sphere
-and sphere/box overlap helpers; the pre-existing box/box omission remains an
-implementation limitation. Node 8's contact reflex uses condition 19 with zone
+apply that walk's exclusions. Both conditions reuse our existing sphere/sphere,
+sphere/box and box/box overlap helpers. Node 8's contact reflex uses condition 19 with zone
 1 and mask 1, then sends Rayman collision events through procedures 232..234.
+
+### Animated part handlers in the PC scripts
+
+The GOG survey counts call sites once per AI model per level. It covers all 70
+DSB levels, including each scene model's behaviour rules, reflexes, schedules
+and macros. Shared Fix models appear in each level. The scan is static and
+covers models read by `read_brains` from the scene tree. A spawnable template
+whose model has no actor in that tree falls outside this count. Run
+`ortool brain "<game folder>" all` with `ORTOOL_HANDLER_USAGE=1` to repeat it.
+
+| Handler | Sites | Levels | Where |
+| --- | ---: | ---: | --- |
+| Procedure 102 | 1555 | 70 | All 70 |
+| Function 210 | 1019 | 70 | All 70 |
+| Procedure 218 | 715 | 70 | All 70 |
+| Procedure 103 | 511 | 70 | All 70 |
+| Procedure 219 | 402 | 17 | Bast_10, Bast_20, Cask_30, Chase_10, Chase_22, Earth_10, GLob_20, Learn_31, Learn_40, Learn_60, Morb_10, Nave_20, Plum_00, Rodeo_10, Rodeo_40, Water_10, Whale_00 |
+| Function 211 | 142 | 70 | All 70 |
+| Procedure 97 | 113 | 16 | Bast_20, Bast_22, Earth_10, Earth_20, Earth_30, GLob_10, GLob_20, Helic_10, Learn_31, Mapmonde, Morb_10, Plum_00, Plum_10, Seat_10, Vulca_10, Water_10 |
+| Procedure 158 | 18 | 13 | Bast_20, Bast_22, Cask_10, Cask_30, Morb_10, Plum_00, Plum_10, Rodeo_40, Seat_10, Seat_11, Vulca_10, Water_10, Whale_00 |
+| Procedure 14 | 12 | 4 | Bast_10, Mine_10, Morb_20, Plum_20 |
+| Procedure 16 | 10 | 5 | Mine_10, Morb_20, Plum_20, Seat_10, Seat_11 |
+| Function 213 | 6 | 2 | Seat_10, Vulca_10 |
+| Procedure 99 | 3 | 3 | Earth_20, Earth_30, Morb_20 |
+| Procedure 219 world | 3 | 1 | Plum_00 |
+| Procedure 221 | 3 | 2 | Plum_00, Seat_10 |
+| Procedure 222 | 3 | 1 | Plum_00 |
+| Procedure 223 | 2 | 1 | Seat_10 |
+| Procedure 216 | 1 | 1 | Morb_10 |
+| Procedure 217 | 1 | 1 | Seat_10 |
+| Function 212 | 0 | 0 | None |
+| Procedure 98 | 0 | 0 | None |
+| Condition 11 | 0 | 0 | None |
+| Condition 20 | 0 | 0 | None |
+
+All 402 procedure 219 sites have a literal third argument. A nonzero low byte
+adds the vector in world axes. A zero byte rotates and scales it by the **actor's**
+transform before adding it to the part's current world position (`0x46B7E1`).
+The three world-space sites are included in the 402 total.
+
+The table-less pose resolves the channel and its parents from the animation
+bank before applying the current overrides. Rendering, functions 210–213,
+procedure 158 and part-attached collision queries share this composition.
+Procedure 158 copies the source part's full world transform.
+
+- Procedures 102 and 103 show and hide respectively (`0x468B10`, `0x4195A0`,
+  `0x419580`). The table's initial +0x11 byte is 1 (`0x4194D0`). Procedure 102
+  writes 1 and clears super-object flag 0x2 among others, allowing the part to
+  draw. 103 writes 0 and sets the flag. The channel's transform remains available
+  to descendants and scripts.
+- Procedure 14 (`0x472450`) selects whether the part uses transparency. Turning
+  it off also releases the explicit opacity set by procedure 16. Procedure 16
+  sets opacity on a 0–255 scale. `0x40E0D0` also applies the animated object
+  choice's opacity when the actor's draw flags carry 0x8. The renderer uses the
+  resulting part's opacity in its blended pass.
+- Procedure 217 aims the part's minus-Y axis (`0x46B3D6`). Procedures 221,
+  222 and 223 turn it about its own X, Y or Z axis (`0x46B240`). The interpreter
+  stores those edits in parent-local space. An unlocked edit lasts through the
+  current script tick. The script-controlled local transform survives across
+  frames until the channel returns to animation control.
+- The byte at entry +0x10 is a transform write gate. `0x41A610` skips the
+  keyframe's local-matrix write when it is nonzero, while `0x40E0D0` still
+  updates the chosen object, its visibility and its opacity. The table-less
+  implementation keeps the local transform and continues sampling that object
+  data and the hierarchy.
+- Condition 11 (`0x489D60` → `0x40D7A0` → `0x40D290`) tests the other actor's
+  origin in kind-0 geometry in the part's frame. Condition 20
+  (`0x489EE0` → `0x40D350` → `0x40D290`) tests overlap and the requested
+  material flags against kind-2 geometry. Geometry comes from the selected
+  physical object in the active object list. If the companion channel at
+  index +0x8000 supplies it, the requested channel still supplies the frame.
+
+Sources are our own reading of the PC executable's disassembly and Ghidra
+exports at the addresses above, plus counts from the installed GOG script data.
+The layout and semantics were reimplemented in OpenRayman. No executable code
+was copied.
 
 ### Where this came from
 
@@ -1256,7 +1328,7 @@ Where this came from: own reading of the executable decompilation, guided by the
 
 ### Batch 23 handlers
 
-Where this came from: own reading of the executable at the addresses shown, guided by the helper notes. No executable code copied. Part transforms use the port's existing channel-placement model; local matrix and descendant refresh are not yet reproduced. Display enumeration, applying mode changes and saving the display profile are not connected to the host.
+Where this came from: own reading of the executable at the addresses shown, guided by the helper notes. No executable code copied. Display enumeration, applying mode changes and saving the display profile are not connected to the host.
 
 - Procedure 91 (0x467970 case 0x5B): invalidate the actor's current frame stamp and its tree's matrix stamps.
 - Procedure 342 (0x46E2A0 case 0x156): set the animation limit and reset its signed counter when reached.

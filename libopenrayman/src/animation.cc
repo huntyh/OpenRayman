@@ -415,6 +415,7 @@ namespace openrayman
 
 			channel_pose p;
 			p.id = channel.id;
+			p.opacity = object.opacity;
 			if(!object.invisible())
 				p.object = object.object;
 			for(std::size_t i = 0; i < a.morphs; i++)

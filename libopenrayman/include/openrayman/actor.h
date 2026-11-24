@@ -106,18 +106,48 @@ namespace openrayman
 		affine world;
 		std::optional<std::size_t> morph_mesh;
 		std::uint8_t morph_amount = 0;
+		float alpha = 1;
 	};
 
 	// Appends an actor's parts at a frame of its current animation (see pose()). Actors without an
 	// animation show their first object, if they have one.
 	// Script placements are world points keyed by channel id (not animation array index).
 	using channel_positions = std::map<std::int16_t, vec3>;
+	using channel_transforms = std::map<std::int16_t, affine>;
+	struct channel_draw
+	{
+		std::optional<bool> hidden;
+		std::optional<bool> transparent;
+		std::optional<float> alpha;
+	};
+	struct channel_draws
+	{
+		bool hidden = false;
+		std::map<std::int16_t, channel_draw> parts;
+		bool hides(std::int16_t id) const
+		{
+			const auto found = parts.find(id);
+			return found == parts.end() ? hidden : found->second.hidden.value_or(hidden);
+		}
+	};
+
+	struct posed_channel
+	{
+		channel_pose sample;
+		affine parent;
+		affine world;
+	};
+	std::vector<posed_channel> pose_channels(const actor_set::entry& actor, const animation_bank& bank, double frame,
+		const channel_positions& positions = {}, const channel_positions& scales = {}, const channel_positions& moves = {},
+		const channel_transforms& transforms = {});
 
 	// How far apart two poses are: the largest distance between the actor-space positions of the
 	// channels both animations have (by channel id), parents applied. Infinite when they share none.
 	float pose_gap(const animation_bank& bank, std::uint16_t a, double a_frame, std::uint16_t b, double b_frame);
 	void pose_actor(const actor_set::entry& actor, const animation_bank& bank, double frame, std::vector<posed_part>& out,
-		const channel_positions& positions = {}, const channel_positions& scales = {}, const channel_positions& moves = {});
+		const channel_positions& positions = {}, const channel_positions& scales = {}, const channel_positions& moves = {},
+		const channel_transforms& transforms = {}, const channel_draws& draws = {},
+		std::optional<bool> actor_transparent = std::nullopt, float alpha_level = 1);
 
 	// Geometry of every actor in the dynamic world, posed at the first frame of its current
 	// animation.

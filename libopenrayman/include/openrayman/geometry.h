@@ -143,6 +143,7 @@ namespace openrayman
 		static affine from(const transform& t);
 		affine operator*(const affine& other) const;
 		vec3 apply(const vec3& v) const;
+		std::optional<affine> inverse() const;
 		// How much the matrix scales sizes, on average over the three axes: sprites are sized by it.
 		float uniform_scale() const;
 		bool operator==(const affine&) const = default;

@@ -313,6 +313,28 @@ namespace openrayman
 		return out;
 	}
 
+	std::optional<affine> affine::inverse() const
+	{
+		affine result;
+		for(int row = 0; row < 3; ++row)
+		{
+			const int j = (row + 1) % 3, k = (row + 2) % 3;
+			for(int col = 0; col < 3; ++col)
+			{
+				const int u = (col + 1) % 3, v = (col + 2) % 3;
+				result.m[row][col] = m[u][j] * m[v][k] - m[u][k] * m[v][j];
+			}
+		}
+		const float det = m[0][0] * result.m[0][0] + m[1][0] * result.m[0][1] + m[2][0] * result.m[0][2];
+		if(det == 0 || !std::isfinite(det)) return std::nullopt;
+		for(auto& row : result.m)
+		{
+			for(int col = 0; col < 3; ++col) row[col] /= det;
+			row[3] = -(row[0] * m[0][3] + row[1] * m[1][3] + row[2] * m[2][3]);
+		}
+		return result;
+	}
+
 	float affine::uniform_scale() const
 	{
 		float det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])

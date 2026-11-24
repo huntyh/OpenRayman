@@ -204,7 +204,7 @@ namespace openrayman::game
 			m_surface_cache.actors.erase(actor);
 			m_surface_cache.clock.reset();
 		}
-		// Procedure 219 without a part table: moves in the part's own frame, added up and kept.
+		// Procedure 219 without a part table: moves in the actor's frame, added up and kept.
 		void move_channel(std::uint32_t actor, std::int16_t channel, const vec3& by)
 		{
 			auto& moved = m_channel_moves[actor].positions[channel];
@@ -230,9 +230,21 @@ namespace openrayman::game
 			auto p = m_channel_placements.find(actor);
 			return p != m_channel_placements.end() && p->second.tick == m_ticks ? p->second.positions : empty;
 		}
+		std::vector<posed_channel> posed_channels(std::uint32_t actor) const;
+		std::optional<posed_channel> posed_part(std::uint32_t actor, std::int16_t id) const;
+		bool channel_locked(std::uint32_t actor, std::int16_t id) const;
+		void lock_channel(std::uint32_t actor, std::int16_t id, bool lock, const affine& local);
+		void unlock_channel(std::uint32_t actor, std::int16_t id);
+		void unlock_channels(std::uint32_t actor);
+		void edit_channel(std::uint32_t actor, std::int16_t id, const affine& local);
+		const channel_transforms& edited_channels(std::uint32_t actor) const;
+		const channel_draws& channel_appearance(std::uint32_t actor) const;
+		channel_draw& edit_channel_appearance(std::uint32_t actor, std::int16_t id) { return m_channel_draws[actor].parts[id]; }
+		void set_channels_hidden(std::uint32_t actor, bool hidden);
 		// Call once per tick (1/60 s), before the actors think.
 		void next_tick()
 		{
+			expire_channel_edits();
 			m_oxygen_refill_source = 0;
 			std::uint32_t before = m_clock;
 			m_ticks++;
@@ -605,6 +617,11 @@ namespace openrayman::game
 		bool m_paused = false;
 		struct channel_placement { std::uint64_t tick = 0; channel_positions positions; };
 		std::map<std::uint32_t, channel_placement> m_channel_placements, m_channel_scales, m_channel_moves;
+		void clear_channel_overrides(std::uint32_t actor);
+		void expire_channel_edits();
+		std::map<std::uint32_t, channel_transforms> m_channel_transforms;
+		std::map<std::uint32_t, channel_draws> m_channel_draws;
+		std::set<std::pair<std::uint32_t, std::int16_t>> m_locked_channels, m_channel_edits;
 		std::uint32_t m_frame_ms = 16;
 		game::particles m_particles;
 		game::screen_text m_screen_text;

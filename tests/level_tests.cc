@@ -1635,6 +1635,43 @@ TEST_CASE("conditions 19 and 20 test kind-2 zones, material masks and the target
 	f.m.write<std::uint8_t>(list + 0xE, 0); CHECK_FALSE(test(19, 1, 1));
 	f.m.write<std::uint8_t>(list + 0xE, 2);
 	f.m.write<std::uint8_t>(standard + 0x29, 0); CHECK_FALSE(test(20, 0, 0));
+
+	// The same geometry can be selected by an animation channel without a native part table.
+	animation_bank bank;
+	bank.animations.emplace_back();
+	bank.animations[0].frames = 1;
+	bank.animations[0].channels = 1;
+	bank.frames.resize(1);
+	bank.channels.emplace_back();
+	bank.channels[0].vector = 1;
+	bank.ntto_choices = {0};
+	bank.objects = {{0, 0}};
+	bank.vectors = {{1, 1, 1}, {0, 0, 0}};
+	bank.quaternions = {{0, 0, 0, 1}};
+	bank.frame_keys = {0};
+	bank.keyframes.emplace_back();
+	bank.keyframes[0].position_vector = 1;
+	bank.keyframes[0].flags = 0x80;
+	f.vm.set_animations(&bank);
+	auto state = f.m.allocate(0x2C), reference = f.m.allocate(0x20), object_list = f.m.allocate(0x14);
+	auto entry = f.m.allocate(0x14);
+	f.m.write<std::uint32_t>(f.data + 0x90, 0);
+	f.m.write(f.data + 4, state); f.m.write(state + 4, reference);
+	f.m.write(f.data + 0x10, object_list); f.m.write(object_list + 4, entry);
+	f.m.write<std::uint16_t>(object_list + 0xC, 1);
+	f.m.write(entry + 4, object); f.m.write(geometry + 4, zone);
+	f.m.write(actor + 0x14, f.collision);
+	f.m.write<std::uint8_t>(standard + 0x29, 4);
+	auto contains = [&] { return f.condition(11, {f.me(), f.integer(0), f.object(other)}); };
+	CHECK(contains());
+	CHECK(test(20, 0, 5));
+	CHECK_FALSE(test(20, 0, 3));
+	f.procedure(218, {game::value::vector(5, 0, 0), f.integer(0), f.integer(1)});
+	CHECK_FALSE(contains());
+	CHECK_FALSE(test(20, 0, 5));
+	f.m.write<float>(tb + 4, 5);
+	CHECK(contains());
+	CHECK(test(20, 0, 5));
 }
 
 TEST_CASE("real data: Learn_31 dust creature places six distinct trailing channels")
@@ -1922,13 +1959,18 @@ TEST_CASE("handler census: part positions, scale and direction use the chosen tr
 	f.m.write<std::uint32_t>(world, 4);
 	f.m.write(world + 0x10, vec3{0, 1, 0}); f.m.write(world + 0x1C, vec3{-1, 0, 0}); f.m.write(world + 0x28, vec3{0, 0, 1});
 	f.m.write(world + 0x34, vec3{0, 2, 0}); f.m.write(world + 0x40, vec3{-3, 0, 0}); f.m.write(world + 0x4C, vec3{0, 0, 4});
+	f.m.write<std::uint32_t>(local, 4);
+	f.m.write(local + 0x10, vec3{1, 0, 0}); f.m.write(local + 0x1C, vec3{0, 1, 0}); f.m.write(local + 0x28, vec3{0, 0, 1});
+	f.m.write(local + 0x34, vec3{5, 0, 0}); f.m.write(local + 0x40, vec3{0, 6, 0}); f.m.write(local + 0x4C, vec3{0, 0, 7});
 	CHECK(f.function(1).words == game::value::vector(10, 20, 30).words);
 	CHECK(f.function(210, { f.integer(1) }).words == game::value::vector(10, 20, 30).words);
 	CHECK(f.function(211, { f.integer(1) }).words == game::value::vector(1, 2, 3).words);
-	CHECK(f.function(212, { f.integer(1) }).words == game::value::vector(2, 3, 4).words);
-	auto forward = f.function(213, { f.integer(1) });
+	CHECK(f.function(212, { f.integer(1) }).words == game::value::vector(5, 6, 7).words);
+	auto forward = f.function(213, { f.integer(1), f.integer(1) });
 	CHECK(forward.component(0) == 1); CHECK(forward.component(1) == 0); CHECK(forward.component(2) == 0);
-	for(unsigned n : {210, 211, 212, 213}) CHECK(f.function(n, { f.integer(255) }).words == game::value::vector(0, 0, 0).words);
+	CHECK(f.function(213, { f.integer(1), f.integer(0) }).component(1) == -1);
+	for(unsigned n : {210, 211, 212}) CHECK(f.function(n, { f.integer(255) }).words == game::value::vector(0, 0, 0).words);
+	CHECK(f.function(213, { f.integer(255), f.integer(0) }).words == game::value::vector(0, 0, 0).words);
 }
 
 TEST_CASE("handler census: projection and ballistic calculations have exact simple cases")
@@ -4532,6 +4574,153 @@ TEST_CASE("real data: Bast_20 ladder channel moves reset with the actor")
 	place({ 13, 67, -57 });
 	place({ 143.9f, -51.7f, 22.4f });
 	CHECK(vm.moved_channels(ladder).empty());
+}
+
+TEST_CASE("real data: animated part handlers share the Bast_20 pose and draw overrides")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game_data = openrayman::game_data::locate(*dir);
+	REQUIRE(game_data);
+	auto files = load_level_files(*game_data, "Bast_20");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	const auto bank = read_animation_bank(files);
+	const auto actors = read_actors(files.memory, tree, bank);
+	game::live_memory memory(files.memory);
+	const auto rayman = header.placements.at(0).super_object.address();
+	game::interpreter vm(memory, rayman);
+	game::register_handlers(vm);
+	vm.set_animations(&bank);
+
+	// Use a saved parent/child pair with a drawable child from the installed level.
+	const actor_set::entry* selected = nullptr;
+	std::int16_t parent = -1, child = -1;
+	std::uint16_t changed_frame = 0;
+	for(const auto& entry : actors.actors)
+	{
+		if(!entry.animation) continue;
+		const auto frames = bank.animations.at(*entry.animation).frames;
+		if(frames < 2) continue;
+		const auto parts = pose(bank, *entry.animation, 0);
+		const auto later = pose(bank, *entry.animation, frames - 1);
+		for(const auto& part : parts)
+			if(part.id >= 0 && part.id < 255 && part.parent && part.object && *part.object < entry.meshes.size() &&
+				entry.meshes[*part.object] && parts[*part.parent].id >= 0 && parts[*part.parent].id < 255 &&
+				parts[*part.parent].local != later[*part.parent].local)
+			{
+				selected = &entry;
+				parent = parts[*part.parent].id;
+				child = part.id;
+				changed_frame = frames - 1;
+				break;
+			}
+		if(selected) break;
+	}
+	REQUIRE(selected);
+	const auto owner = tree.node(selected->node).at.address();
+	const auto data = memory.u32(vm.actor_of(owner));
+	REQUIRE(memory.u32(data + 0x90) == 0);
+	memory.write<std::uint16_t>(data + game::data_3d::frame, 0);
+	memory.write<std::uint32_t>(data + game::data_3d::elapsed, 0);
+	memory.write<std::uint8_t>(data + game::data_3d::playback_rate, 0);
+	game::set_global_placement(memory, owner, selected->world);
+
+	const auto script = memory.allocate(64);
+	using value = game::value;
+	auto invoke = [&](std::uint32_t self, node_type kind, unsigned number, std::initializer_list<value> args) {
+		memory.write(script, number);
+		memory.write<std::uint8_t>(script + 6, 1);
+		memory.write<std::uint8_t>(script + 7, std::uint8_t(kind));
+		unsigned i = 0;
+		for(auto arg : args)
+		{
+			const auto node = script + 8 + i * 8;
+			memory.write(node, 1000u + i);
+			memory.write<std::uint8_t>(node + 6, 2);
+			memory.write<std::uint8_t>(node + 7, std::uint8_t(node_type::function));
+			vm.on_function(1000u + i++, [arg](game::call& c, value& out) { out = arg; return c.args; });
+		}
+		memory.write<std::uint32_t>(script + 8 + i * 8, 0);
+		memory.write<std::uint8_t>(script + 14 + i * 8, 0);
+		value output;
+		CHECK(vm.eval(self, script, output) == script + 8 + i * 8);
+		return output;
+	};
+	auto procedure = [&](unsigned number, std::initializer_list<value> args) { invoke(owner, node_type::procedure, number, args); };
+	auto function = [&](unsigned number, std::initializer_list<value> args) { return invoke(owner, node_type::function, number, args); };
+	const auto parent_id = value::integer(parent), child_id = value::integer(child);
+	const auto initial = function(210, {child_id});
+	const auto local = function(211, {child_id});
+	const auto initial_parent = vm.posed_part(owner, parent);
+	REQUIRE(initial_parent);
+	procedure(97, {parent_id});
+	memory.write(data + game::data_3d::frame, changed_frame);
+	const auto locked_parent = vm.posed_part(owner, parent);
+	REQUIRE(locked_parent);
+	CHECK(locked_parent->sample.local == initial_parent->sample.local);
+	memory.write<std::uint16_t>(data + game::data_3d::frame, 0);
+	procedure(219, {value::vector(4, -3, 2), parent_id, value::integer(1)});
+	vm.next_tick();
+	const auto moved = function(210, {child_id});
+	CHECK(moved.component(0) == doctest::Approx(initial.component(0) + 4));
+	CHECK(moved.component(1) == doctest::Approx(initial.component(1) - 3));
+	CHECK(moved.component(2) == doctest::Approx(initial.component(2) + 2));
+	CHECK(function(211, {child_id}).words == local.words);
+
+	const auto before_rotation = vm.posed_part(owner, child);
+	REQUIRE(before_rotation);
+	procedure(221, {child_id, value::integer(90)});
+	const auto heading = function(213, {child_id, value::integer(0)});
+	const auto part = vm.posed_part(owner, child);
+	REQUIRE(part);
+	CHECK(part->sample.local != before_rotation->sample.local);
+	for(int axis = 0; axis < 3; ++axis)
+		CHECK(heading.component(axis) == doctest::Approx(-part->sample.local.m[axis][1] /
+			std::sqrt(part->sample.local.m[0][1] * part->sample.local.m[0][1] +
+				part->sample.local.m[1][1] * part->sample.local.m[1][1] + part->sample.local.m[2][1] * part->sample.local.m[2][1])));
+	procedure(231, {child_id, value::vector(2, 3, 4)});
+	const auto scale = function(212, {child_id});
+	for(int axis = 0; axis < 3; ++axis)
+		CHECK(scale.component(axis) == doctest::Approx(axis + 2));
+
+	const auto copy_target = owner == rayman ? tree.node(8).at.address() : rayman;
+	invoke(copy_target, node_type::procedure, 158,
+		{value::of(game::value_type::actor, vm.actor_of(owner)), child_id});
+	const auto copied = game::global_placement(memory, copy_target);
+	REQUIRE(copied);
+	for(int axis = 0; axis < 3; ++axis)
+		CHECK(copied->m[axis][3] == doctest::Approx(moved.component(axis)));
+
+	auto draw = [&] {
+		std::vector<posed_part> parts;
+		pose_actor(*selected, bank, 0, parts, vm.placed_channels(owner), vm.scaled_channels(owner),
+			vm.moved_channels(owner), vm.edited_channels(owner), vm.channel_appearance(owner));
+		return parts;
+	};
+	const auto count = draw().size();
+	REQUIRE(count > 0);
+	procedure(103, {child_id});
+	CHECK(draw().size() == count - 1);
+	const auto hidden = function(210, {child_id});
+	for(int axis = 0; axis < 3; ++axis)
+		CHECK(hidden.component(axis) == doctest::Approx(moved.component(axis)));
+	procedure(102, {child_id});
+	procedure(14, {child_id, value::integer(1)});
+	procedure(16, {child_id, value::integer(64)});
+	const auto faded = draw();
+	CHECK(faded.size() == count);
+	CHECK(std::ranges::count_if(faded, [](const auto& mesh) { return mesh.alpha < 1; }) == 1);
+	CHECK(std::ranges::any_of(faded, [](const auto& mesh) { return mesh.alpha == 64.0f / 255; }));
+	procedure(217, {value::vector(1, 0, 0), child_id, value::integer(1)});
+	CHECK(function(213, {child_id, value::integer(1)}).component(0) == doctest::Approx(1));
+	procedure(99, {parent_id});
+	vm.next_tick();
+	CHECK(function(210, {child_id}).component(0) == doctest::Approx(initial.component(0)));
+	vm.reset_actor(owner);
+	CHECK(vm.edited_channels(owner).empty());
+	CHECK(vm.channel_appearance(owner).parts.empty());
+	CHECK_FALSE(vm.channel_locked(owner, parent));
 }
 
 TEST_CASE("real data: Bast_20 piranhas only catch Rayman in their wake region")

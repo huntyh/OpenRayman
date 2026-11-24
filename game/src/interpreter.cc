@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 
 namespace openrayman::game
 {
@@ -155,7 +156,7 @@ namespace openrayman::game
 	void interpreter::remove(std::uint32_t self, bool mark_removed)
 	{
 		m_removed.insert(self);
-		m_channel_placements.erase(self);
+		clear_channel_overrides(self);
 		m_screen_objects.erase(self);
 		auto actor = actor_of(self);
 		auto standard = actor ? m_memory.u32(actor + 4) : 0;
@@ -1639,13 +1640,130 @@ namespace openrayman::game
 		return !((bits & 0x400000) && (flags & 0x80));
 	}
 
-	void interpreter::reset_actor(std::uint32_t self)
+	const channel_transforms& interpreter::edited_channels(std::uint32_t actor) const
+	{
+		static const channel_transforms empty;
+		const auto found = m_channel_transforms.find(actor);
+		return found == m_channel_transforms.end() ? empty : found->second;
+	}
+
+	const channel_draws& interpreter::channel_appearance(std::uint32_t actor) const
+	{
+		static const channel_draws empty;
+		const auto found = m_channel_draws.find(actor);
+		return found == m_channel_draws.end() ? empty : found->second;
+	}
+
+	bool interpreter::channel_locked(std::uint32_t actor, std::int16_t id) const
+	{
+		return m_locked_channels.contains({actor, id});
+	}
+
+	void interpreter::set_channels_hidden(std::uint32_t actor, bool hidden)
+	{
+		auto& draws = m_channel_draws[actor];
+		draws.hidden = hidden;
+		for(auto& [id, draw] : draws.parts)
+			draw.hidden.reset();
+	}
+
+	void interpreter::unlock_channel(std::uint32_t actor, std::int16_t id)
+	{
+		if(m_locked_channels.erase({actor, id})) m_channel_edits.emplace(actor, id);
+	}
+
+	void interpreter::unlock_channels(std::uint32_t actor)
+	{
+		auto it = m_locked_channels.lower_bound({actor, std::numeric_limits<std::int16_t>::min()});
+		while(it != m_locked_channels.end() && it->first == actor)
+		{
+			m_channel_edits.insert(*it);
+			it = m_locked_channels.erase(it);
+		}
+	}
+
+	void interpreter::edit_channel(std::uint32_t actor, std::int16_t id, const affine& local)
+	{
+		m_channel_transforms[actor][id] = local;
+		for(auto* map : {&m_channel_scales, &m_channel_moves})
+			if(auto found = map->find(actor); found != map->end())
+				found->second.positions.erase(id);
+		if(!channel_locked(actor, id)) m_channel_edits.emplace(actor, id);
+		m_surface_cache.actors.erase(actor);
+		m_surface_cache.clock.reset();
+	}
+
+	void interpreter::lock_channel(std::uint32_t actor, std::int16_t id, bool lock, const affine& local)
+	{
+		if(lock == channel_locked(actor, id)) return;
+		if(lock) m_locked_channels.emplace(actor, id);
+		else m_locked_channels.erase({actor, id});
+		edit_channel(actor, id, local);
+	}
+
+	std::vector<posed_channel> interpreter::posed_channels(std::uint32_t so) const
+	{
+		const auto actor = actor_of(so);
+		if(!m_animations || !actor) return {};
+		const auto data = m_memory.u32(actor);
+		if(!data || !m_memory.contains(data, data_3d::playback_rate + 1)) return {};
+		const auto state_at = m_memory.u32(data + data_3d::current_state);
+		const auto reference = state_at && m_memory.contains(state_at + state::animation, 4)
+			? m_memory.u32(state_at + state::animation) : 0;
+		const auto world = global_placement(m_memory, so);
+		if(!reference || !m_memory.contains(reference + 0x18, 2) || !world) return {};
+		const auto animation = m_memory.read<std::uint16_t>(reference + 0x18);
+		if(animation >= m_animations->animations.size()) return {};
+
+		double frame = m_memory.read<std::uint16_t>(data + data_3d::frame);
+		const auto rate = m_memory.u8(data + data_3d::playback_rate);
+		const auto frames = m_animations->animations[animation].frames;
+		if(rate && frames && !m_memory.u8(data + data_3d::reached_end))
+			frame = std::min(double(m_memory.u32(data + data_3d::elapsed)) * rate / 1000.0, double(frames - 1));
+		actor_set::entry entry;
+		entry.animation = animation;
+		entry.world = *world;
+		return pose_channels(entry, *m_animations, frame, placed_channels(so), scaled_channels(so), moved_channels(so), edited_channels(so));
+	}
+
+	std::optional<posed_channel> interpreter::posed_part(std::uint32_t actor, std::int16_t id) const
+	{
+		const auto parts = posed_channels(actor);
+		const auto found = std::ranges::find_if(parts, [id](const auto& part) { return part.sample.id == id; });
+		return found == parts.end() ? std::nullopt : std::optional{*found};
+	}
+
+	void interpreter::clear_channel_overrides(std::uint32_t self)
 	{
 		m_channel_placements.erase(self);
 		m_channel_moves.erase(self);
 		m_channel_scales.erase(self);
+		m_channel_transforms.erase(self);
+		m_channel_draws.erase(self);
+		std::erase_if(m_locked_channels, [self](const auto& channel) { return channel.first == self; });
+		std::erase_if(m_channel_edits, [self](const auto& channel) { return channel.first == self; });
 		m_surface_cache.actors.erase(self);
 		m_surface_cache.clock.reset();
+	}
+
+	void interpreter::expire_channel_edits()
+	{
+		for(const auto& [actor, id] : m_channel_edits)
+		{
+			if(channel_locked(actor, id)) continue;
+			auto found = m_channel_transforms.find(actor);
+			if(found == m_channel_transforms.end()) continue;
+			found->second.erase(id);
+			if(found->second.empty()) m_channel_transforms.erase(found);
+			m_surface_cache.actors.erase(actor);
+			m_surface_cache.clock.reset();
+		}
+		m_channel_edits.clear();
+	}
+
+	void interpreter::reset_actor(std::uint32_t self)
+	{
+		clear_channel_overrides(self);
 		first_look_done.erase(self); // back in its saved state: it picks its look again
 		std::uint32_t actor = actor_of(self);
 		if(!actor)
@@ -1816,6 +1934,10 @@ namespace openrayman::game
 		m_channel_placements.clear();
 		m_channel_scales.clear();
 		m_channel_moves.clear();
+		m_channel_transforms.clear();
+		m_channel_draws.clear();
+		m_locked_channels.clear();
+		m_channel_edits.clear();
 		m_screen_objects.clear();
 		screen_object_stack.clear();
 		set_paused(false);
