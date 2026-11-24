@@ -197,6 +197,33 @@ The counts below are existing client expressions. Estimates are proposed enginee
 
 Use the #170 method (commit `b4ed10f` records a matching frame hash with Visual improvements off). Build with `OPENRAYMAN_GAME_DIR` set to the installed game. Record the effective default depth and colour formats during the frame/context migration. SDL's actual attributes can differ from the requests, and a format change can affect shadow and blend results. [SDL GL window attributes](https://wiki.libsdl.org/SDL3/SDL_GL_SetAttribute)
 
+### Baseline
+
+After a release build, run the following with Python 3 and Pillow installed:
+
+```powershell
+$env:OPENRAYMAN_GAME_DIR = 'F:\Games\Rayman 2'
+python tools/renderer_baseline.py --output H:\r2export\renderer_baseline\reference
+python tools/renderer_baseline.py --check H:\r2export\renderer_baseline\reference\manifest.json --output H:\r2export\renderer_baseline\check
+```
+
+The 44 captures cover Menu, Jail_10, Jail_20, Learn_10 (HUD and waterfall), Learn_30,
+Learn_31, Bast_20, Water_10, Whale_00 and Mapmonde, at 1600x1200 and 1920x1080,
+with Visual improvements off and on. Most use the scripted game camera; the waterfall
+uses a fixed camera. Each run starts with an empty temporary save directory. The manifest
+records the shot parameters, OpenGL version/renderer and SHA-256 of decoded, top-down RGB
+pixels. The check replays the manifest, reports differences in hashes or GL strings, and
+returns a nonzero status on a difference or capture failure. Use a separate output directory
+to retain the reference. `--exe` and `--game` override the release executable and game
+folder. Without `--output`, the script prefers `H:\r2export\renderer_baseline`, falling
+back to `.codex-scratch\baseline` when it cannot write there. Screenshots contain game
+assets and must stay out of git. Compare hashes on the same driver and display setup;
+different graphics drivers can produce different pixels.
+
+On 2026-11-24, two consecutive release runs matched all 44 RGB hashes on an NVIDIA
+GeForce RTX 3090 with OpenGL 3.3.0, driver 621.35. This is a same-machine stability
+check, not a guarantee of identical pixels on another driver.
+
 Save both builds' captures outside the repo, under `H:\r2export`, with separate filenames. Example PowerShell command after creating `H:\r2export\renderer164` and choosing a known-good camera (press P in the engine to copy it).
 
 ```powershell
