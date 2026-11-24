@@ -169,6 +169,20 @@ speed. Once the sphere runs out of support, the accumulated descent carries on
 into the chute. The regular face query still handles slopes and steps, and
 the wall-hold resolver has its own clearance rules.
 
+When the sphere rests on an edge or vertex tilted more than 10 degrees from
+vertical (`normal.z < 0.9848`, float at `0x49C828`), `0x43FF20` sets dynamics
+end flag `0x40` and writes the normalized horizontal outward vector
+`(normal.x, normal.y, 0)` to base `+0x1FC..+0x204` (zeroing it when both
+components are under `0.001`, `0x49C7FC`), clearing `0x40` otherwise. Rayman's
+`reflex 3` tests this bit via `condition_101(var38)` and, when not blocked by an
+opposing wall, imposes outward plus saved pre-edge speed (`procedure_182`) or
+starts falling (`macro 4`) once `(position.z - contact.z) * 4 < -1.2`. Without
+this flag, an angled approach to the chute cuts the camera while Rayman is still
+on the lip, `behaviour 36` zeroes his forward speed when the new camera angle
+exceeds 100 degrees, and holding Up turns him into the corner wall and back out
+into the cell. OpenRayman now records whether `sweep_sphere` hit an edge/vertex
+and publishes `end_flags & 0x40` and `+0x1FC..+0x204` from `lip_contact`.
+
 **Where this came from:** own inspection of the installed GOG Rayman2.exe, the local
 Ghidra decompilation, OpenRayman's collision geometry and the user's recording.
 `0x499A80` transforms the selected kind-1 sphere centres at both ends of the move and

@@ -325,3 +325,54 @@ TEST_CASE("disabled zones and non-colliding fast projectiles pass through scener
 	CHECK(p.m.f32(p.transform + 12) == doctest::Approx(-8));
 	CHECK(p.m.u32(p.report + 4) == 0);
 }
+
+TEST_CASE("body sphere edge support sets end flag 0x40 and horizontal outward direction (0x43FF20)")
+{
+	projectile p;
+	auto& m = p.m;
+	// Full dynamics (end flag 0x4) with base >= 0x208 bytes and a solid body sphere (flag 1, radius 0.8 at z=+0.8).
+	auto base = m.allocate(0x210);
+	m.write(m.u32(p.actor + 8), base);
+	m.write(base + 0x150, p.report);
+	m.write<std::uint32_t>(base + 8, 0x26);         // collision + gravity + slope resolver
+	m.write<std::uint32_t>(base + 0xC, 0x4007);     // full dynamics + contact report
+	m.write<float>(base + 0x10, 9.81f);
+	m.write<float>(base + 0x18, 0.5f);
+	auto mat = m.allocate(0x10), collide_mat = m.allocate(4);
+	m.write(mat + 0xC, collide_mat);
+	m.write<std::uint16_t>(collide_mat + 2, 0x4001);
+	m.write<float>(p.sphere, 0.8f);
+	m.write(p.sphere + 4, mat);
+	auto head = m.u32(p.set + 8), node = m.u32(head), zone = m.u32(node + 4), vertices = m.u32(zone);
+	m.write(vertices, vec3{ 0, 0, 0.8f });
+
+	// Flat floor ending at y = 0.
+	collision_triangle ledge;
+	ledge.corners = { vec3{ -4, -4, 0 }, vec3{ 4, 0, 0 }, vec3{ -4, 0, 0 } };
+	ledge.normal = { 0, 0, 1 };
+	game::world_collision world({ ledge });
+
+	// First tick on the flat face: grounded, end flag 0x40 clear.
+	m.write(p.transform + 4, vec3{ 0, -0.5f, 0 });
+	m.write(base + 0x7C, vec3{ 0, -0.5f, 0 });
+	game::move_actor(m, p.so, p.actor, 16.6667, world);
+	CHECK((m.u32(p.report + 4) & 1) != 0);
+	CHECK((m.u32(base + 0xC) & 0x40) == 0);
+
+	// Step 0.25 past the y = 0 edge (> 0.8 * sin 10 deg ~= 0.139): edge support sets 0x40 and +0x1FC = (0, 1, 0).
+	m.write(p.transform + 4, vec3{ 0, 0.25f, 0 });
+	m.write(base + 0x7C, vec3{ 0, 0.25f, 0 });
+	game::move_actor(m, p.so, p.actor, 16.6667, world);
+	CHECK((m.u32(p.report + 4) & 1) != 0);
+	CHECK((m.u32(base + 0xC) & 0x40) != 0);
+	CHECK(m.f32(base + 0x1FC) == doctest::Approx(0.0f));
+	CHECK(m.f32(base + 0x200) == doctest::Approx(1.0f));
+	CHECK(m.f32(base + 0x204) == doctest::Approx(0.0f));
+
+	// Step past the sphere radius (airborne): 0x40 clears.
+	m.write(p.transform + 4, vec3{ 0, 1.5f, 0 });
+	m.write(base + 0x7C, vec3{ 0, 1.5f, 0 });
+	game::move_actor(m, p.so, p.actor, 16.6667, world);
+	CHECK((m.u32(p.report + 4) & 1) == 0);
+	CHECK((m.u32(base + 0xC) & 0x40) == 0);
+}

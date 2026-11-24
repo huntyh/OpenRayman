@@ -5526,6 +5526,78 @@ TEST_CASE("real data: Jail_20 walking into the chute cuts the camera and reaches
 	}
 }
 
+TEST_CASE("real data: Jail_20 angled chute approaches slip over the lip instead of turning back")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	auto files = load_level_files(*data, "Jail_20");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	const auto rayman = header.placements.at(0).super_object.address();
+	const auto grate = tree.node(19).at.address();
+	const auto placements = read_actors(files.memory, tree, bank);
+	const auto triangles = static_collision(files.memory, tree, true);
+	struct approach { float x, y, yaw_deg; };
+	// First: the F10 recording rec_20261124_230159 approach; second: run4's real-game line.
+	// Without 0x43FF20 edge-slip reporting (end flag 0x40 / +0x1FC), the camera cut stalls
+	// Rayman on the lip and Up turns him into the corner wall and back out (-Y).
+	for(const approach a : { approach{ 709.85f, 143.36f, 100.0f }, approach{ 710.35f, 143.40f, 95.0f } })
+	{
+		CAPTURE(a.x);
+		CAPTURE(a.y);
+		CAPTURE(a.yaw_deg);
+		game::live_memory m(files.memory);
+		game::interpreter vm(m, rayman);
+		game::register_handlers(vm);
+		game::register_dialog_handlers(vm);
+		game::set_dialog_resolver(vm, files);
+		vm.set_world(game::world_collision(triangles, m));
+		vm.set_animations(&bank);
+		game::install_level_events(m, bank);
+		std::vector<std::uint32_t> actors;
+		for(const auto& node : tree.nodes())
+			if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+		vm.set_actors(actors);
+		for(const auto& e : placements.actors)
+			game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+		for(auto bit : game::first_visit_story_bits) REQUIRE(vm.set_story_bit(actors, bit));
+		game::input keys(m, read_input_actions(files));
+		const float rad = a.yaw_deg * 0.0174532924f;
+		const float c = std::cos(rad), s = std::sin(rad);
+		bool entered = false;
+		for(int tick = 0; tick < 5250 && !entered; ++tick)
+		{
+			if(tick == 5000)
+			{
+				REQUIRE_FALSE(vm.removed(grate));
+				game::write_transform(m, rayman, { 711.15f, 133.242f, 455.482f },
+					{ -0.997755f, -0.06697f, 0, 0.06697f, -0.997755f, 0, 0, 0, 1 });
+			}
+			if(tick == 5100)
+			{
+				REQUIRE(vm.removed(grate));
+				vm.camera_motion().tracked_target = 0;
+				game::write_transform(m, rayman, { a.x, a.y, 455.38f },
+					{ -s, c, 0, -c, -s, 0, 0, 0, 1 });
+			}
+			keys.set_key(0x39, tick >= 5002 && tick < 5010); // Space breaks the grate
+			keys.set_key(0xC8, tick >= 5102);                // Up held continuously through the cut
+			keys.step();
+			game::step(vm, actors);
+			if(tick >= 5102)
+			{
+				const auto p = game::global_placement(m, rayman);
+				REQUIRE(p);
+				entered = p->m[2][3] < 450.0f && p->m[1][3] > 144.0f;
+			}
+		}
+		CHECK(entered);
+	}
+}
+
 TEST_CASE("real data: Hall arrival, Murfy, locked links and Fairy Glade exit")
 {
 	auto dir = real_game_dir(); if(!dir) return;

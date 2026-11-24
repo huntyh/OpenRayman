@@ -429,17 +429,18 @@ namespace openrayman::game
 				std::max({ t.corners[0][2], t.corners[1][2], t.corners[2][2] }) < std::min(start[2], end[2]) - radius) continue;
 			const float distance = vdot(vsub(start, t.corners[0]), t.normal);
 			if(distance < -1e-5f) continue;
-			auto contact = [&](float f, const vec& q, vec n) {
+			auto contact = [&](float f, const vec& q, vec n, bool is_edge) {
 				if(f < 0 || f > nearest) return;
 				float l = vlen(n);
 				n = l > 1e-6f ? vmul(n, 1 / l) : t.normal;
 				if(n[2] < min_normal_z || vdot(d, n) >= -1e-7f) return; // touching while leaving is free
 				nearest = f;
-				best = sweep_hit{ { q, n, t.material }, f, m_actor_geometry ? std::uint32_t(t.node) : 0 };
+				best = sweep_hit{ { q, n, t.material }, f, m_actor_geometry ? std::uint32_t(t.node) : 0, is_edge };
 			};
-			vec q = closest_on_triangle(start, t.corners[0], t.corners[1], t.corners[2]);
+			bool start_face = false;
+			vec q = closest_on_triangle(start, t.corners[0], t.corners[1], t.corners[2], &start_face);
 			if(vdot(vsub(start, q), vsub(start, q)) <= radius * radius)
-				contact(0, q, vsub(start, q));
+				contact(0, q, vsub(start, q), !start_face);
 			const float into = vdot(d, t.normal);
 			if(into < -1e-7f)
 			{
@@ -448,7 +449,7 @@ namespace openrayman::game
 				{
 					vec p = vsub(vadd(start, vmul(d, f)), vmul(t.normal, radius));
 					q = closest_on_triangle(p, t.corners[0], t.corners[1], t.corners[2]);
-					if(vdot(vsub(p, q), vsub(p, q)) < 1e-10f) contact(f, q, t.normal);
+					if(vdot(vsub(p, q), vsub(p, q)) < 1e-10f) contact(f, q, t.normal, false);
 				}
 			}
 			if(radius == 0) continue;
@@ -465,7 +466,7 @@ namespace openrayman::game
 			{
 				const vec a = t.corners[std::size_t(edge)], e = vsub(t.corners[std::size_t((edge + 1) % 3)], a);
 				const vec offset = vsub(start, a);
-				if(auto f = root(offset, d)) contact(*f, a, vsub(vadd(start, vmul(d, *f)), a));
+				if(auto f = root(offset, d)) contact(*f, a, vsub(vadd(start, vmul(d, *f)), a), true);
 				float ee = vdot(e, e);
 				if(ee < 1e-12f) continue;
 				if(auto f = root(vsub(offset, vmul(e, vdot(offset, e) / ee)), vsub(d, vmul(e, vdot(d, e) / ee))))
@@ -475,7 +476,7 @@ namespace openrayman::game
 					if(along >= 0 && along <= 1)
 					{
 						q = vadd(a, vmul(e, along));
-						contact(*f, q, vsub(centre, q));
+						contact(*f, q, vsub(centre, q), true);
 					}
 				}
 			}
@@ -2065,6 +2066,21 @@ namespace openrayman::game
 					log << std::format(" | without the sector filter: {}\n", all ? std::format("{:.3f}", all->height) : std::string("nothing"));
 					log.flush();
 				}
+		}
+		// 0x43FF20: when the ground support is an edge/vertex tilted more than 10° from vertical
+		// (normal.z < 0.9848, 0x49C828), set end flag 0x40 and write the horizontal outward
+		// direction to base +0x1FC..+0x204 for condition 101 (Rayman's reflex 3 ledge-slip push).
+		if(!swept && (flags & collides))
+		{
+			const bool edge_slip = lip_contact && lip_contact->edge && lip_contact->normal[2] < 0.9848f;
+			set_bit(m, b + base::end_flags, 0x40, edge_slip);
+			if(edge_slip && (m.u32(b + base::end_flags) & 4) && m.contains(b + 0x1FC, 12))
+			{
+				const float nx = lip_contact->normal[0], ny = lip_contact->normal[1];
+				const float h = std::hypot(nx, ny);
+				const vec out = std::abs(nx) < 0.001f && std::abs(ny) < 0.001f ? vec{} : vec{ nx / h, ny / h, 0.0f };
+				write_vec(m, b + 0x1FC, out);
+			}
 		}
 		// The contact coefficient enables the second inertia pass next tick (0x432828..0x432896).
 		if((flags & 0x20) && gravity && has_block)
