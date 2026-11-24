@@ -19,3 +19,5 @@ android/local.properties
 AGENTS.md
 __pycache__/
 .codex-scratch/
+.alma-snapshots
+.reasonix/
