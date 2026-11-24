@@ -105,6 +105,25 @@ namespace openrayman::game
 		else m_prompt_until = now + 3000;
 	}
 
+	void cutscene_skip::hold(bool down, std::uint64_t now)
+	{
+		if(!down) { m_hold_start = 0; m_hold_used = false; return; }
+		if(m_hold_used) return;
+		if(m_running) { m_running = false; m_hold_used = true; return; }
+		if(!m_hold_start) m_hold_start = now;
+		m_prompt_until = now + 3000;
+		if(now - m_hold_start >= hold_ms)
+		{
+			m_running = true; m_hold_used = true;
+			m_prompt_until = 0; m_hold_start = 0; m_last_confirm = 0;
+		}
+	}
+
+	float cutscene_skip::hold_progress(std::uint64_t now) const
+	{
+		return m_hold_start ? std::min(1.0f, float(now - m_hold_start) / float(hold_ms)) : 0.0f;
+	}
+
 	void cutscene_skip::update(interpreter& vm, bool blocked)
 	{
 		if((m_running || m_prompt_until) &&

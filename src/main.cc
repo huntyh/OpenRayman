@@ -310,6 +310,7 @@ namespace
 		double script_clock = 0;                 // seconds not yet run as ticks
 		int fast_forward = 1;                    // F12 held: the game runs this many times faster (testing)
 		game::cutscene_skip cutscene_skip;
+		bool music_skipping = false; // the sound player was told a skip began
 		std::string actor_note;           // the state last picked with F4/F5, shown in the title
 		// F10 (Shift+F10 with small pictures): a debug recording of what happens, for the agent to
 		// read afterwards. A folder next to the program: every drawn frame (camera, every actor's
@@ -2851,7 +2852,11 @@ namespace
 					dialogs.push_back(std::move(text));
 				};
 				if(a.cutscene_skip.prompting(SDL_GetTicks()))
-					add_overlay_text("/C:" + tr(game::ui_key::skip_prompt), 500, 945, 8, 1, false);
+				{
+					// "Hold to skip": brighter and its three dots filling in as the hold runs.
+					const float held = a.cutscene_skip.hold_progress(SDL_GetTicks());
+					add_overlay_text("/C:" + tr(game::ui_key::skip_prompt) + std::string(std::size_t(held * 3.0f + 0.001f), '.'), 500, 945, 8, 0.6f + 0.4f * held, false);
+				}
 				if(a.saves->question)
 				{
 					// Drawn from the same slots used for pointer hit testing.
@@ -3428,12 +3433,6 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 				a.cutscene_skip.press(SDL_GetTicks());
 				return SDL_APP_CONTINUE;
 			}
-			// Enter works too (few keyboards still have Pause, user 2026-11-24), and still reaches the
-			// game: the scenes the game lets Enter skip itself (the Jail_10 intro) skip as before, and
-			// our prompt goes away with the scene.
-			if((event->key.scancode == SDL_SCANCODE_RETURN || event->key.scancode == SDL_SCANCODE_KP_ENTER) &&
-				!event->key.repeat && !cutscene_skip_blocked(a) && a.cutscene_skip.available(*a.vm))
-				a.cutscene_skip.press(SDL_GetTicks());
 			if(event->key.key == SDLK_AC_BACK && a.playing && a.input) { a.input->set_key(1,true); return SDL_APP_CONTINUE; }
 			if(a.name_input_active && a.playing && a.vm) {
 				if(event->key.key == SDLK_SPACE) return SDL_APP_CONTINUE;
@@ -3730,7 +3729,26 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 		// Holding F12 fast-forwards the whole game 8x (scripts, animations, cutscenes): a testing aid
 		// for scenes that have to be replayed often (user, 2026-11-20).
 		a.fast_forward = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F12] && !menu_open(a) ? 8 : 1;
-		if(a.vm) a.cutscene_skip.update(*a.vm, cutscene_skip_blocked(a));
+		if(a.vm)
+		{
+			// Holding Enter or the pad's A skips (few keyboards still have Pause; user 2026-11-24/25).
+			// Both still reach the game, so a tap does what it always did: the Jail_10 intro's own
+			// skip, a dialog's next page.
+			const bool* keys_down = SDL_GetKeyboardState(nullptr);
+			bool held = keys_down[SDL_SCANCODE_RETURN] || keys_down[SDL_SCANCODE_KP_ENTER];
+			for(const auto& p : a.pads)
+				held = held || (p.handle && SDL_GetGamepadButton(p.handle, SDL_GAMEPAD_BUTTON_SOUTH));
+			const bool can_skip = !cutscene_skip_blocked(a) && a.cutscene_skip.available(*a.vm);
+			a.cutscene_skip.hold(held && can_skip, SDL_GetTicks());
+			a.cutscene_skip.update(*a.vm, cutscene_skip_blocked(a));
+		}
+		// The music learns when a skip starts and ends (sound_player::end_skip).
+		const auto follow_skip_music = [&a] {
+			if(!a.sounds || a.cutscene_skip.running() == a.music_skipping) return;
+			a.music_skipping = a.cutscene_skip.running();
+			if(a.music_skipping) a.sounds->begin_skip(); else a.sounds->end_skip();
+		};
+		follow_skip_music();
 		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out))
 		{
 			game::profiler::scope timed(game::profiler::zone::scripts);
@@ -3743,6 +3761,7 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 				if(a.scripts && a.cutscene_skip.running() && a.vm->level_request.empty() && !a.vm->quit_requested)
 					return SDL_APP_CONTINUE;
 				a.cutscene_skip.reset();
+				follow_skip_music();
 			}
 			else
 			{

@@ -37,6 +37,11 @@ namespace openrayman
 		void pause_group(bool pause);
 		// Everything this player sends out, music and effects (0..1): the loading screen fades it.
 		void set_master_gain(float gain) { if(m_stream) SDL_SetAudioStreamGain(m_stream, gain); }
+		// A cutscene skip runs minutes of scripts in a moment while the music plays on in real time.
+		// At its end, music the scripts asked for meanwhile starts at once instead of waiting for
+		// the scene's segment to run out.
+		void begin_skip();
+		void end_skip();
 		void set_volumes(float music, float effects, const std::map<std::uint32_t, std::int32_t>& sources);
 
 	private:
@@ -114,6 +119,8 @@ namespace openrayman
 		std::uint64_t m_music_frames = 0;
 		std::uint32_t m_fade_remaining = 0;
 		bool m_music_tail = false, m_music_log = false;
+		bool m_cut_to_next = false;
+		std::uint64_t m_skip_serial = 0;
 		// The loader thread and its one waiting job (a newer request replaces it); the serial drops
 		// themes that a stop or a newer request made stale while they were decoding.
 		std::thread m_loader;

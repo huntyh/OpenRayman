@@ -282,9 +282,27 @@ namespace openrayman
 		m_job_ready.notify_one();
 	}
 
+	void sound_player::begin_skip()
+	{
+		std::lock_guard lock(m_mutex);
+		m_skip_serial = m_theme_serial;
+		m_cut_to_next = false;
+	}
+
+	void sound_player::end_skip()
+	{
+		std::lock_guard lock(m_mutex);
+		if(m_theme_serial == m_skip_serial) return; // the scene asked for no other music
+		if(m_loading_theme) m_cut_to_next = true; // still decoding: it starts when installed
+		else if(m_pending_theme)
+		{
+			auto next = std::move(*m_pending_theme); m_pending_theme.reset(); start_theme(std::move(next));
+		}
+	}
+
 	void sound_player::install_theme(theme next)
 	{
-		if(m_music_index < 0) start_theme(std::move(next));
+		if(m_music_index < 0 || std::exchange(m_cut_to_next, false)) start_theme(std::move(next));
 		else
 		{
 			// 0x4595D0: transition 2 uses the old theme's tail; 1 waits for the boundary.
@@ -381,6 +399,7 @@ namespace openrayman
 		m_pending_theme.reset();
 		++m_theme_serial;
 		m_loading_theme = 0;
+		m_cut_to_next = false;
 	}
 
 	void sound_player::stop_effects()

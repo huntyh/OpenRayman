@@ -60,7 +60,7 @@ namespace openrayman::game
 			{{"Español", "Español", "Español", "Español", "Español"}},
 			{{"Italiano", "Italiano", "Italiano", "Italiano", "Italiano"}},
 			{{"Deutsch", "Deutsch", "Deutsch", "Deutsch", "Deutsch"}},
-			{{"Skip", "Passer", "Szene überspringen", "Saltar", "Salta"}}
+			{{"Hold to skip", "Maintenir pour passer", "Halten, um zu überspringen", "Mantener para saltar", "Tieni premuto per saltare"}}
 		}};
 
 		// The shipped font uses single-byte glyph codes, never UTF-8. Accented
