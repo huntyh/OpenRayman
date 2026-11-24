@@ -44,7 +44,15 @@ every tick, in the same format as `tools/r2live.py` writes for the real game. Th
 Hold **F12** while the game runs to play everything 8× faster: scripts, animations, cutscenes,
 dialog timers. It's a testing aid for scenes you have to sit through again and again, like the
 Jail_20 opening. Sounds still play, just more of them at once. Text boxes that wait for Space still
-wait. It does nothing while a menu is open. This isn't the real cutscene skip (card #159).
+wait. It does nothing while a menu is open.
+
+### Pause key: cutscene skip
+
+Start `openrayman.exe --game "F:\Games\Rayman 2" --level Jail_20`. During the cell scene,
+press **Pause** once and look for the localized **Skip** prompt near the bottom. Press Pause
+again within three seconds. The scene should go quiet and Rayman should regain control in the
+cell with Globox. Repeat with `--level Learn_10 --start intro` and check that control returns
+in the woods. Switch **Options → Game → Cutscene skip** off to disable the prompt.
 
 ### F10: record just the moment something goes wrong
 

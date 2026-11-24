@@ -568,6 +568,21 @@ namespace openrayman::game
 		});
 	}
 
+	dialog_page dialog_page_state(interpreter& vm, std::uint32_t creator)
+	{
+		const auto it = systems.find(&vm);
+		const auto state = it == systems.end() ? nullptr : it->second.lock();
+		if(!state) return dialog_page::absent;
+		bool showing = false;
+		for(const auto& [actor, page] : state->actors)
+			if(page.visible.creator == creator && !page.visible.text.empty() && !vm.removed(actor))
+			{
+				if(page.event == 9 && page.cursor >= page.visible.prepared.size()) return dialog_page::ready;
+				showing = true;
+			}
+		return showing ? dialog_page::showing : dialog_page::absent;
+	}
+
 	std::vector<dialog_text> visible_dialogs(interpreter& vm)
 	{
 		std::vector<dialog_text> result;

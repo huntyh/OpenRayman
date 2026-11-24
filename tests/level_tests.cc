@@ -8,6 +8,7 @@
 #include <openrayman/collision.h>
 #include <openrayman/input.h>
 #include <openrayman/game/animation_player.h>
+#include <openrayman/game/cutscene_skip.h>
 #include <openrayman/game/handlers.h>
 #include <openrayman/game/interpreter.h>
 #include <openrayman/game/input.h>
@@ -4997,6 +4998,157 @@ TEST_CASE("real data: static objects carry their bounding-sphere centre (0x42AF7
 	}
 	CHECK(total > 0);
 	CHECK(with == total);
+}
+
+TEST_CASE("real data: cutscene skip matches normal hand-over state")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	std::string level;
+	unsigned hand_over_bit = 0;
+	SUBCASE("Jail_20 new-game cell") { level = "Jail_20"; hand_over_bit = 1089; }
+	SUBCASE("Learn_10 --start intro") { level = "Learn_10"; hand_over_bit = 1091; }
+	auto files = load_level_files(*data, level);
+	auto header = read_level_header(files);
+	REQUIRE(header.main_actor);
+	const auto rayman = header.main_actor->address(), camera = header.placements.at(1).super_object.address();
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	auto placed = read_actors(files.memory, tree, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	struct result
+	{
+		int ticks = 0;
+		std::vector<std::uint32_t> story, generated;
+		std::vector<std::array<std::array<float, 4>, 3>> transforms;
+		std::uint32_t behaviour = 0;
+		std::string level_request;
+	};
+	auto replay = [&](bool skip) {
+		game::live_memory m(files.memory);
+		game::interpreter vm(m, rayman);
+		game::register_handlers(vm);
+		game::register_dialog_handlers(vm);
+		game::set_dialog_resolver(vm, files);
+		vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
+		vm.set_animations(&bank);
+		game::install_level_events(m, bank);
+		vm.set_actors(actors);
+		for(const auto& e : placed.actors)
+			game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+		if(level == "Learn_10")
+			for(auto bit : game::intro_story_bits) REQUIRE(vm.set_story_bit(actors, bit));
+		game::input keys(m, read_input_actions(files));
+		game::cutscene_skip cutscene;
+		cutscene.bind(vm, keys, files);
+		result end;
+		auto tick = [&] {
+			++end.ticks;
+			keys.step();
+			game::step(vm, actors);
+			vm.take_sounds();
+		};
+		while(end.ticks < 120 && !cutscene.available(vm)) tick();
+		REQUIRE(cutscene.available(vm));
+		const int locked_at = end.ticks;
+		if(skip)
+		{
+			cutscene.press(100);
+			CHECK(cutscene.prompting(100));
+			CHECK_FALSE(cutscene.running());
+			cutscene.press(200);
+			REQUIRE(cutscene.running());
+		}
+		while(end.ticks < 7000 && (skip ? cutscene.running() : cutscene.available(vm)))
+		{
+			const int batch = skip ? game::cutscene_skip::ticks_per_batch : 1;
+			for(int i = 0; i < batch && (!skip || cutscene.running()); ++i)
+			{
+				tick();
+				cutscene.update(vm, false);
+			}
+		}
+		CAPTURE(end.ticks);
+		CHECK_GT(end.ticks - locked_at, game::cutscene_skip::ticks_per_batch);
+		CHECK_LT(end.ticks, 7000);
+		CHECK_FALSE(cutscene.available(vm));
+		end.story = vm.story_words(actors);
+		CHECK(game::story_has(end.story, hand_over_bit));
+		end.level_request = vm.level_request;
+		CHECK(end.level_request.empty());
+		const auto mind = m.u32(m.u32(vm.actor_of(rayman) + 0xC));
+		end.behaviour = m.u32(m.u32(mind + 4) + 8);
+		end.generated = vm.generated().alive();
+		for(auto so : actors)
+			if(auto pose = game::global_placement(m, so)) end.transforms.push_back(pose->m);
+		REQUIRE(game::global_placement(m, rayman));
+		REQUIRE(game::global_placement(m, camera));
+		return end;
+	};
+	const auto watched = replay(false), skipped = replay(true);
+	CHECK(skipped.ticks == watched.ticks);
+	CHECK(skipped.story == watched.story);
+	CHECK(skipped.behaviour == watched.behaviour);
+	CHECK(skipped.level_request == watched.level_request);
+	CHECK(skipped.generated == watched.generated);
+	CHECK(skipped.transforms == watched.transforms);
+}
+
+TEST_CASE("real data: cutscene skip advances Murfy's page and leaves choice input to the player")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Learn_10");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	game::live_memory m(files.memory);
+	const auto rayman = header.placements.at(0).super_object.address(), murfy = tree.node(42).at.address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, [](int id) -> std::optional<std::string> {
+		if(id == 0x11E) return "A page of tutorial text./e9:";
+		return std::nullopt;
+	});
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	game::input keys(m, read_input_actions(files));
+	game::cutscene_skip cutscene;
+	cutscene.bind(vm, keys, files);
+
+	// Start where the tutorial has already taken control and begun showing its first page.
+	const auto actor = vm.actor_of(murfy), mind = m.u32(m.u32(actor + 0xC));
+	const auto normal = m.u32(mind + 4), behaviours = m.u32(m.u32(m.u32(mind)));
+	const auto standard = m.u32(actor + 4);
+	m.write<std::uint8_t>(standard + 0x29, 4);
+	vm.set_variable(rayman, 16, game::value::integer(0));
+	vm.set_variable(murfy, 0, game::value::integer(2));
+	vm.set_variable(murfy, 34, game::value::integer(1));
+	vm.set_variable(murfy, 32, game::value::integer(0));
+	vm.set_variable(murfy, 40, game::value::vector(140, 870, 16));
+	vm.change_behaviour(normal, behaviours + 3 * 12, false);
+	REQUIRE(cutscene.available(vm));
+	vm.think(murfy);
+	REQUIRE(m.u32(normal + 8) == behaviours + 10 * 12);
+	REQUIRE(game::dialog_page_state(vm, murfy) == game::dialog_page::ready);
+
+	cutscene.press(100); cutscene.press(200);
+	// A general confirm request from a dialog owner is unclassified and may select an answer.
+	CHECK_FALSE(vm.on_input_condition(murfy, 45, keys.action(9)).has_value());
+	CHECK_FALSE(cutscene.running());
+	CHECK(vm.get_variable(murfy, 34).as_int() == 1);
+	cutscene.press(300); cutscene.press(400);
+	CHECK_FALSE(vm.on_input_condition(murfy, 45, keys.action(20)).has_value()); // original Enter skip
+	CHECK(cutscene.running());
+	vm.next_tick();
+	vm.think(murfy);
+	CHECK(vm.get_variable(murfy, 34).as_int() == 2);
 }
 
 TEST_CASE("real data: Jail_20 cell scene: the pirate carrying Globox wakes and walks in on cue")

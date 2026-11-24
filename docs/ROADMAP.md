@@ -242,6 +242,7 @@ Everything the PC game has, working before we port it anywhere.
 - The intro: the sea pan without its jitter (#33), the logos (#65, #75), the counters (#76, #77),
   and the text colours (#80)
 - The cutscene bars, engine side and sliding in (#4, #16)
+- Optional cutscene skip (#159) runs the 60 Hz ticks in muted batches. The Jail_20 and Learn_10 opening hand-overs match normal playback in headless tests.
 - Reading the real saves (#19, #37)
 - Saves (#24, 2026-11-15): New Game writes the slot, the Hall and level exits save, Load from the
   menu and the name check work, and autosave is a per-slot choice asked on the first save, with
@@ -340,6 +341,5 @@ Vikunja is the source of truth for the open work; the card numbers point to the 
 - On Linux with AMD Vega cards, black bars sweep over far-away textures (gone up close) (#151)
 - Gyro fun: tilting the controller sways the menu butterfly and the pause menu's big Lum (#145)
 - Run Rayman 2: Revolution (PS2) on our engine (#158)
-- An optional cutscene skip that fast-forwards the scripts to the end of the scene (#159)
 - The Globox kids' scene in Learn_10 replays when the level is revisited: the real game does that
   too (an original bug, kept on purpose); an optional fix may come later (#78)

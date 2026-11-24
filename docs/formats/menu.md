@@ -41,7 +41,7 @@ and variables have otherwise remained on the main menu throughout the visit.
 | --- | --- |
 | Sound | Music and effects volume, 0..100% in 10% steps; affects existing playback immediately |
 | Display | Windowed/Borderless/Exclusive, exclusive resolution/refresh; Vsync On/Strict/Off (the same implementation as F9); FPS limit Off/30/60/90/120/144/165/240; loading screens On/Off; visual improvements On/Off |
-| Game | English, Français, Español, Italiano, Deutsch (the five language-prompt choices); autosave for the active slot |
+| Game | English, Français, Español, Italiano, Deutsch (the five language-prompt choices); autosave for the active slot; cutscene skip |
 
 Autosave displays **No active save** and cannot be changed until a slot is
 active. A choice updates the existing `autosave_SlotN.txt` and live save session;

@@ -17,7 +17,7 @@ namespace openrayman::game
 		constexpr option_entry sound[] = {{option_id::music}, {option_id::effects}, {option_id::back}};
 		constexpr option_entry display[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
 		constexpr option_entry exclusive[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
-		constexpr option_entry game[] = {{option_id::language}, {option_id::autosave}, {option_id::back}};
+		constexpr option_entry game[] = {{option_id::language}, {option_id::autosave}, {option_id::cutscene_skip}, {option_id::back}};
 	}
 	engine_options read_options(const std::filesystem::path& root)
 	{
@@ -36,6 +36,7 @@ namespace openrayman::game
 			if(value != 0 && value != 1) continue;
 			if(key == "loading_screens") result.loading_screens = value != 0;
 			if(key == "visual_improvements") result.visual_improvements = value != 0;
+			if(key == "cutscene_skip") result.cutscene_skip = value != 0;
 		}
 		return result;
 	}
@@ -49,6 +50,7 @@ namespace openrayman::game
 		for(auto s : integers) out << s.name << '=' << values.*(s.member) << '\n';
 		out << "loading_screens=" << values.loading_screens << '\n';
 		out << "visual_improvements=" << values.visual_improvements << '\n';
+		out << "cutscene_skip=" << values.cutscene_skip << '\n';
 		out.close();
 		if(!out) return false;
 		// copy_file replaces the old file only after the complete staging file was closed.
@@ -112,6 +114,7 @@ namespace openrayman::game
 		}
 		case option_id::loading: v.loading_screens = !v.loading_screens; break;
 		case option_id::visual_improvements: v.visual_improvements = !v.visual_improvements; break;
+		case option_id::cutscene_skip: v.cutscene_skip = !v.cutscene_skip; break;
 		case option_id::language: v.language = (std::max(v.language, 0) + delta + 5) % 5; break;
 		case option_id::autosave: if(has_slot) { autosave = !autosave; return true; } break;
 		default: break;
@@ -139,6 +142,7 @@ namespace openrayman::game
 			case option_id::fps: value = v.fps ? std::to_string(v.fps) : tr(ui_key::off); break;
 			case option_id::loading: value = tr(v.loading_screens ? ui_key::on : ui_key::off); break;
 			case option_id::visual_improvements: value = tr(v.visual_improvements ? ui_key::on : ui_key::off); break;
+			case option_id::cutscene_skip: value = tr(v.cutscene_skip ? ui_key::on : ui_key::off); break;
 			case option_id::language: value = ui_language_name(language); break;
 			case option_id::autosave: value = tr(slot ? (autosave ? ui_key::on : ui_key::off) : ui_key::no_save); break;
 			default: break;

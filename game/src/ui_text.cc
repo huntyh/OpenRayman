@@ -19,6 +19,7 @@ namespace openrayman::game
 			{{"Language", "Langue", "Sprache", "Idioma", "Lingua"}},
 			{{"Autosave", "Sauvegarde auto", "Autospeichern", "Autoguardado", "Salvataggio auto"}},
 			{{"Visual improvements", "Améliorations visuelles", "Optische Verbesserungen", "Mejoras visuales", "Migliorie visive"}},
+			{{"Cutscene skip", "Passer les cinématiques", "Szenen überspringen", "Saltar escenas", "Salta filmati"}},
 			{{"Options", "Options", "Optionen", "Opciones", "Opzioni"}},
 			{{"Options - Sound", "Options - Son", "Optionen - Ton", "Opciones - Sonido", "Opzioni - Audio"}},
 			{{"Options - Display", "Options - Affichage", "Optionen - Anzeige", "Opciones - Pantalla", "Opzioni - Schermo"}},
@@ -58,7 +59,8 @@ namespace openrayman::game
 			{{"Français", "Français", "Français", "Français", "Français"}},
 			{{"Español", "Español", "Español", "Español", "Español"}},
 			{{"Italiano", "Italiano", "Italiano", "Italiano", "Italiano"}},
-			{{"Deutsch", "Deutsch", "Deutsch", "Deutsch", "Deutsch"}}
+			{{"Deutsch", "Deutsch", "Deutsch", "Deutsch", "Deutsch"}},
+			{{"Skip", "Passer", "Szene überspringen", "Saltar", "Salta"}}
 		}};
 
 		// The shipped font uses single-byte glyph codes, never UTF-8. Accented

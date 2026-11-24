@@ -619,6 +619,24 @@ together: Learn_10's end-of-level Rayman (node 2) waits that way until the last 
 idle animation's "Hey!" stayed audible while we kept animating it. Brain and mechanics still run
 (0x412230 follows unconditionally). Own analysis of the Ghidra decompile (2026-11-01).
 
+**Cutscene detection for OpenRayman's skip (#159).** Own reading of the GOG executable and
+`ortool brain` for Jail_20 node 3 and Learn_10 node 38 shows that the directors set custom bits
+14 and 17 on Rayman through procedure 174 (`0x4698A0`). The animation pass `0x40A5C0` reads
+mask `0x2000` and the brain pass `0x412230` reads `0x10000`. The scripts clear both at the first
+handover cue, with the final camera and story cues still pending. The active view 1 black bars
+from procedure 314 (`0x46BD40` → `0x404E70`) cover this tail. The skip uses either signal, also
+when drawing the bars is disabled. Procedures 64/65 (`0x469520`) change individual input actions.
+
+The stock Enter shortcuts read Fix action 20 (`06/00 +0xC54`). OpenRayman leaves those reads to
+the player's input. Learn_10's two Murfy actors (nodes 42 and 68, model `0d/01 +0x22530`) use a
+separate script lock. Their page behaviours 3 and 10 gate Rayman's control with his var16. Function
+158 (`0x475680`) reveals each page and emits `/E9:`. Once the page has finished, only behaviour
+10's fresh-press test (condition 45, `0x489C80`, rule `0d/01 +0x25990`) receives a synthetic press
+of Fix action 21. The press is scoped to the page's actor, so a Space binding cannot fire a shot
+or invoke another actor's shortcut. The skip yields at save and menu prompts or when an unclassified
+dialog checks directional, confirm or back input. Further page scripts need their own verified wait
+sites before they can receive automatic confirmation.
+
 **Waypoints and graphs.** A waypoint has three floats at +0 for position, a float radius at
 +0x0C, and an optional super object pointer at +0x10. When attached, its position is transformed
 by that object's global transform; otherwise it is already in world coordinates (0x487860).

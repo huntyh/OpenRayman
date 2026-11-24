@@ -12,13 +12,14 @@ namespace openrayman::game
 		int fullscreen = 0; // 0 windowed, 1 borderless, 2 exclusive (old 1 stays borderless)
 		int display_width = 0, display_height = 0, refresh_millihz = 0;
 		bool loading_screens = true, visual_improvements = true;
+		bool cutscene_skip = true;
 		int language = -1; // -1: use the existing language preference/prompt
 		bool operator==(const engine_options&) const = default;
 	};
 	engine_options read_options(const std::filesystem::path& root);
 	bool write_options(const std::filesystem::path& root, const engine_options& options);
 
-	enum class option_id { sound, display, game, back, music, effects, fullscreen, display_mode, vsync, fps, loading, language, autosave, visual_improvements };
+	enum class option_id { sound, display, game, back, music, effects, fullscreen, display_mode, vsync, fps, loading, language, autosave, visual_improvements, cutscene_skip };
 	struct option_entry { option_id id; };
 	// Future entries belong here: cutscene bars #5, widescreen/HDR #43,
 	// antialiasing #51, controller #101 and rumble #102. No placeholder controls.

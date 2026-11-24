@@ -13,6 +13,7 @@ TEST_CASE("engine config round trip, missing and malformed settings")
 	engine_options expected;
 	expected.music = 3; expected.effects = 0; expected.fullscreen = 2; expected.display_width = 1920; expected.display_height = 1080; expected.refresh_millihz = 59940;
 	expected.vsync = 2; expected.fps = 144; expected.loading_screens = false; expected.visual_improvements = false; expected.language = 4;
+	expected.cutscene_skip = false;
 	REQUIRE(write_options(root, expected));
 	CHECK(read_options(root) == expected);
 	expected.music = 9;
@@ -60,6 +61,8 @@ TEST_CASE("Options navigation wraps, edits only with arrows and backs out one pa
 	CHECK(slots.at(2).wobble == 1);
 	CHECK(slots.at(2).colour == 3);
 	CHECK(slots.at(2).text.find("On") != std::string::npos);
+	press(action::down);
+	CHECK(press(action::left)); CHECK_FALSE(values.cutscene_skip);
 	press(action::back); press(action::back); CHECK_FALSE(ui.active);
 }
 

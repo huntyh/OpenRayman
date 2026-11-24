@@ -93,4 +93,6 @@ namespace openrayman::game
 	void set_dialog_resolver(interpreter& vm, dialog_resolver resolver);
 	void set_dialog_resolver(interpreter& vm, const openrayman::level_files& files, unsigned language = 0);
 	std::vector<dialog_text> visible_dialogs(interpreter& vm);
+	enum class dialog_page { absent, showing, ready };
+	dialog_page dialog_page_state(interpreter& vm, std::uint32_t creator);
 }

@@ -24,6 +24,7 @@
 #include <openrayman/game/saves.h>
 #include <openrayman/game/options.h>
 #include <openrayman/game/animation_player.h>
+#include <openrayman/game/cutscene_skip.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/handlers.h>
 #include <openrayman/game/dialog.h>
@@ -308,6 +309,7 @@ namespace
 		bool scripts = true;
 		double script_clock = 0;                 // seconds not yet run as ticks
 		int fast_forward = 1;                    // F12 held: the game runs this many times faster (testing)
+		game::cutscene_skip cutscene_skip;
 		std::string actor_note;           // the state last picked with F4/F5, shown in the title
 		// F10 (Shift+F10 with small pictures): a debug recording of what happens, for the agent to
 		// read afterwards. A folder next to the program: every drawn frame (camera, every actor's
@@ -379,6 +381,12 @@ namespace
 	bool menu_open(const app& a)
 	{
 		return a.playing && a.vm && a.input && (a.menu_controller || a.vm->paused() || a.saves->confirmation || a.saves->question || a.saves->explaining);
+	}
+
+	bool cutscene_skip_blocked(const app& a)
+	{
+		return !a.options.cutscene_skip || !a.playing || !a.input || !a.animating || !a.scripts ||
+			!a.vm || menu_open(a) || a.loading_at != app::loading_phase::none;
 	}
 
 	std::vector<game::menu_target> menu_targets(app& a)
@@ -1174,8 +1182,8 @@ namespace
 		}
 	}
 
-	// The same from the game camera, for ticks run before the first frame is drawn. The game draws
-	// a frame after every tick, also behind its loading and near-black covers; a wake marks the
+	// The same from the game camera, even when a tick has no preceding draw. The game draws
+	// a frame after every tick, also behind its loading and near-black covers. A wake marks the
 	// actors of a fresh sector out of view, and without a frame those that think only in view
 	// (custom bit 0x1000: Learn_10's portal, node 77) stayed asleep.
 	void update_game_camera_visibility(app& a)
@@ -1193,7 +1201,14 @@ namespace
 		if(w <= 0 || h <= 0 || glm::length(back) < 1e-4f || glm::length(top) < 1e-4f)
 			return;
 		glm::mat4 projection = glm::perspective(0.9f, float(w) / float(h), 0.1f, 2000.0f);
-		update_visibility(a, projection * glm::lookAt(eye, eye + glm::normalize(back), glm::normalize(top)));
+		const glm::vec3 forward = glm::normalize(back);
+		update_visibility(a, projection * glm::lookAt(eye, eye + forward, glm::normalize(top)));
+		if(a.playing && a.cutscene_skip.running())
+		{
+			a.camera.position = eye;
+			a.camera.yaw = std::atan2(forward.y, forward.x);
+			a.camera.pitch = std::asin(std::clamp(forward.z, -1.0f, 1.0f));
+		}
 	}
 
 	// --place: Rayman at x, y, z turned by yaw degrees (at load, or at a later tick with @seconds,
@@ -1214,10 +1229,13 @@ namespace
 		int ticks = 0;
 		while(a.script_clock >= tick)
 		{
+			const bool skipping = a.cutscene_skip.running();
 			a.script_clock -= tick;
 			// A slow frame runs at most a few ticks and lets the rest go, so the game slows down
 			// instead of falling further behind. A long --time at load may run up to 10 minutes.
-			if(++ticks > (a.screenshot || a.last_frame == 0 ? 36000 : 4 * a.fast_forward))
+			const int tick_limit = skipping ? game::cutscene_skip::ticks_per_batch
+				: (a.screenshot || a.last_frame == 0 ? 36000 : 4 * a.fast_forward);
+			if(++ticks > tick_limit)
 			{
 				a.script_clock = 0;
 				break;
@@ -1259,9 +1277,10 @@ namespace
 				if(answered && !a.saves->confirmation) a.vm->play_sound(game::menu_confirm_sound, 0, 119, -1);
 			}
 			a.tick++;
-			// A --time run has no rendered frames between ticks. Refresh the same
-			// visibility flags a frame would, including actors woken by a sector change.
-			if(a.silent_run) update_game_camera_visibility(a);
+			// Ticks run with no frame drawn in between (a --time run, a cutscene skip's batches) refresh
+			// the visibility a frame would, including actors woken by a sector change.
+			if(a.silent_run || skipping) update_game_camera_visibility(a);
+			if(skipping) a.animation_time += tick;
 			if(a.start_place && a.start_place_tick > 0 && a.tick == a.start_place_tick)
 				place_main_actor(a);
 			openrayman::game::step(*a.vm, a.thinkers, [](std::uint32_t self, const std::exception& e) {
@@ -1373,6 +1392,15 @@ namespace
 			}
 			else
 				a.camera_log_previous.reset();
+			if(skipping)
+			{
+				a.cutscene_skip.update(*a.vm, cutscene_skip_blocked(a));
+				if(!a.cutscene_skip.running())
+				{
+					a.script_clock = 0;
+					break;
+				}
+			}
 		}
 		sync_generated(a);
 		if(a.sounds)
@@ -1921,6 +1949,7 @@ namespace
 		a.level_error.clear();
 		a.level_stats = {};
 		a.actor_note.clear();
+		a.cutscene_skip.reset();
 		try
 		{
 			a.dialog_overlay.reset();
@@ -2214,6 +2243,7 @@ namespace
 				a.autosave_option.reset();
 			}
 			openrayman::game::install_save_handlers(*a.vm, files, header, tree, a.game->data_dir().parent_path(), a.saves);
+			if(a.input) a.cutscene_skip.bind(*a.vm, *a.input, files);
 			if(a.name_input_active) SDL_StopTextInput(a.window);
 			a.name_input_active = false; a.menu_controller = 0;
 			a.options_ui = {};
@@ -2739,7 +2769,7 @@ namespace
 				a.level->draw(view, projection, override_fog, override_fog ? std::max(a.vm->fog_override().infinite, override_light.far) : 0.0f);
 				end_gpu_timer(a);
 			}
-			if(a.scripts)
+			if(a.scripts && !a.playing)
 			{
 				game::profiler::scope timed(game::profiler::zone::visibility);
 				update_visibility(a, projection * view);
@@ -2808,7 +2838,7 @@ namespace
 							} else if(slot.wobble) text.pulse = pulse;
 							dialogs.push_back(std::move(text));
 						}
-				auto add_save_text = [&](const std::string& message, float x, float y, float size, float alpha, bool edge) {
+				auto add_overlay_text = [&](const std::string& message, float x, float y, float size, float alpha, bool edge) {
 					game::dialog_text text;
 					text.prepared = message; text.revealed = int(message.size()); text.template_actor = a.screen_font_actor;
 					auto metrics = game::screen_slot_metrics(size);
@@ -2818,29 +2848,31 @@ namespace
 					text.tint = std::array<float, 4>{0.5f, 1.0f, 0.5f, alpha}; text.edge = edge;
 					dialogs.push_back(std::move(text));
 				};
+				if(a.cutscene_skip.prompting(SDL_GetTicks()))
+					add_overlay_text("/C:" + tr(game::ui_key::skip_prompt), 500, 945, 8, 1, false);
 				if(a.saves->question)
 				{
 					// Drawn from the same slots used for pointer hit testing.
 				}
 				else if(a.saves->explaining)
 				{
-					add_save_text("/C:" + tr(game::ui_key::lum_hint), 500, 400, 12, 1, false);
-					add_save_text("/C:" + tr(game::ui_key::saving_hint), 500, 480, 12, 1, false);
-					add_save_text("/C:" + tr(game::ui_key::power_hint), 500, 560, 10, 1, false);
-					add_save_text("/C:" + tr(game::ui_key::continue_hint), 500, 660, 10, 1, false);
+					add_overlay_text("/C:" + tr(game::ui_key::lum_hint), 500, 400, 12, 1, false);
+					add_overlay_text("/C:" + tr(game::ui_key::saving_hint), 500, 480, 12, 1, false);
+					add_overlay_text("/C:" + tr(game::ui_key::power_hint), 500, 560, 10, 1, false);
+					add_overlay_text("/C:" + tr(game::ui_key::continue_hint), 500, 660, 10, 1, false);
 				}
 				float saving = game::saving_alpha(*a.saves);
 				// It floats with the Lum beside it (the same gentle bob).
 				if(saving > 0)
 				{
 					const float seconds = float(SDL_GetTicks()) / 1000.0f, bob = 3.1f * std::sin(seconds * 3.0f);
-					add_save_text(tr(game::ui_key::saving), 755, 920 + bob, 8, saving, true);
+					add_overlay_text(tr(game::ui_key::saving), 755, 920 + bob, 8, saving, true);
 					// The dots hop one after another, as if a wave ran under them (each character is 18 units
 					// wide at this size, screen_slot_metrics).
 					for(int dot = 0; dot < 3; ++dot)
 					{
 						const float hop = std::max(0.0f, std::sin(seconds * 5.0f - float(dot) * 0.8f));
-						add_save_text(".", 755 + 18.0f * float(tr(game::ui_key::saving).size() + dot), 920 + bob - 14.0f * hop * hop, 8, saving, true);
+						add_overlay_text(".", 755 + 18.0f * float(tr(game::ui_key::saving).size() + dot), 920 + bob - 14.0f * hop * hop, 8, saving, true);
 					}
 				}
 				const auto& boxes = a.vm->particles().screen_rectangles();
@@ -3343,6 +3375,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
 			a.menu_finger.reset();
+			a.cutscene_skip.reset();
 			if(a.input)
 				a.input->release_all();
 			break;
@@ -3382,6 +3415,11 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 			break;
 
 		case SDL_EVENT_KEY_DOWN:
+			if(event->key.scancode == SDL_SCANCODE_PAUSE && !event->key.repeat && !cutscene_skip_blocked(a) && a.cutscene_skip.available(*a.vm))
+			{
+				a.cutscene_skip.press(SDL_GetTicks());
+				return SDL_APP_CONTINUE;
+			}
 			if(event->key.key == SDLK_AC_BACK && a.playing && a.input) { a.input->set_key(1,true); return SDL_APP_CONTINUE; }
 			if(a.name_input_active && a.playing && a.vm) {
 				if(event->key.key == SDLK_SPACE) return SDL_APP_CONTINUE;
@@ -3677,13 +3715,27 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 		// what starts on arrival, such as the save Lum's 4.5 s, starts when it can be seen
 		// (user, 2026-11-16).
 		// Holding F12 fast-forwards the whole game 8x (scripts, animations, cutscenes): a testing aid
-		// for scenes that have to be replayed often (user, 2026-11-20). Not the cutscene skip (#159).
+		// for scenes that have to be replayed often (user, 2026-11-20).
 		a.fast_forward = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F12] && !menu_open(a) ? 8 : 1;
+		if(a.vm) a.cutscene_skip.update(*a.vm, cutscene_skip_blocked(a));
 		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out))
 		{
-			a.animation_time += dt * a.fast_forward;
 			game::profiler::scope timed(game::profiler::zone::scripts);
-			run_scripts(a, dt * a.fast_forward);
+			if(a.cutscene_skip.running())
+			{
+				if(a.sounds) a.sounds->set_master_gain(0);
+				if(a.music) a.music->set_gain(0);
+				a.sound_gain = 0;
+				run_scripts(a, game::cutscene_skip::ticks_per_batch / 60.0);
+				if(a.scripts && a.cutscene_skip.running() && a.vm->level_request.empty() && !a.vm->quit_requested)
+					return SDL_APP_CONTINUE;
+				a.cutscene_skip.reset();
+			}
+			else
+			{
+				a.animation_time += dt * a.fast_forward;
+				run_scripts(a, dt * a.fast_forward);
+			}
 		}
 		if(a.vm && a.vm->quit_requested) return SDL_APP_SUCCESS;
 		// The scripts just asked for another level: fade its loading picture in first; the level
