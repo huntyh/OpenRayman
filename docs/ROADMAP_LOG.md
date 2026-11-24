@@ -3,6 +3,54 @@
 The dated investigation notes from `ROADMAP.md`, kept here so the roadmap stays short. Newest
 first. The format docs under `formats/` are the permanent home of the findings themselves.
 
+## 2026-11-24: part handlers off the part table, cloud skies as distant skies
+
+- **Script part handlers**: the exe builds part super objects at 3D data +0x90; ours has none,
+  and many part handlers did nothing. They now work over the posed channels, cleared on reset:
+  show/hide a part (102/103, 1555 and 511 call sites, all levels), part world/local position,
+  local scale and -Y direction (210-213), placement and moves, world-space 219 included
+  (Plum_00), scripts taking a channel from the animation and giving it back (97-99/216), the
+  part copy with parent and channel overrides (158), part transparency (14/16), aim and rotate
+  (217/221-223), and zones attached to parts (conditions 11/20, no call sites found); usage
+  scanned in all 70 levels, the table in formats/scripts.md (27b0be6). Procedure 231's part
+  scale now replaces the animation's scale instead of multiplying it, so the Bast_20 beams are
+  the right length (70b9910); when the wake pass resets the ladder (leaving the room and coming
+  back), its kept moves and scales and its cached collision are dropped, and its physical-part
+  collision (58 triangles) follows the moves and scales, so the extended ladder is where it's
+  drawn (b45ed25, card 172).
+- **Climbing**: the wall hold's "climbing down onto a floor lets go" now applies only when he
+  wasn't already standing, so grabbing a wall from the ground works again (walking into the
+  Bast_20 ladder and web no longer lets go at once, card 172); the speed a hold reports is the
+  move asked along the wall, its own corrections aside, so behaviour 27's two sideways states
+  no longer flicker on the Learn_31 tree's angled faces (70b9910, card 166).
+- **Skies** (Visual improvements): the Menu's clouds now rise up the screen as in the game
+  instead of turning, and the drift was tuned 2.5x faster, then twice as fast again, with a
+  wilder storm (b80d2ea, 9db2420, f16c152, card 170); every level whose sky is a tiling cloud
+  texture gets the menu's mapping, clouds by view direction with per-level repeats and drift,
+  on 29 levels, painted panoramas, lightning cards and local effects keeping their own, and
+  with the switch off all 30 checked levels render identically (995c557, card 174); Jail_10
+  and Jail_20 keep their authored skies, their lightning cards drawn to match the authored
+  clouds (b80d2ea, 6c59ae8).
+- **Cutscene skip** (card 159): during a cutscene, Pause shows a "Skip" prompt in the five
+  languages, and a second press within three seconds runs the 60 Hz ticks in muted batches
+  until the scene hands control back; every script still runs, so the story bits, positions,
+  camera and level request end as if watched (headless Jail_20 and Learn_10 intro checks);
+  detection is the procedure 174 locks and the procedure 314 letterbox; Learn_10's Murfy pages
+  are confirmed automatically, save prompts and unknown dialogs hand control back; Options ->
+  Game -> Cutscene skip, on by default (ee1a41b).
+- **Saves** (card 126): the Menu's Delete page works — erasing a slot moves the last occupied
+  slot into the gap, as the exe, with its label, completion, file dates and autosave
+  preference; the active slot is cleared if erased and follows the save if moved; missing or
+  unsafe slots and file errors return failure to the scripts (7641745).
+- The loading picture fades out again, in 0.2 s, and a level change clears the Saving Lum's
+  countdown, which froze under the loading picture and finished in Jail_10's first frames
+  (b80d2ea).
+- **Renderer groundwork** (cards 164, 175): the audit of the 274 OpenGL call sites with the
+  GL -> thin backend -> Vulkan plan (docs/renderer_backend.md, c69626b), and
+  tools/renderer_baseline.py, which renders and hashes 44 reference shots at two resolutions
+  with Visual improvements off and on, so each step of the migration renders identically
+  (51ecf83).
+
 ## 2026-11-23: vines hold where they are; sounds fade far away
 
 - **Vines and hanging**: Rayman hangs 2.34 under overhead vines, as r2live shows, and at that
@@ -10,7 +58,26 @@ first. The format docs under `formats/` are the permanent home of the findings t
   leaves by letting go (0dc7eb3). The wall hold reaches its length only along the held normal, as
   0x43A260 does: it no longer bridges the Learn_31 vine gap, non-climbable faces that stick out
   in front block him, and climbing down onto ground steps him off at the tree bottom (f9ff3c8,
-  card 166).
+  card 166). Overhanging vines no longer float him: the hold's wall push leaves out faces within
+  45 degrees of the held vine, as 0x43A260 does, so only what sticks out blocks, and at a bend
+  the held face is tried where he is first, then searched in front and behind, so it no longer
+  flips between the bend's two faces and turns him every tick (6abf8f1, card 166). Resting after
+  a sideways move, a correction under 0.002 now keeps him exactly where he is, so behaviour 27
+  no longer flips its two sideways states for a tenth of a second (4369ae3).
+- **Script parts in the pose**: procedures 231 (scale a part) and 219 (move it in its own frame)
+  wrote into the exe's per-part table, which we don't have, so they did nothing; the pose now
+  keeps them per channel id, the scale staying until set again and the moves adding up — the
+  Bast_20 lasers grow their five beams from 0.01 to 6.5 and keep them, the ladder slides its two
+  sections 34 x 0.2 (b2cefde, card 172). Procedure 158 copies a posed channel, so the Bast_20
+  barrel follows Rayman's channel 14 every tick, launches on the throw, and matches it across
+  95 carry ticks headless (c79236e, card 141).
+- **Visual improvements**: the Menu's bowl mesh now only says where sky is drawn — each pixel
+  picks the clouds by its view ray's azimuth and elevation, the tile repeating ten times per
+  turn, and the material's scroll turns the sky about the vertical axis; with the switch off it
+  draws exactly as before (same frame hash) (b4ed10f, card 170). On a round trunk the wall hold
+  turns Rayman to each new face in one go and shifts him by up to 0.2, as the exe does; with the
+  switch on only what is drawn eases into it, the axes over about 0.06 s and the shift as a
+  fading offset, the game state unchanged (086c837, card 173).
 - **Sound**: an actor the exe stops running when far fades out from three quarters of that
   distance, silent past it (3edfbf6, IMPROVEMENTS) — the Learn_30 dancing Globox kids are no
   longer heard across the lake. Continuous loops play through their seam: the loop-restart

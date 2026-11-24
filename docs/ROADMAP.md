@@ -204,6 +204,23 @@ alongside it, the menu and the pirate ship's two intro levels first.
   quarters of that distance and is silent past it, and continuous loops play through their seam, so
   the Learn_30 Globox kids are no longer heard across the lake and the helicopter's ear spin no
   longer stalls at every turn (3edfbf6).
+- ✅ **Vines and climbing, settled** (cards 166, 172, 173): overhanging vines hold with no float
+  (the hold's wall push leaves out faces within 45 degrees of the held vine, so only what sticks
+  out blocks), the held face at a bend is tried where he is first so he no longer jitters,
+  stopping a sideways climb keeps him exactly in place, grabbing a wall from the ground works
+  again, the hold reports the move asked along the wall so its sideways states no longer flicker
+  on angled faces, and with Visual improvements on only the drawn turn onto each new wall face
+  eases in over about 0.06 s, the game state unchanged (6abf8f1, 4369ae3, 70b9910, 086c837).
+- ✅ **Actor parts in the scripts**: without the exe's per-part table, over the posed channels,
+  cleared on reset — show/hide a part, part position, scale and direction, placement and moves,
+  scripts taking a channel from the animation and giving it back, the part copy, transparency,
+  aim and rotate, and zones attached to parts (27b0be6; usage table in
+  [formats/scripts.md](formats/scripts.md)); part scale and move reach the pose, the scale
+  replacing the animation's, so the Bast_20 lasers grow their beams to the right length and keep
+  them and the ladder slides its sections (b2cefde, 70b9910); the wake reset drops the kept moves
+  and scales and the ladder's physical-part collision follows them, so the extended ladder is
+  where it's drawn (b45ed25, card 172); and the Bast_20 barrel follows Rayman's channel every
+  tick and launches on the throw (c79236e, card 141).
 
 Dated details of everything above, and the user's look-by-look feedback, are in
 [ROADMAP_LOG.md](ROADMAP_LOG.md).
@@ -255,9 +272,10 @@ Everything the PC game has, working before we port it anywhere.
   on the Jail_20 -> Learn_10 fall (user confirmed 2026-11-14)
 - Loading screens between levels (2026-11-16): started after the scripts ask for the level, with the
   level's own picture while the new level waits under it, the sound paused (not just silent) under
-  the picture and none when the menu loads a save, the Lums coming in after the load with their hops
-  starting once shown, and the level's DSB found case-insensitively (Linux had none for many levels)
-  (fd0ad9d, 967ac6c, 57ce79c, 1fbc03d, 867fdb3, 6166b5c, 119c9b0, 1068f16)
+  the picture and none when the menu loads a save, the picture fading out in 0.2 s, the Lums
+  coming in after the load with their hops starting once shown, and the level's DSB found
+  case-insensitively (Linux had none for many levels) (fd0ad9d, 967ac6c, 57ce79c, 1fbc03d,
+  867fdb3, 6166b5c, 119c9b0, 1068f16, b80d2ea)
 - The pause menu (#38): Esc freezes the world and only the menu runs, the HUD's level counters wait
   and the HUD head gives way to the selection Lum, and the swirl draws with the exe's dark
   background, alpha order and actor colours, its centre a seamless polar spiral that continues the
@@ -275,7 +293,8 @@ Everything the PC game has, working before we port it anywhere.
   handler, with the slot labels and dates as the game writes them, so a New Game with three used
   slots saves into slot 4 (353e5e5), and `--save` takes 1..999 to match the menu (eff9a03); the
   Saving Lum sits to the left of "Saving..." rather than on top of it, with its wings a touch closer
-  and beating 20% faster (3129570, 823873b, b857b91)
+  and beating 20% faster (3129570, 823873b, b857b91); a level change ends its countdown, which
+  otherwise froze under the loading picture and finished in Jail_10's first frames (b80d2ea)
 - New Game starts clean (#161): the story and general state the menu inherited are dropped, a New
   Game carries the exe's new-game general block (health 15/30, designer values reset) and Rayman's
   own Fix health, and the Menu sending the game to the pirate ship always resets (34d9b2e, bbd2e04,
@@ -286,6 +305,22 @@ Everything the PC game has, working before we port it anywhere.
   packages (card 144, 55e8983, eda697e); the renderer makes far fewer draw calls and state changes
   with the same pixels (card 55, 1684d62); holding F12 runs the game 8x faster as a testing aid
   (a5fd360)
+- Deleting a save (card 126): the Menu's Delete page erases a slot and moves the last occupied
+  slot into the gap, as the exe, with its label, completion, file dates and autosave
+  preference; the active slot is cleared if erased and follows the save if moved; missing or
+  unsafe slots and file errors return failure to the scripts (7641745)
+- The cloud skies, as distant skies (cards 170, 174, Visual improvements): the Menu's bowl and
+  every level whose sky is a tiling cloud texture pick their clouds by the view direction, with
+  the scroll turning the sky about the vertical axis and per-level repeats and drift; the Menu's
+  clouds rise up the screen as in the game; Jail_10 and Jail_20 keep their authored skies, their
+  lightning cards drawn to match; painted panoramas and local effects are unchanged, and with the
+  switch off the checked levels render identically (b4ed10f, 9db2420, f16c152, 995c557, b80d2ea,
+  6c59ae8)
+- Renderer groundwork (cards 164, 175): the audit of the 274 OpenGL call sites with the
+  GL -> thin backend -> Vulkan plan (docs/renderer_backend.md, c69626b), and
+  tools/renderer_baseline.py, which renders and hashes 44 reference shots at two resolutions
+  with Visual improvements off and on, so each step of the migration can be checked to render
+  identically (51ecf83)
 
 **Open**, in the order the user set (2026-11-02):
 
