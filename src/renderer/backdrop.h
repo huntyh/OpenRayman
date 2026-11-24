@@ -56,9 +56,8 @@ namespace openrayman
 		// Earth_20 uses the tile in small interior openings. Ly_20's cloud layer is valley fog.
 		{ "Earth_20", beach_clouds, 0, 1.0f, sky_mapping::mesh_uv },
 		{ "Ly_20", "textures_background/nuages_txy_aaa.gf", 0, 1.0f, sky_mapping::mesh_uv },
-		// Not Jail_10: its lightning cards are drawn to match the storm clouds as authored, and the
-		// remapped clouds no longer lined up with them (user, 2026-11-24).
-		{ "Jail_20", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		// Not Jail_10 or Jail_20: their lightning cards are drawn to match the storm clouds as authored,
+		// the remapped clouds no longer lined up with them, and both have their own backdrop pass (user, 2026-11-24).
 		{ "Learn_10", forest_clouds, 8, 1.0f, sky_mapping::spherical },
 		{ "Learn_30", beach_clouds, 8, 1.0f, sky_mapping::spherical },
 		{ "Learn_31", beach_clouds, 6, 1.0f, sky_mapping::spherical },
