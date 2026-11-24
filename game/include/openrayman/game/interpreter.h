@@ -201,12 +201,16 @@ namespace openrayman::game
 		void scale_channel(std::uint32_t actor, std::int16_t channel, const vec3& scale)
 		{
 			m_channel_scales[actor].positions[channel] = scale;
+			m_surface_cache.actors.erase(actor);
+			m_surface_cache.clock.reset();
 		}
 		// Procedure 219 without a part table: moves in the part's own frame, added up and kept.
 		void move_channel(std::uint32_t actor, std::int16_t channel, const vec3& by)
 		{
 			auto& moved = m_channel_moves[actor].positions[channel];
 			for(std::size_t i = 0; i < 3; ++i) moved[i] += by[i];
+			m_surface_cache.actors.erase(actor);
+			m_surface_cache.clock.reset();
 		}
 		const channel_positions& moved_channels(std::uint32_t actor) const
 		{

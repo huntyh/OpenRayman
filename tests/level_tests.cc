@@ -4468,6 +4468,71 @@ TEST_CASE("real data: Fairy Glade deadly water returns Rayman to a playable stat
 	CHECK(pose->m[2][3] == doctest::Approx(expected_z).epsilon(0.002));
 }
 
+TEST_CASE("real data: Bast_20 ladder channel moves reset with the actor")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_20");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	auto brains = read_brains(files.memory, tree);
+	auto brain = std::ranges::find(brains.actors, 66, &actor_brain::node);
+	REQUIRE(brain != brains.actors.end());
+	const auto& behaviours = brains.model(*brain).behaviours;
+	game::live_memory m(files.memory);
+	game::interpreter vm(m, header.placements.at(0).super_object.address());
+	game::register_handlers(vm);
+	vm.set_animations(&bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	auto ladder = tree.node(66).at.address(), laser = tree.node(8).at.address();
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	game::actor_collision_triangles(vm, vm.main_actor());
+	const auto closed = vm.surface_cache().actors[ladder].triangles;
+	REQUIRE(closed.size() == 58);
+	auto normal = m.u32(m.u32(m.u32(vm.actor_of(ladder) + 0xC)) + 4);
+	vm.scale_channel(laser, 1, { 1, 2, 3 });
+	for(int pass = 0; pass < 2; ++pass)
+	{
+		vm.change_behaviour(normal, behaviours.at(1).at.address(), true);
+		for(int tick = 0; tick < 69; ++tick) { vm.next_tick(); vm.think(ladder); }
+		const auto& moves = vm.moved_channels(ladder);
+		REQUIRE(moves.contains(1));
+		REQUIRE(moves.contains(2));
+		CHECK(moves.at(1)[0] == doctest::Approx(-6.8f));
+		CHECK(moves.at(2)[0] == doctest::Approx(-13.6f));
+		game::actor_collision_triangles(vm, vm.main_actor());
+		const auto& extended = vm.surface_cache().actors[ladder].triangles;
+		REQUIRE(extended.size() == closed.size());
+		bool moved = false;
+		for(std::size_t i = 0; i < closed.size(); ++i)
+			for(std::size_t axis = 0; axis < 3; ++axis)
+				moved |= std::abs(extended[i].corners[0][axis] - closed[i].corners[0][axis]) > 0.01f;
+		CHECK(moved);
+		vm.scale_channel(ladder, 1, { 2, 2, 2 });
+		vm.reset_actor(ladder);
+		CHECK(vm.moved_channels(ladder).empty());
+		CHECK(vm.scaled_channels(ladder).empty());
+		CHECK(vm.scaled_channels(laser).at(1)[1] == 2);
+	}
+	const auto rayman = vm.main_actor();
+	auto place = [&](vec3 p) {
+		game::write_transform(m, rayman, { p[0], p[1], p[2] }, { 1, 0, 0, 0, 1, 0, 0, 0, 1 });
+		vm.update_activation(actors);
+	};
+	place({ 143.9f, -51.7f, 22.4f });
+	vm.move_channel(ladder, 1, { -6.8f, 0, 0 });
+	place({ 13, 67, -57 });
+	place({ 143.9f, -51.7f, 22.4f });
+	CHECK(vm.moved_channels(ladder).empty());
+}
+
 TEST_CASE("real data: Bast_20 piranhas only catch Rayman in their wake region")
 {
 	auto dir = real_game_dir();

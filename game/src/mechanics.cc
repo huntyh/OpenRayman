@@ -1125,6 +1125,22 @@ namespace openrayman::game
 			else if(reference && bank && half(reference + 0x18) < bank->animations.size())
 			{
 				auto channels = pose(*bank, half(reference + 0x18), cached.frame);
+				const auto& scales = vm.scaled_channels(self);
+				const auto& moves = vm.moved_channels(self);
+				for(auto& channel : channels)
+				{
+					auto& local = channel.local;
+					if(auto s = scales.find(channel.id); s != scales.end())
+						for(int k = 0; k < 3; ++k)
+						{
+							float length = std::sqrt(local.m[0][k] * local.m[0][k] + local.m[1][k] * local.m[1][k] + local.m[2][k] * local.m[2][k]);
+							if(length >= 1e-6f)
+								for(int r = 0; r < 3; ++r) local.m[r][k] *= s->second[std::size_t(k)] / length;
+						}
+					if(auto mv = moves.find(channel.id); mv != moves.end())
+						for(int r = 0; r < 3; ++r)
+							local.m[r][3] += local.m[r][0] * mv->second[0] + local.m[r][1] * mv->second[1] + local.m[r][2] * mv->second[2];
+				}
 				for(const channel_pose& channel : channels)
 				{
 					if(!channel.object) continue;

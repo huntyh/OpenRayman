@@ -1642,6 +1642,10 @@ namespace openrayman::game
 	void interpreter::reset_actor(std::uint32_t self)
 	{
 		m_channel_placements.erase(self);
+		m_channel_moves.erase(self);
+		m_channel_scales.erase(self);
+		m_surface_cache.actors.erase(self);
+		m_surface_cache.clock.reset();
 		first_look_done.erase(self); // back in its saved state: it picks its look again
 		std::uint32_t actor = actor_of(self);
 		if(!actor)

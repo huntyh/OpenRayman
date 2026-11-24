@@ -287,6 +287,18 @@ them a look later) get no shadow yet.
 
 ## Where this came from
 
+- Actor reset and scripted parts (2026-11-24): the executable's 0x418340 mode 4 resets
+  the 3D data and restarts its initial state. Bast_20 node 66's startup restarts its
+  one-frame animation, then its scripts move channels 1 and 2 in 34 and 68 steps of
+  -0.2. OpenRayman's saved channel moves and scales must therefore be discarded when
+  that actor resets. This follows our own reading of 0x418340 and the level's scripts;
+  no executable code was copied. The exe's 0x41A610 skips pose writes for channels
+  whose table byte +0x10 is set; 0x419530 changes that byte and reset mode 4 clears
+  it. Bast_20's laser node 8 sets it with procedure 97. Our fallback does not yet
+  model that gating on other animation transitions. Node 66 has 58 actor collision
+  triangles; the posed physical parts must follow the same channel adjustments as the
+  visible parts. This count and movement were checked with the installed level data.
+
 - Pivot positions and easing gate: own analysis of Rayman2.exe 0x41A610 and 0x419BD0. Rotation and
   scale axes: own analysis of 0x419BD0 with 0x418F70 (quaternion to matrix), 0x418C40, 0x418E50
   (`A^T S A`, symmetric, its last entry from the trace) and 0x418D20 (product), card 98, 2026-11-14;
