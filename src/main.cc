@@ -3428,6 +3428,12 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 				a.cutscene_skip.press(SDL_GetTicks());
 				return SDL_APP_CONTINUE;
 			}
+			// Enter works too (few keyboards still have Pause, user 2026-11-24), and still reaches the
+			// game: the scenes the game lets Enter skip itself (the Jail_10 intro) skip as before, and
+			// our prompt goes away with the scene.
+			if((event->key.scancode == SDL_SCANCODE_RETURN || event->key.scancode == SDL_SCANCODE_KP_ENTER) &&
+				!event->key.repeat && !cutscene_skip_blocked(a) && a.cutscene_skip.available(*a.vm))
+				a.cutscene_skip.press(SDL_GetTicks());
 			if(event->key.key == SDLK_AC_BACK && a.playing && a.input) { a.input->set_key(1,true); return SDL_APP_CONTINUE; }
 			if(a.name_input_active && a.playing && a.vm) {
 				if(event->key.key == SDLK_SPACE) return SDL_APP_CONTINUE;

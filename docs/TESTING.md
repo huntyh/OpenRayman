@@ -46,11 +46,12 @@ dialog timers. It's a testing aid for scenes you have to sit through again and a
 Jail_20 opening. Sounds still play, just more of them at once. Text boxes that wait for Space still
 wait. It does nothing while a menu is open.
 
-### Pause key: cutscene skip
+### Enter (or Pause): cutscene skip
 
 Start `openrayman.exe --game "F:\Games\Rayman 2" --level Jail_20`. During the cell scene,
-press **Pause** once and look for the localized **Skip** prompt near the bottom. Press Pause
-again within three seconds. The scene should go quiet and Rayman should regain control in the
+press **Enter** (or Pause) once and look for the localized **Skip** prompt near the bottom. Press
+Enter again within three seconds. Scenes the game itself lets Enter skip (the Jail_10 intro) skip
+at the first press, as in the game. The scene should go quiet and Rayman should regain control in the
 cell with Globox. Repeat with `--level Learn_10 --start intro` and check that control returns
 in the woods. Switch **Options → Game → Cutscene skip** off to disable the prompt.
 
