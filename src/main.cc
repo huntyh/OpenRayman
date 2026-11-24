@@ -888,7 +888,7 @@ namespace
 	// The loading screen's timing: fade in, the rest of the 3 s, fade out (user, 2026-11-16). The fade
 	// out over the new level is twice as quick as the fade in (user and a Revolution decomp author,
 	// 2026-11-21).
-	constexpr float loading_fade = 0.5f, loading_fade_out = 0.25f, loading_hold = 2.0f;
+	constexpr float loading_fade = 0.5f, loading_fade_out = 0.2f, loading_hold = 2.0f;
 
 	// The picture the level's own DSB names for its loading screen (its vignette section), one of
 	// them at random as the spec says ("Random<VigLoadLearn,1,1,VigLoadMisc,1,6>"); the Hall of
@@ -950,6 +950,9 @@ namespace
 		const bool from_menu = std::ranges::equal(levels[a.level_index], std::string_view("Menu"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
 		const bool starting_new_game = a.saves->new_game || (from_menu && openrayman::game::only_new_game(*found));
 		SDL_Log("Level change %s -> %s%s", levels[a.level_index].c_str(), found->c_str(), starting_new_game ? " (new game)" : "");
+		// The Saving Lum belongs to the level it was shown in. Its fade stopped with the ticks under
+		// the loading picture and finished in the next level (Jail_10's first frames, user 2026-11-24).
+		a.saves->saving_ticks = 0;
 		if(starting_new_game)
 		{
 			for(auto so : a.vm->actors()) a.vm->reset_variables(so, 0);
@@ -3707,10 +3710,9 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 			if(a.loading_time >= length)
 			{
 				a.loading_time = 0;
-				// The level appears at once when the loading picture is done: no fade out of it
-				// (user's trial, 2026-11-23; the fade into the picture at a level's end stays).
-				// Set loading_fades_out to bring the old fade back.
-				constexpr bool loading_fades_out = false;
+				// The picture fades out quickly (0.2 s): the old 0.25 s fade felt slow, none at all
+				// too abrupt (user, 2026-11-23 and 2026-11-24).
+				constexpr bool loading_fades_out = true;
 				a.loading_at = a.loading_at == app::loading_phase::in ? app::loading_phase::hold
 					: a.loading_at == app::loading_phase::hold && loading_fades_out ? app::loading_phase::out : app::loading_phase::none;
 			}

@@ -1668,9 +1668,14 @@ namespace openrayman
 				std::fmod(b.scroll_offset.y + double(b.scroll.y) * time, wrap));
 			if(recipe)
 			{
-				// Turn about Z using the dominant authored scroll axis. Menu scrolls along V.
+				// Turn about Z using the dominant authored scroll axis, or rise: a growing V offset
+				// moves the clouds up (uv.y runs against the elevation).
 				const bool use_v = std::abs(b.scroll.y) > std::abs(b.scroll.x);
-				submission::Uniform2f(m_u_uv_offset, use_v ? offset.y : offset.x, 0.0f);
+				const float along = use_v ? offset.y : offset.x;
+				if(recipe->rises)
+					submission::Uniform2f(m_u_uv_offset, 0.0f, std::abs(along));
+				else
+					submission::Uniform2f(m_u_uv_offset, along, 0.0f);
 				submission::Uniform1f(m_u_angular_sky, recipe->repeats_per_turn);
 			}
 			else
