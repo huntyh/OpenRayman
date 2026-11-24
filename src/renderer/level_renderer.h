@@ -20,6 +20,8 @@
 
 namespace openrayman
 {
+	struct angular_sky_recipe;
+
 	// Draws a level: its static geometry, and the meshes of its actors wherever they are this
 	// frame. Everything is uploaded once per level, grouped into one draw call per texture (per
 	// mesh for actors).
@@ -290,7 +292,7 @@ namespace openrayman
 		GLuint m_white = 0; // for untextured materials
 		std::map<std::string, gpu_texture> m_textures; // by CNT path, id 0 if missing
 		std::set<GLuint> m_lightning_textures;
-		GLuint m_menu_sky_texture = 0;
+		std::map<GLuint, const angular_sky_recipe*> m_angular_skies;
 		std::vector<batch> m_batches; // of the static geometry: solid surfaces
 		struct see_through
 		{

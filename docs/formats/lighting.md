@@ -197,13 +197,14 @@ blue (ours showed its default light blue there). Level start clears it to black 
 0x4032A0 call 0x421620 with 0; the colour lives at 0x4A721C), so Jail_20's cell and cage sectors,
 which have no fog light, show black through the gaps at the top of the pirate ship's cages. Our
 light-blue default looked like light bleeding through them (#34). On top
-of that each sector can name a **sky material** (+0x80): in Learn_10 the 11 open-air sectors all
+of that each sector can name a **sky material** (+0x80): in Learn_10 the 10 sectors with a textured sky all
 point to the same one, `foret_sky_txy`, white swirling clouds on cyan that scroll slowly (0.002 per
 frame). How the game maps it onto the sky wasn't found yet; OpenRayman draws it on a dome around the
 camera (from a little below the horizon to the top, repeating 4 times around), unlit and unfogged,
 which looks like the game's from the one spot compared so far. In the game the sky also jumps when
 the camera moves up and down (a parallax glitch, visible when Rayman jumps); OpenRayman leaves that
-out on purpose.
+out on purpose. See the [PC sky survey](geometry.md#pc-sky-and-backdrop-survey-card-174)
+for the other levels and the optional spherical mapping.
 
 ## Where this came from
 

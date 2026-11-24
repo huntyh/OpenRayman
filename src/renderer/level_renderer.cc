@@ -137,6 +137,7 @@ namespace openrayman
 			in vec3 v_local_position;
 			in vec3 v_world_position;
 			uniform vec3 u_camera;
+			uniform vec3 u_sky_eye;
 			in vec4 v_light;
 			in float v_distance;
 			in vec3 v_sky_direction;
@@ -364,7 +365,7 @@ namespace openrayman
 				{
 					// The shell gives coverage. Only the direction of the ray locates the clouds.
 					const float radians_per_turn = 6.2831853;
-					vec3 ray = normalize(v_world_position - u_camera);
+					vec3 ray = normalize(v_world_position - u_sky_eye);
 					float horizontal = length(ray.xy);
 					float turn = horizontal > 1e-5 ? atan(ray.y, ray.x) / radians_per_turn : 0.0;
 					float elevation = atan(ray.z, max(horizontal, 1e-5));
@@ -718,7 +719,7 @@ namespace openrayman
 				glDeleteTextures(1, &texture.id);
 		}
 		m_textures.clear();
-		m_menu_sky_texture = 0;
+		m_angular_skies.clear();
 		m_lightning_textures.clear();
 		m_batches.clear();
 		m_see_through.clear();
@@ -1438,10 +1439,15 @@ namespace openrayman
 
 	void level_renderer::set_visual_improvements(const std::string& level, bool enabled)
 	{
-		m_menu_sky_texture = 0;
-		if(enabled && level == menu_sky.level)
-			if(auto texture = m_textures.find(menu_sky.texture_path); texture != m_textures.end())
-				m_menu_sky_texture = texture->second.id;
+		m_angular_skies.clear();
+		if(enabled)
+			for(const auto& recipe : angular_sky_recipes)
+			{
+				if(level != recipe.level || recipe.mapping != sky_mapping::spherical)
+					continue;
+				if(auto texture = m_textures.find(recipe.texture_path); texture != m_textures.end() && texture->second.id)
+					m_angular_skies.emplace(texture->second.id, &recipe);
+			}
 
 		auto option = [enabled](const char* name) {
 			const char* value = std::getenv(name);
@@ -1554,6 +1560,7 @@ namespace openrayman
 		const glm::mat4 camera = glm::inverse(view);
 		const glm::vec3 eye(camera[3]);
 		submission::Uniform3f(m_u_camera, eye.x, eye.y, eye.z);
+		submission::Uniform3fv(m_u_sky_eye, 1, glm::value_ptr(eye));
 		const glm::vec3 forward = -glm::normalize(glm::vec3(camera[2]));
 		submission::Uniform3f(m_u_camera_forward, forward.x, forward.y, forward.z);
 		submission::Uniform1f(m_u_luminosity, m_luminosity - 0.5f);
@@ -1647,6 +1654,28 @@ namespace openrayman
 			use_fog(m_camera_sector);
 		}
 
+		auto angular_sky_for = [&](GLuint texture, std::size_t sector) -> const angular_sky_recipe* {
+			const auto sky = m_angular_skies.find(texture);
+			if(sky == m_angular_skies.end())
+				return nullptr;
+			const auto& sectors = sky->second->sectors;
+			return sectors.empty() || std::ranges::find(sectors, sector) != sectors.end() ? sky->second : nullptr;
+		};
+		auto set_texture_scroll = [&](const batch& b, const angular_sky_recipe* recipe, double time, double wrap) {
+			if(recipe)
+				time *= recipe->drift;
+			const glm::vec2 offset(std::fmod(b.scroll_offset.x + double(b.scroll.x) * time, wrap),
+				std::fmod(b.scroll_offset.y + double(b.scroll.y) * time, wrap));
+			if(recipe)
+			{
+				// Turn about Z using the dominant authored scroll axis. Menu scrolls along V.
+				const bool use_v = std::abs(b.scroll.y) > std::abs(b.scroll.x);
+				submission::Uniform2f(m_u_uv_offset, use_v ? offset.y : offset.x, 0.0f);
+				submission::Uniform1f(m_u_angular_sky, recipe->repeats_per_turn);
+			}
+			else
+				submission::Uniform2f(m_u_uv_offset, offset.x, offset.y);
+		};
 		submission::stage(submission::pass::sky);
 		// The sky first, behind everything: the camera's sector's, unlit and unfogged, centred on the
 		// camera so it never comes nearer. It counts as infinitely far, so a fog override's infinite
@@ -1670,9 +1699,12 @@ namespace openrayman
 				submission::UniformMatrix4fv(m_u_model, 1, GL_FALSE, glm::value_ptr(model));
 				const batch& b = sky->second;
 				submission::BindVertexArray(m_vao);
-				submission::BindTexture(GL_TEXTURE_2D, texture_at(b.animation, b.texture));
-				submission::Uniform2f(m_u_uv_offset, float(std::fmod(b.scroll_offset.x + double(b.scroll.x) * m_time, 1.0)), float(std::fmod(b.scroll_offset.y + double(b.scroll.y) * m_time, 1.0)));
+				const GLuint texture = texture_at(b.animation, b.texture);
+				submission::BindTexture(GL_TEXTURE_2D, texture);
+				const auto* recipe = angular_sky_for(texture, *s);
+				set_texture_scroll(b, recipe, m_time, 1.0);
 				draw_triangles(b.first, b.count);
+				if(recipe) submission::Uniform1f(m_u_angular_sky, 0.0f);
 				glEnable(GL_DEPTH_TEST);
 				glDepthMask(GL_TRUE);
 				submission::Uniform4fv(m_u_fog, 1, glm::value_ptr(fog_was));
@@ -1797,18 +1829,15 @@ namespace openrayman
 					glDisable(GL_DEPTH_TEST);
 				}
 				// 0x424C00 wraps the current offset at a whole texture width, including mirrored textures.
-				const bool angular_sky = texture != 0 && texture == m_menu_sky_texture;
-				const double scroll_time = m_time * (angular_sky ? menu_sky.drift : (sky_pass ? m_sky_drift : 1.0f));
+				const auto* angular_sky = b.sector != no_sector && mode == blend::none
+					? angular_sky_for(texture, b.sector) : nullptr;
 				// Ours: the Hall of Doors' river spreads out from the waterfall's foot (u_falls).
 				const bool falls = m_falls_reversed && b.well == 3 && m_fall_foot;
 				submission::Uniform4f(m_u_falls, falls ? 1.0f : 0.0f, falls ? m_fall_foot->x : 0.0f, falls ? m_fall_foot->y : 0.0f, falls ? float(std::fmod(m_time, 3600.0)) : 0.0f);
 				// The star materials keep counting past whole widths: their scrambled tiles are picked by
 				// position, so wrapping every width would reshuffle the whole field.
 				const double wrap = m_well && (b.well == 1 || b.well == 2) ? 1000.0 : 1.0;
-				glm::vec2 offset(std::fmod(b.scroll_offset.x + double(b.scroll.x) * scroll_time, wrap), std::fmod(b.scroll_offset.y + double(b.scroll.y) * scroll_time, wrap));
-				// The Menu shell scrolls along V. Use that drift to turn the sky around Z.
-				submission::Uniform2f(m_u_uv_offset, angular_sky ? offset.y : offset.x, angular_sky ? 0.0f : offset.y);
-				if(angular_sky) submission::Uniform1f(m_u_angular_sky, menu_sky.repeats_per_turn);
+				set_texture_scroll(b, angular_sky, m_time * (sky_pass ? m_sky_drift : 1.0f), wrap);
 				submission::Uniform2f(m_u_swirl, m_swirl_centre && m_world_hidden && b.pause_swirl ? 1.0f : 0.0f, m_world_hidden && b.pause_swirl ? float(m_time) : 0.0f);
 				if(m_lake && b.well == 2)
 				{
@@ -1984,11 +2013,13 @@ namespace openrayman
 			// A scripted flash measures depth from the real eye. Parallax must not
 			// change its coverage on the distant scenery relative to the sky/world.
 			submission::Uniform3fv(m_u_camera, 1, glm::value_ptr(fog_override ? eye : far_eye));
+			submission::Uniform3fv(m_u_sky_eye, 1, glm::value_ptr(far_eye));
 			draw_static_pass(far_eye, identity);
 			glDepthMask(GL_TRUE);
 			glClear(GL_DEPTH_BUFFER_BIT);
 			submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(view_projection));
 			submission::Uniform3fv(m_u_camera, 1, glm::value_ptr(eye));
+			submission::Uniform3fv(m_u_sky_eye, 1, glm::value_ptr(eye));
 			backdrop_pass = false;
 			use_fog(m_camera_sector);
 		}

@@ -3136,6 +3136,12 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 
 	a->music = std::make_unique<music_player>();
 	a->options = game::read_options(game::save_root());
+	if(const char* visual = std::getenv("OPENRAYMAN_VISUAL_IMPROVEMENTS"))
+	{
+		const std::string_view value(visual);
+		if(value == "0" || value == "1")
+			a->options.visual_improvements = value == "1";
+	}
 	a->vsync = app::vsync_mode(a->options.vsync);
 	a->fps_limit = a->options.fps;
 	a->loading_screens = a->options.loading_screens;

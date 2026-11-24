@@ -25,14 +25,56 @@ namespace openrayman
 		{ "Jail_20", jail_20_backdrop, {}, { 393.22f, 321.303f, 275.931f }, 0.1f },
 	};
 
+	enum class sky_mapping { mesh_uv, spherical };
+
 	struct angular_sky_recipe
 	{
 		std::string_view level;
 		const char* texture_path;
 		float repeats_per_turn, drift;
+		sky_mapping mapping;
+		std::span<const std::size_t> sectors{}; // empty includes all sky geometry using this texture
 	};
 
-	inline constexpr angular_sky_recipe menu_sky = {
-		"Menu", "textures_foret/foret_sky_txy.gf", 10.0f, 1.0f, // drift 5x the first try: a wild storm over the abyss (huntyh, 2026-11-24)
+	inline constexpr char forest_clouds[] = "textures_foret/foret_sky_txy.gf";
+	inline constexpr char beach_clouds[] = "textures_beach/beach_sky2_txy.gf";
+	// Plum_00 also uses the tile on the red ceiling of a lit shaft (sector 44).
+	inline constexpr std::size_t plum_00_skies[] = { 30, 31, 48 };
+	inline constexpr angular_sky_recipe angular_sky_recipes[] = {
+		{ "Menu", forest_clouds, 10, 1.0f, sky_mapping::spherical },
+		{ "Astro_10", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Astro_10", "textures_cinematique_rhop/vortex_sky2nzw_txy.gf", 8, 1.0f, sky_mapping::spherical },
+		{ "Ball", forest_clouds, 8, 0.33f, sky_mapping::spherical },
+		{ "Bast_09", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Bast_10", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Batam_10", beach_clouds, 6, 0.6f, sky_mapping::spherical },
+		{ "Batam_20", beach_clouds, 6, 0.6f, sky_mapping::spherical },
+		{ "Boat01", beach_clouds, 8, 0.33f, sky_mapping::spherical },
+		{ "Boat02", beach_clouds, 8, 0.2f, sky_mapping::spherical },
+		// Earth_20 uses the tile in small interior openings. Ly_20's cloud layer is valley fog.
+		{ "Earth_20", beach_clouds, 0, 1.0f, sky_mapping::mesh_uv },
+		{ "Ly_20", "textures_background/nuages_txy_aaa.gf", 0, 1.0f, sky_mapping::mesh_uv },
+		{ "Jail_10", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Jail_20", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Learn_10", forest_clouds, 8, 1.0f, sky_mapping::spherical },
+		{ "Learn_30", beach_clouds, 8, 1.0f, sky_mapping::spherical },
+		{ "Learn_31", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Learn_40", forest_clouds, 8, 0.33f, sky_mapping::spherical },
+		{ "Learn_60", forest_clouds, 8, 0.6f, sky_mapping::spherical },
+		{ "Mapmonde", beach_clouds, 8, 0.6f, sky_mapping::spherical },
+		{ "Mine_10", beach_clouds, 8, 1.0f, sky_mapping::spherical },
+		{ "Nave_10", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Plum_00", forest_clouds, 8, 1.0f, sky_mapping::spherical, plum_00_skies },
+		{ "Plum_10", forest_clouds, 8, 1.0f, sky_mapping::spherical },
+		{ "Rhop_10", beach_clouds, 8, 0.2f, sky_mapping::spherical },
+		{ "Rodeo_10", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Rodeo_60", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Rodeo_60", forest_clouds, 8, 1.0f, sky_mapping::spherical },
+		{ "Vulca_20", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Water_10", beach_clouds, 8, 1.0f, sky_mapping::spherical },
+		{ "Whale_00", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Whale_05", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "Whale_10", beach_clouds, 6, 1.0f, sky_mapping::spherical },
+		{ "ile_10", forest_clouds, 8, 0.6f, sky_mapping::spherical },
 	};
 }

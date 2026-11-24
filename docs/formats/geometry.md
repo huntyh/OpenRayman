@@ -244,6 +244,48 @@ a saved offset and speed of `(0, -0.0025)`. The triangles lay the tile across th
 the cloud image is a repeating tile, with no painted horizon. Source is the installed
 GOG level, inspected with `ortool scene`, `mesh`, and `peek`, and the decoded texture.
 
+### PC sky and backdrop survey (card 174)
+
+The installed GOG `Game.dsb` lists 70 levels. Seven use textured sector skies
+(`sector +0x80`, see [lighting.md](lighting.md#sky)). Other levels put distant
+clouds directly on static meshes. A level can use several rows of this table.
+
+| Levels | Texture or texture family | Kind |
+| --- | --- | --- |
+| Learn_10 | `foret_sky_txy` | Tiling clouds, sector sky (10 textured sectors) |
+| Astro_10, Bast_09, Bast_10, Rodeo_10, Rodeo_60, Whale_10 | `beach_sky2_txy` | Tiling clouds, sector sky |
+| Ball, Learn_40, Learn_60, Menu, Plum_00, Plum_10, Rodeo_60, ile_10 | `foret_sky_txy` | Tiling clouds on meshes, including skylights. Plum_00 also uses the tile on a red shaft ceiling with its own mapping. |
+| Astro_10, Batam_10, Batam_20, Boat01, Boat02, Jail_10, Jail_20, Learn_30, Learn_31, Mapmonde, Mine_10, Nave_10, Rhop_10, Vulca_20, Water_10, Whale_00, Whale_05 | `beach_sky2_txy` | Tiling clouds on meshes |
+| Astro_10 | `vortex_sky2nzw_txy` | Dark tiling clouds on a separate mesh |
+| Bast_10, Batam_10, Batam_20, Jail_10, Jail_20, Learn_40, Ly_10, Ly_20, Plum_00, ile_10, staff_10 | `mount1`–`mount4` (including `_nz` variants), `vallee_bord*`, `vallee_fond1` | Painted mountain and valley panoramas assembled from separate pieces |
+| Chase_10, Chase_22, Earth_10, GLob_10, GLob_20, Learn_10, Morb_20, Rhop_10, Seat_10, Ski_10, Ski_60, end_10, poloc_10–poloc_40 | `fd_bamb*`, `fd_marais*` | Other, painted foliage backdrops and cut-out silhouettes |
+| Jail_10, Learn_40, Ly_20, Earth_20 | `beach_sky*_aaa` / `foudre*`, `nuage18_aaa`, `nuages_txy_aaa`, `beach_sky2_txy`, respectively | Other, changing cloud and lightning cards, local particles, valley mist, and interior openings |
+| Ball, Bast_10, Bast_20, Bast_22, Bonux, Chase_22, Helic_10, Learn_60, Morb_00, Seat_10, Vulca_10, ile_10, end_10, poloc_10–poloc_40 | `brume*` and `marais_fog_txy_nzw_aaa` | Other, mist and atmosphere layers |
+| Bast_10, Bast_20, Bonux, Cask_30, Learn_30, Ly_20, Morb_00, Rhop_10, Whale_00, Whale_05, Whale_10 | `luna_mxy`, `lune2_aaa`, `beach_lunel_ad`, `cine_soleil_mxy_anu` | Other, light discs, moons and sun art in the level texture lists |
+| Cask_30, Mapmonde, Water_20, end_10, poloc_10–poloc_40, staff_10 | `planet01_aaa`, `stars_txy_aaa`, `foret_fondetoiles_txy`, `eauetoile_txy_aaa` | Other, separately placed planets, star backdrops and water surfaces |
+
+The survey also checked large scrolling meshes without sky names. For example,
+`morbide_fond01txy` is green skull-patterned scenery, and
+`bato_vortexnzw_txy` is a translucent vortex layer. Levels outside the table
+use ordinary scenery and the sector's background colour in the cases examined.
+
+With **Visual improvements** enabled, the tiling cloud entries use spherical
+coordinates from the view ray, so the cloud pattern stays distant as the camera
+moves. The recipes in `src/renderer/backdrop.h` choose the repeats per turn,
+drift multiplier and mapping for each level and texture. The cloud pattern
+turns around world Z using the stronger of the material's two scroll speeds.
+The Jail_10 multiplier also respects its sky pass's drift setting. Sector skies
+and mesh skies keep their existing coverage and fog rules. The painted mountain
+and valley panels keep their authored projection. Captures of Ly_20 and Jail_10
+show how individual painted panels and foreground layers line up.
+
+This survey comes from our inspection of the installed GOG data with
+`ortool level all` and OpenRayman's sector, texture and geometry readers.
+The scan checked all sector sky pointers, level texture lists, static material
+paths, animation frames, mesh bounds, UV bounds, and scroll directions. Texture images and
+fixed-camera comparison captures were inspected locally. The spherical
+projection is an OpenRayman renderer improvement.
+
 ### Texture binding and deferred alpha triangles (card 38)
 
 Texture bit `0x40` means **no depth writes**, not an inverse-colour or multitexture effect.
