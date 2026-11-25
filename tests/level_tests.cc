@@ -5526,6 +5526,73 @@ TEST_CASE("real data: Jail_20 walking into the chute cuts the camera and reaches
 	}
 }
 
+TEST_CASE("real data: Jail_20 chute Lums wake in the game camera view")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Jail_20");
+	auto header = read_level_header(files); scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	const auto rayman = header.main_actor->address();
+	const auto lum = tree.node(15).at.address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm); game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
+	vm.set_animations(&bank); game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	for(auto bit : game::first_visit_story_bits) REQUIRE(vm.set_story_bit(actors, bit));
+	const auto standard = m.u32(vm.actor_of(lum) + 4);
+	bool woke_outside_view = false, seen_by_camera = false;
+	game::input keys(m, read_input_actions(files));
+	for(int tick = 0; tick < 5200; ++tick)
+	{
+		if(tick == 5000)
+		{
+			game::write_transform(m, rayman, { 711.15f, 133.242f, 455.482f },
+				{ -0.997755f, -0.06697f, 0, 0.06697f, -0.997755f, 0, 0, 0, 1 });
+			vm.camera_motion().tracked_target = 0;
+		}
+		if(tick == 5100)
+		{
+			vm.camera_motion().tracked_target = 0;
+			game::write_transform(m, rayman, { 709.85f, 143.36f, 455.38f },
+				{ -0.98480775f, -0.17364818f, 0, 0.17364818f, -0.98480775f, 0, 0, 0, 1 });
+		}
+		keys.set_key(0x39, tick >= 5002 && tick < 5010);
+		keys.set_key(0xC8, tick >= 5102);
+		keys.step(); game::step(vm, actors);
+		auto camera = game::global_placement(m, vm.camera_motion().super_object);
+		auto position = game::global_placement(m, lum);
+		if(camera && position)
+		{
+			// Same 0.9-radian perspective and camera axes as the playing draw pass.
+			const auto sphere = m.u32(lum + 0x34);
+			const auto center = position->apply({ m.f32(sphere), m.f32(sphere+4), m.f32(sphere+8) });
+			float d[3], x = 0, y = 0, z = 0;
+			for(int i = 0; i < 3; ++i) { d[i] = center[i] - camera->m[i][3]; x += d[i]*camera->m[i][0]; y -= d[i]*camera->m[i][1]; z += d[i]*camera->m[i][2]; }
+			const float r = m.f32(sphere+12) * position->uniform_scale();
+			const float v = std::tan(0.45f), h = v * (16.f/9.f);
+			const bool visible = y >= 0.1f-r && std::abs(x) <= y*h+r*std::sqrt(1+h*h) && std::abs(z) <= y*v+r*std::sqrt(1+v*v);
+			auto bits = m.u32(standard+0x24);
+			if(vm.active(lum) && (bits & 0x1800) == 0x1800) woke_outside_view = true;
+			if(vm.active(lum) && visible) seen_by_camera = true;
+			m.write<std::uint32_t>(standard+0x24, visible ? bits & ~0x800u : bits | 0x800u);
+		}
+	}
+	CHECK(woke_outside_view);
+	CHECK(seen_by_camera);
+	CHECK(vm.active(lum));
+	const auto d = m.u32(vm.actor_of(lum));
+	CHECK(m.read<std::uint16_t>(m.u32(m.u32(d+4)+4)+0x18) != 276);
+}
+
 TEST_CASE("real data: Jail_20 angled chute approaches slip over the lip instead of turning back")
 {
 	auto dir = real_game_dir();

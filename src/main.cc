@@ -2690,8 +2690,14 @@ namespace
 				a.level->draw(view, projection, override_fog, override_fog ? std::max(a.vm->fog_override().infinite, override_light.far) : 0.0f);
 				a.device.end_gpu_timer();
 			}
-			if(a.scripts && !a.playing)
+			// Not while a cutscene skip runs: the drawn view is held, and the skip's ticks refresh
+			// visibility from the game camera themselves (update_game_camera_visibility).
+			if(a.scripts && !a.cutscene_skip.running())
 			{
+				// 0x45C450 refreshes visibility after the brains on every drawn frame,
+				// including normal play; sector wake sets 0x800 until this pass. Play mode skipped
+				// it from ee1a41b to here, so actors that think only in view (the Jail_20 chute Lums)
+				// stayed asleep in their placeholder look.
 				game::profiler::scope timed(game::profiler::zone::visibility);
 				update_visibility(a, projection * view);
 			}
