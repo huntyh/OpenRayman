@@ -454,6 +454,29 @@ namespace openrayman
 											p[3] = 0;
 									}
 					}
+					// Ours: a mirrored glow (Learn_30's suns, cine_soleil_mxy_anu: a quarter disc mirrored
+					// into a full one) has its outer edges at row 0 and column 0, where its haze still has
+					// alpha 7..19. The card ends there, so a faint square showed around each sun (user,
+					// 2026-11-25). When those edges are that faint and the middle is solid, the outer 8
+					// texels fade to nothing.
+					if(info.tiling != 0 && (info.tiling & texture_tiling::mirror_u) && (info.tiling & texture_tiling::mirror_v) &&
+						!(info.flags & texture_flag::additive) && gf.width > 16 && gf.height > 16)
+					{
+						const int w = int(gf.width), h = int(gf.height);
+						auto alpha = [&](int x, int y) -> std::uint8_t& { return gf.rgba[(std::size_t(y) * gf.width + std::size_t(x)) * 4 + 3]; };
+						int outer = 0, inside = 0;
+						for(int y = 0; y < h; y++)
+							for(int x = 0; x < w; x++)
+								(x == 0 || y == 0 ? outer : inside) = std::max(x == 0 || y == 0 ? outer : inside, int(alpha(x, y)));
+						if(outer > 0 && outer < 64 && inside >= 128)
+						{
+							constexpr int fade = 8;
+							for(int y = 0; y < h; y++)
+								for(int x = 0; x < w; x++)
+									if(const int d = std::min(x, y); d < fade)
+										alpha(x, y) = std::uint8_t(alpha(x, y) * d / fade);
+						}
+					}
 					texture.mirror_u = info.tiling & texture_tiling::mirror_u;
 					texture.mirror_v = info.tiling & texture_tiling::mirror_v;
 					// Cut-outs that aren't set to repeat at all (tiling 0, like the cliff-edge foliage
