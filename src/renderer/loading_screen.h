@@ -3,6 +3,7 @@
 #pragma once
 
 #include <renderer/gl.h>
+#include <renderer/render_handles.h>
 #include <openrayman/cnt_archive.h>
 #include <map>
 #include <memory>
@@ -11,6 +12,8 @@
 
 namespace openrayman
 {
+	class gl_device;
+
 	// Ours: the picture between two levels. The game names one per level (its DSB's vignette,
 	// read from Vignette.cnt) and draws it with a loading bar that fills as the level loads. Ours
 	// loads too fast for a bar, so the picture fades in over the old level, stays a moment with
@@ -20,7 +23,7 @@ namespace openrayman
 	class loading_screen
 	{
 	public:
-		loading_screen(std::span<const std::unique_ptr<cnt_archive>> archives, gl::api api);
+		loading_screen(std::span<const std::unique_ptr<cnt_archive>> archives, gl_device& device);
 		~loading_screen();
 		loading_screen(const loading_screen&) = delete;
 		loading_screen& operator=(const loading_screen&) = delete;
@@ -30,12 +33,16 @@ namespace openrayman
 		// alpha); `seconds` drives them.
 		void draw(const std::string& picture, float alpha, float lums, float seconds, int width, int height);
 	private:
-		GLuint texture(const std::string& path, bool additive);
-		void quad(GLuint texture, bool additive, float x, float y, float w, float h, const float colour[4], float u0, float v0, float u1, float v1);
+		texture_handle texture(const std::string& path, bool additive);
+		void quad(texture_handle texture, bool additive, float x, float y, float w, float h, const float colour[4], float u0, float v0, float u1, float v1);
 		std::span<const std::unique_ptr<cnt_archive>> m_archives;
-		GLuint m_program = 0, m_vao = 0, m_vbo = 0, m_white = 0;
+		gl_device& m_device;
+		GLuint m_program = 0;
+		vertex_layout_handle m_vao;
+		vertex_buffer_handle m_vbo;
+		texture_handle m_white;
 		int m_width = 1, m_height = 1;
-		std::map<std::string, GLuint> m_textures;
+		std::map<std::string, texture_handle> m_textures;
 		// Where a picture's art is (pixels, x0 y0 x1 y1, of its width and height): most pictures
 		// hold a wide band with black above and below inside their 640x480.
 		struct art_box { float x0 = 0, y0 = 0, x1 = 1, y1 = 1, width = 1, height = 1; };

@@ -26,13 +26,6 @@ namespace openrayman
 {
 	namespace
 	{
-		// Every draw goes through here, so the profiler can count calls and triangles.
-		void draw_triangles(GLint first, GLsizei vertices)
-		{
-			submission::DrawArrays(GL_TRIANGLES, first, vertices);
-			game::profiler::add(game::profiler::counter::triangles, std::uint64_t(vertices / 3));
-		}
-
 		const char* vertex_shader = R"(
 			layout(location = 0) in vec3 a_position;
 			layout(location = 1) in vec2 a_uv;
@@ -572,41 +565,21 @@ namespace openrayman
 			}
 		}
 
-		GLuint upload_texture(std::uint32_t width, std::uint32_t height, const std::uint8_t* rgba)
-		{
-			GLuint texture = 0;
-			glGenTextures(1, &texture);
-			submission::BindTexture(GL_TEXTURE_2D, texture);
-			glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, GLsizei(width), GLsizei(height), 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-			glGenerateMipmap(GL_TEXTURE_2D);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-			// Anisotropic filtering, where the driver has it, keeps surfaces seen at a slant sharp
-			// (the game's look from afar) instead of blurring them with smaller mipmaps.
-			constexpr GLenum max_anisotropy = 0x84FF, texture_max_anisotropy = 0x84FE; // EXT_texture_filter_anisotropic
-			static const float anisotropy = [] {
-				float most = 1;
-				glGetFloatv(max_anisotropy, &most);
-				return glGetError() == GL_NO_ERROR ? std::min(most, 16.0f) : 1.0f;
-			}();
-			if(anisotropy > 1)
-				glTexParameterf(GL_TEXTURE_2D, texture_max_anisotropy, anisotropy);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-			// Level UVs run past 0..1 to tile textures across large surfaces.
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-			return texture;
-		}
+		constexpr texture_sampler level_sampler{
+			texture_min_filter::trilinear, texture_mag_filter::linear, texture_wrap::repeat, texture_wrap::repeat, true
+		};
 
-		// Replaces the bound texture's mipmaps with our own box-filtered ones whose one-texel border
-		// is cleared at every size. The driver's mipmaps average the cleared border with the picture
-		// inside, and a distant Lum's wings then showed that faint edge again (card 124).
-		void upload_faded_mipmaps(std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t> rgba, bool additive)
+		// Clear the one-texel border at each size. The driver's box filter brings the faint edge
+		// back by averaging the cleared border with the picture inside (distant Lum wings, #124).
+		texture_handle upload_faded_texture(gl_device& device, rgba8_image base, texture_sampler sampler, bool additive)
 		{
-			for(GLint level = 1; width > 1 || height > 1; ++level)
+			std::vector<std::vector<std::uint8_t>> pixels;
+			std::vector<rgba8_image> mips;
+			auto [width, height, rgba] = base;
+			while(width > 1 || height > 1)
 			{
 				const std::uint32_t w = std::max(1u, width / 2), h = std::max(1u, height / 2);
-				std::vector<std::uint8_t> next(std::size_t(w) * h * 4);
+				auto& next = pixels.emplace_back(std::size_t(w) * h * 4);
 				for(std::uint32_t y = 0; y < h; ++y)
 					for(std::uint32_t x = 0; x < w; ++x)
 						for(int c = 0; c < 4; ++c)
@@ -626,15 +599,24 @@ namespace openrayman
 								if(additive) p[0] = p[1] = p[2] = 0;
 								else p[3] = 0;
 							}
-				glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA8, GLsizei(w), GLsizei(h), 0, GL_RGBA, GL_UNSIGNED_BYTE, next.data());
-				rgba = std::move(next); width = w; height = h;
+				mips.push_back({w, h, next});
+				rgba = next;
+				width = w;
+				height = h;
 			}
+			return device.create_texture(base, sampler, mips);
 		}
 	}
 
-	level_renderer::level_renderer(gl::api api)
+	void level_renderer::draw_triangles(int first, int vertices) const
 	{
-		m_program = gl::create_program(api, vertex_shader, fragment_shader);
+		m_device.draw(primitive::triangles, first, vertices);
+		game::profiler::add(game::profiler::counter::triangles, std::uint64_t(vertices / 3));
+	}
+
+	level_renderer::level_renderer(gl_device& device) : m_device(device)
+	{
+		m_program = gl::create_program(m_device.shader_api(), vertex_shader, fragment_shader);
 		m_u_view_projection = glGetUniformLocation(m_program, "u_view_projection");
 		m_u_model = glGetUniformLocation(m_program, "u_model");
 		m_u_uv_offset = glGetUniformLocation(m_program, "u_uv_offset");
@@ -673,42 +655,34 @@ namespace openrayman
 		submission::UseProgram(m_program);
 		submission::Uniform1i(glGetUniformLocation(m_program, "u_texture"), 0);
 
-		auto vertex_layout = [](GLuint& vao, GLuint& vbo) {
-			glGenVertexArrays(1, &vao);
-			glGenBuffers(1, &vbo);
-			submission::BindVertexArray(vao);
-			submission::BindBuffer(GL_ARRAY_BUFFER, vbo);
-			glEnableVertexAttribArray(0);
-			glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(vertex), reinterpret_cast<void*>(offsetof(vertex, position)));
-			glEnableVertexAttribArray(1);
-			glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(vertex), reinterpret_cast<void*>(offsetof(vertex, uv)));
-			glEnableVertexAttribArray(2);
-			glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(vertex), reinterpret_cast<void*>(offsetof(vertex, normal)));
-			glEnableVertexAttribArray(3);
-			glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(vertex), reinterpret_cast<void*>(offsetof(vertex, uv_bounds)));
-			glEnableVertexAttribArray(4);
-			glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(vertex), reinterpret_cast<void*>(offsetof(vertex, color)));
-			glEnableVertexAttribArray(5);
-			glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, sizeof(vertex), reinterpret_cast<void*>(offsetof(vertex, cull)));
-			submission::BindVertexArray(0);
+		static constexpr vertex_attribute attributes[] = {
+			{0, 3, offsetof(vertex, position)},
+			{1, 2, offsetof(vertex, uv)},
+			{2, 3, offsetof(vertex, normal)},
+			{3, 4, offsetof(vertex, uv_bounds)},
+			{4, 4, offsetof(vertex, color)},
+			{5, 4, offsetof(vertex, cull)},
 		};
-		vertex_layout(m_vao, m_vbo);
-		glGenBuffers(1, &m_deferred_ebo);
-		vertex_layout(m_sprite_vao, m_sprite_vbo);
+		m_vbo = m_device.create_vertex_buffer();
+		m_vao = m_device.create_vertex_layout(m_vbo, sizeof(vertex), attributes);
+		m_deferred_ebo = m_device.create_index_buffer();
+		m_sprite_vbo = m_device.create_vertex_buffer();
+		m_sprite_vao = m_device.create_vertex_layout(m_sprite_vbo, sizeof(vertex), attributes);
+		m_device.bind_vertex_layout({});
 
 		const std::uint8_t white[4] = { 255, 255, 255, 255 };
-		m_white = upload_texture(1, 1, white);
+		m_white = m_device.create_texture({1, 1, white}, level_sampler);
 	}
 
 	level_renderer::~level_renderer()
 	{
 		clear();
-		glDeleteTextures(1, &m_white);
-		glDeleteBuffers(1, &m_vbo);
-		glDeleteBuffers(1, &m_deferred_ebo);
-		glDeleteVertexArrays(1, &m_vao);
-		glDeleteBuffers(1, &m_sprite_vbo);
-		glDeleteVertexArrays(1, &m_sprite_vao);
+		m_device.destroy_texture(m_white);
+		m_device.destroy_vertex_buffer(m_vbo);
+		m_device.destroy_index_buffer(m_deferred_ebo);
+		m_device.destroy_vertex_layout(m_vao);
+		m_device.destroy_vertex_buffer(m_sprite_vbo);
+		m_device.destroy_vertex_layout(m_sprite_vao);
 		glDeleteProgram(m_program);
 	}
 
@@ -717,7 +691,7 @@ namespace openrayman
 		for(const auto& [path, texture] : m_textures)
 		{
 			if(texture.id)
-				glDeleteTextures(1, &texture.id);
+				m_device.destroy_texture(texture.id);
 		}
 		m_textures.clear();
 		m_angular_skies.clear();
@@ -744,7 +718,7 @@ namespace openrayman
 		m_solid_cores.clear();
 		m_floor.clear();
 		m_floor_sector.clear();
-		m_shadow_texture = 0;
+		m_shadow_texture = {};
 		m_shadows.clear();
 	}
 
@@ -922,9 +896,6 @@ namespace openrayman
 											p[3] = 0;
 									}
 					}
-					texture.id = upload_texture(gf.width, gf.height, gf.rgba.data());
-					if(faded_border)
-						upload_faded_mipmaps(gf.width, gf.height, gf.rgba, info.flags & texture_flag::additive);
 					texture.mirror_u = info.tiling & texture_tiling::mirror_u;
 					texture.mirror_v = info.tiling & texture_tiling::mirror_v;
 					// Cut-outs that aren't set to repeat at all (tiling 0, like the cliff-edge foliage
@@ -934,11 +905,15 @@ namespace openrayman
 					bool cut_out = false;
 					for(std::size_t i = 3; i < gf.rgba.size() && !cut_out; i += 4)
 						cut_out = gf.rgba[i] < 128;
-					GLint wrap_u = texture.mirror_u ? GL_MIRRORED_REPEAT : GL_REPEAT, wrap_v = texture.mirror_v ? GL_MIRRORED_REPEAT : GL_REPEAT;
+					texture_sampler sampler = level_sampler;
+					sampler.u = texture.mirror_u ? texture_wrap::mirrored_repeat : texture_wrap::repeat;
+					sampler.v = texture.mirror_v ? texture_wrap::mirrored_repeat : texture_wrap::repeat;
 					if(info.tiling == 0 && (cut_out || faded_border))
-						wrap_u = wrap_v = GL_CLAMP_TO_EDGE;
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_u);
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_v);
+						sampler.u = sampler.v = texture_wrap::clamp_to_edge;
+					const rgba8_image image{gf.width, gf.height, gf.rgba};
+					texture.id = faded_border
+						? upload_faded_texture(m_device, image, sampler, info.flags & texture_flag::additive)
+						: m_device.create_texture(image, sampler);
 					if(info.flags & texture_flag::additive)
 						texture.mode = blend::additive;
 					else if((info.flags & texture_flag::alpha) || has_soft_alpha(own))
@@ -987,7 +962,7 @@ namespace openrayman
 		for(const texture_frame& frame : material.frames)
 		{
 			const auto texture = texture_for(frame.texture, archives, stats);
-			const GLuint id = texture.id;
+			const texture_handle id = texture.id;
 			if(texture.mode == blend::additive)
 				animation.mode = blend::additive;
 			else if(animation.mode == blend::none && (texture.mode == blend::alpha || (frame.texture.flags & texture_flag::alpha)))
@@ -1006,7 +981,7 @@ namespace openrayman
 		return index;
 	}
 
-	GLuint level_renderer::texture_at(int animation, GLuint still) const
+	texture_handle level_renderer::texture_at(int animation, texture_handle still) const
 	{
 		if(animation < 0 || std::size_t(animation) >= m_animations.size())
 			return still;
@@ -1016,7 +991,7 @@ namespace openrayman
 		return it == a.ends.end() ? a.textures.back() : a.textures[std::size_t(it - a.ends.begin())];
 	}
 
-	GLuint level_renderer::texture_once(int animation, GLuint still, float age) const
+	texture_handle level_renderer::texture_once(int animation, texture_handle still, float age) const
 	{
 		if(animation < 0 || std::size_t(animation) >= m_animations.size())
 			return still;
@@ -1041,7 +1016,7 @@ namespace openrayman
 
 		// Triangles grouped by texture. Corners are expanded into separate vertices, because a
 		// corner's UV is indexed separately from its position.
-		using by_texture = std::map<std::tuple<blend, GLuint, int, std::array<float, 2>, std::array<float, 8>, cull, int,
+		using by_texture = std::map<std::tuple<blend, texture_handle, int, std::array<float, 2>, std::array<float, 8>, cull, int,
 			bool, std::array<float, 2>, std::size_t>, std::vector<vertex>>;
 		// Static geometry is lit once here, by the lights its sector lists for scenery; meshes placed
 		// per frame (`lit` empty) are lit as they're drawn.
@@ -1185,7 +1160,7 @@ namespace openrayman
 				const std::array<float, 2>& scroll = std::get<3>(key);
 				glm::vec2 per_second(scroll[0] * scroll_frames_per_second, -scroll[1] * scroll_frames_per_second);
 				const std::array<float, 8>& c = std::get<4>(key);
-				batches.push_back({ std::get<1>(key), GLint(vertices.size()), GLsizei(list.size()), std::get<0>(key), std::get<2>(key), per_second,
+				batches.push_back({ std::get<1>(key), int(vertices.size()), int(list.size()), std::get<0>(key), std::get<2>(key), per_second,
 					glm::vec4(c[0], c[1], c[2], c[3]), glm::vec4(c[4], c[5], c[6], c[7]), no_sector, std::get<5>(key), std::get<6>(key),
 					std::get<7>(key), glm::vec2(std::get<8>(key)[0], -std::get<8>(key)[1]), std::get<9>(key) });
 				vertices.insert(vertices.end(), list.begin(), list.end());
@@ -1234,7 +1209,7 @@ namespace openrayman
 				// Each triangle sorts on its own: big see-through objects (a light ray, a curtain of
 				// moss) cross each other, so no order of whole objects is right from everywhere.
 				const batch& b = one.front();
-				for(GLint t = 0; t + 2 < b.count; t += 3)
+				for(int t = 0; t + 2 < b.count; t += 3)
 				{
 					const std::size_t at = std::size_t(b.first + t);
 					glm::vec3 centre = (vertices[at].position + vertices[at + 1].position + vertices[at + 2].position) / 3.0f;
@@ -1252,7 +1227,7 @@ namespace openrayman
 		}
 		for(const batch& b : m_batches)
 		{
-			for(GLint i = b.first; i < b.first + b.count; i++)
+			for(int i = b.first; i < b.first + b.count; i++)
 				m_floor.push_back(vertices[std::size_t(i)].position);
 			m_floor_sector.insert(m_floor_sector.end(), std::size_t(b.count / 3), b.sector);
 		}
@@ -1261,11 +1236,7 @@ namespace openrayman
 			// A quarter of a blob (its centre in a corner), mirrored into a whole one.
 			m_shadow_texture = texture_for(*shadow_material->texture, archives, stats).id;
 			if(m_shadow_texture)
-			{
-				submission::BindTexture(GL_TEXTURE_2D, m_shadow_texture);
-				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
-				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
-			}
+				m_device.set_texture_wrap(m_shadow_texture, texture_wrap::mirrored_repeat, texture_wrap::mirrored_repeat);
 		}
 		// Meshes placed per frame are in their own space, so they don't count towards the level's bounds.
 		glm::vec3 level_min = stats.min, level_max = stats.max;
@@ -1275,7 +1246,7 @@ namespace openrayman
 			m.look = object.look;
 			m.geometry = object;
 			add(object, affine{}, triangles, m.sprites, {}, true);
-			m.first = GLint(vertices.size());
+			m.first = int(vertices.size());
 			append(triangles, m.batches);
 			// The shared pause funnel, identified by its two material resources and mesh shape.
 			// Requiring both names avoids affecting other uses of the forest-water texture.
@@ -1326,7 +1297,7 @@ namespace openrayman
 			// From a little below the horizon to the top, the texture repeating around it.
 			constexpr int rings = 12, segments = 32;
 			constexpr float lowest = -0.35f, repeats = 4.0f;
-			GLint first = GLint(vertices.size());
+			int first = int(vertices.size());
 			auto at = [&](int ring, int segment) {
 				float elevation = lowest + (1.5707964f - lowest) * float(ring) / rings;
 				float azimuth = 6.2831853f * float(segment) / segments;
@@ -1343,11 +1314,11 @@ namespace openrayman
 				}
 			}
 			for(auto& [s, b] : m_skies)
-				b.first = first, b.count = GLsizei(vertices.size()) - first;
+				b.first = first, b.count = int(vertices.size()) - first;
 		}
 
-		submission::BindBuffer(GL_ARRAY_BUFFER, m_vbo);
-		glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(vertices.size() * sizeof(vertex)), vertices.data(), GL_STATIC_DRAW);
+		m_device.bind_vertex_buffer(m_vbo);
+		m_device.set_vertex_data(std::as_bytes(std::span(vertices)), buffer_usage::static_draw);
 		if(stats.min.x > stats.max.x) // no level vertices
 			stats.min = stats.max = glm::vec3(0);
 		if(star_world_length > 0)
@@ -1555,7 +1526,7 @@ namespace openrayman
 		submission::UniformMatrix4fv(m_u_fog_model, 1, GL_FALSE, glm::value_ptr(fog_identity));
 		submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(view_projection));
 		submission::Uniform1f(m_u_edge_clamp, m_edge_clamp ? 1.0f : 0.0f);
-		glActiveTexture(GL_TEXTURE0);
+		m_device.use_texture_unit_zero();
 
 		// Where everything goes this frame: cards turn towards the camera.
 		const glm::mat4 camera = glm::inverse(view);
@@ -1643,11 +1614,11 @@ namespace openrayman
 			submission::Uniform1i(m_u_lighting, 5);
 			submission::Uniform4f(m_u_fog, 0, 0, 0, 0);
 			submission::Uniform2f(m_u_uv_offset, 0, 0);
-			submission::BindTexture(GL_TEXTURE_2D, m_white);
-			submission::BindVertexArray(m_sprite_vao);
-			submission::BindBuffer(GL_ARRAY_BUFFER, m_sprite_vbo);
-			glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(triangles.size() * sizeof(vertex)), triangles.data(), GL_STREAM_DRAW);
-			draw_triangles(0, GLsizei(triangles.size()));
+			m_device.bind_texture(m_white);
+			m_device.bind_vertex_layout(m_sprite_vao);
+			m_device.bind_vertex_buffer(m_sprite_vbo);
+			m_device.set_vertex_data(std::as_bytes(std::span(triangles)), buffer_usage::stream_draw);
+			draw_triangles(0, int(triangles.size()));
 			glEnable(GL_DEPTH_TEST);
 			glDepthMask(GL_TRUE);
 			submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(view_projection));
@@ -1655,7 +1626,7 @@ namespace openrayman
 			use_fog(m_camera_sector);
 		}
 
-		auto angular_sky_for = [&](GLuint texture, std::size_t sector) -> const angular_sky_recipe* {
+		auto angular_sky_for = [&](texture_handle texture, std::size_t sector) -> const angular_sky_recipe* {
 			const auto sky = m_angular_skies.find(texture);
 			if(sky == m_angular_skies.end())
 				return nullptr;
@@ -1704,9 +1675,9 @@ namespace openrayman
 				glm::mat4 model = glm::translate(glm::mat4(1.0f), eye) * glm::scale(glm::mat4(1.0f), glm::vec3(500.0f));
 				submission::UniformMatrix4fv(m_u_model, 1, GL_FALSE, glm::value_ptr(model));
 				const batch& b = sky->second;
-				submission::BindVertexArray(m_vao);
-				const GLuint texture = texture_at(b.animation, b.texture);
-				submission::BindTexture(GL_TEXTURE_2D, texture);
+				m_device.bind_vertex_layout(m_vao);
+				const texture_handle texture = texture_at(b.animation, b.texture);
+				m_device.bind_texture(texture);
 				const auto* recipe = angular_sky_for(texture, *s);
 				set_texture_scroll(b, recipe, m_time, 1.0);
 				draw_triangles(b.first, b.count);
@@ -1736,7 +1707,7 @@ namespace openrayman
 			part_sector[i] = p.sector ? p.sector : m_lights.sector_at({ at.x, at.y, at.z });
 		}
 
-		submission::BindVertexArray(m_vao);
+		m_device.bind_vertex_layout(m_vao);
 		const glm::mat4 identity(1.0f);
 		auto use_lights = [this](const part_lights& l) {
 			submission::Uniform1f(m_u_sharpen, l.sharpen ? 1.0f : 0.0f);
@@ -1815,8 +1786,8 @@ namespace openrayman
 				// Depth writes are independent of alpha blending (0x424A00; GliVd1vf 0x10007E18).
 				// Deferred triangles have depth writes cleared by the driver queue (0x1000125F).
 				glDepthMask(cores || ((mode == blend::none || screen_depth) && b.depth_write) ? GL_TRUE : GL_FALSE);
-				const GLuint texture = texture_at(b.animation, b.texture);
-				submission::BindTexture(GL_TEXTURE_2D, texture);
+				const texture_handle texture = texture_at(b.animation, b.texture);
+				m_device.bind_texture(texture);
 				const bool lightning = mode == blend::alpha && m_soft_lightning && m_lightning_textures.contains(texture);
 				submission::Uniform1f(m_u_lightning, lightning ? 1.0f : 0.0f);
 				if(lightning) submission::BlendFunc(GL_DST_COLOR, GL_ONE);
@@ -1866,8 +1837,7 @@ namespace openrayman
 				submission::Uniform4fv(m_u_material_diffuse, 1, glm::value_ptr(b.diffuse));
 				if(indexed_deferred)
 				{
-					submission::DrawElements(GL_TRIANGLES, b.count, GL_UNSIGNED_INT,
-						reinterpret_cast<const void*>(std::uintptr_t(b.first) * sizeof(GLuint)));
+					m_device.draw_indexed_triangles(std::size_t(b.first), b.count);
 					game::profiler::add(game::profiler::counter::triangles, std::uint64_t(b.count / 3));
 				}
 				else
@@ -1913,10 +1883,10 @@ namespace openrayman
 				if(!set.empty() && set[0].size() == a.vertices.size()) colours = &set[0];
 			}
 			if(source.vertices.empty() || (!b && !colours)) return;
-			submission::BindBuffer(GL_ARRAY_BUFFER, m_vbo);
+			m_device.bind_vertex_buffer(m_vbo);
 			if(restore)
 			{
-				glBufferSubData(GL_ARRAY_BUFFER, GLintptr(source.first * sizeof(vertex)), GLsizeiptr(source.vertices.size()), source.vertices.data());
+				m_device.update_vertex_data(std::size_t(source.first) * sizeof(vertex), source.vertices);
 				return;
 			}
 			std::vector<vertex> blended(source.vertices.size() / sizeof(vertex));
@@ -1940,7 +1910,7 @@ namespace openrayman
 					if(glm::length(normal) > 1e-8f) v.normal = glm::normalize(normal);
 				}
 			}
-			glBufferSubData(GL_ARRAY_BUFFER, GLintptr(source.first * sizeof(vertex)), GLsizeiptr(source.vertices.size()), blended.data());
+			m_device.update_vertex_data(std::size_t(source.first) * sizeof(vertex), std::as_bytes(std::span(blended)));
 		};
 		// Sky was drawn above. These static-only recipes keep the same materials,
 		// fog, lighting and cut-out cores as normal scenery, with their own depth.
@@ -2144,14 +2114,14 @@ namespace openrayman
 				submission::Uniform1f(m_u_edge_clamp, 2.0f);
 				// Cut-out foliage leaves holes in the opaque depth, which cannot receive a shadow.
 				glDepthFunc(GL_EQUAL);
-				submission::BindVertexArray(m_sprite_vao);
-				submission::BindBuffer(GL_ARRAY_BUFFER, m_sprite_vbo);
-				glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(quads.size() * sizeof(vertex)), quads.data(), GL_STREAM_DRAW);
-				submission::BindTexture(GL_TEXTURE_2D, m_shadow_texture);
-				draw_triangles(0, GLsizei(quads.size()));
+				m_device.bind_vertex_layout(m_sprite_vao);
+				m_device.bind_vertex_buffer(m_sprite_vbo);
+				m_device.set_vertex_data(std::as_bytes(std::span(quads)), buffer_usage::stream_draw);
+				m_device.bind_texture(m_shadow_texture);
+				draw_triangles(0, int(quads.size()));
 				glDepthFunc(GL_LESS);
 				submission::Uniform1f(m_u_edge_clamp, m_edge_clamp ? 1.0f : 0.0f);
-				submission::BindVertexArray(m_vao);
+				m_device.bind_vertex_layout(m_vao);
 			}
 		}
 
@@ -2163,14 +2133,14 @@ namespace openrayman
 			transparent_sort_key key;
 			const batch* b;
 			std::size_t part;
-			GLint first; // one expanded triangle in the vertex buffer
+			int first; // one expanded triangle in the vertex buffer
 			blend mode = blend::alpha; // how it's drawn: its own, or alpha for a screen object's cut-outs
 		};
 		std::vector<see_through_draw> order;
 		// GliVd1vf 0x10002151 uses the smallest reciprocal depth of the triangle's corners.
 		// 0x100011B0 buckets its float bits and prepends to a linked list: equal depths draw in
 		// reverse submission order. The swirl's coincident layers depend on this tie rule.
-		auto enqueue = [&](const batch& b, std::size_t part_index, GLint first, blend mode,
+		auto enqueue = [&](const batch& b, std::size_t part_index, int first, blend mode,
 			const std::array<glm::vec3, 3>& corners) {
 			std::array<float, 3> depths;
 			for(int k = 0; k < 3; ++k) depths[k] = glm::dot(corners[k] - eye, forward);
@@ -2189,7 +2159,7 @@ namespace openrayman
 				// A screen object's cut-outs are blended too, so their sharpened edges can be smooth
 				// (u_sharpen); in the solid pass they'd be cut at a staircase of texels.
 				if(b.mode != blend::none || parts[i].screen || parts[i].alpha < 1)
-					for(GLint t = b.first; t + 2 < b.first + b.count; t += 3)
+					for(int t = b.first; t + 2 < b.first + b.count; t += 3)
 					{
 						std::array<glm::vec3, 3> corners;
 						for(int k = 0; k < 3; ++k)
@@ -2217,14 +2187,14 @@ namespace openrayman
 		// ties. GL 3.3 and ES 3.0 both support uint indices. Upload once for all three stages.
 		if(!submission::baseline())
 		{
-			std::vector<GLuint> indices;
+			std::vector<std::uint32_t> indices;
 			indices.reserve(order.size() * 3);
 			for(const auto& d : order)
 				for(int corner = 0; corner < 3; ++corner)
-					indices.push_back(GLuint(d.first + corner));
-			submission::BindVertexArray(m_vao);
-			submission::BindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_deferred_ebo);
-			glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(indices.size() * sizeof(GLuint)), indices.data(), GL_STREAM_DRAW);
+					indices.push_back(std::uint32_t(d.first + corner));
+			m_device.bind_vertex_layout(m_vao);
+			m_device.bind_index_buffer(m_deferred_ebo);
+			m_device.stream_indices(indices);
 		}
 		// 0: world transparency, 1: opaque screen cut-outs, 2: deferred screen geometry.
 		auto draw_order = [&](int stage) {
@@ -2264,7 +2234,7 @@ namespace openrayman
 				// reversed/scattered vertex ranges. Never reorder triangles or cross parts.
 				batch run = *d.b;
 				run.mode = d.mode;
-				run.first = submission::baseline() ? d.first : GLint(k * 3);
+				run.first = submission::baseline() ? d.first : int(k * 3);
 				run.count = 3;
 				while(k + 1 < order.size() && order[k + 1].part == d.part &&
 					order[k + 1].mode == d.mode && (submission::baseline()
@@ -2341,9 +2311,9 @@ namespace openrayman
 					vertex tl{ s.center - x + y, { 0, 0 }, lit, bounds }, tr{ s.center + x + y, { u, 0 }, lit, bounds };
 					quads.insert(quads.end(), { bl, tl, br, br, tl, tr });
 				}
-				submission::BindVertexArray(m_sprite_vao);
-				submission::BindBuffer(GL_ARRAY_BUFFER, m_sprite_vbo);
-				glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(quads.size() * sizeof(vertex)), quads.data(), GL_STREAM_DRAW);
+				m_device.bind_vertex_layout(m_sprite_vao);
+				m_device.bind_vertex_buffer(m_sprite_vbo);
+				m_device.set_vertex_data(std::as_bytes(std::span(quads)), buffer_usage::stream_draw);
 				// Additive sprites take no fog: the game's driver clears their fog factor (GliDX6vf.dll
 				// 0x10008F4C for texture flag 0x20 without 0x08, used by the sprite routine 0x1000181D).
 				// Faded by distance, Rayman's shot was too dim to see shrink when it ran out.
@@ -2360,8 +2330,8 @@ namespace openrayman
 						submission::Uniform4f(m_u_fog, 0, 0, 0, 0);
 					else
 						submission::Uniform4fv(m_u_fog, 1, glm::value_ptr(fog_was));
-					submission::BindTexture(GL_TEXTURE_2D, sprites[first].texture);
-					draw_triangles(GLint(first * 6), GLsizei((last - first) * 6));
+					m_device.bind_texture(sprites[first].texture);
+					draw_triangles(int(first * 6), int((last - first) * 6));
 					first = last;
 				}
 				submission::Uniform4fv(m_u_fog, 1, glm::value_ptr(fog_was));
@@ -2385,7 +2355,7 @@ namespace openrayman
 			glm::vec3 lit = glm::normalize(glm::vec3(0.3f, 0.2f, 0.9f));
 			std::vector<vertex> quads;
 			quads.reserve(farthest_first.size() * 6);
-			struct particle_draw { GLuint texture; blend mode; glm::vec4 tint; };
+			struct particle_draw { texture_handle texture; blend mode; glm::vec4 tint; };
 			std::vector<particle_draw> draws;
 			auto append_particle = [&](const particle& p, const sprite_instance& m, std::initializer_list<vertex> corners) {
 				const float a = std::clamp(p.alpha, 0.0f, 1.0f);
@@ -2481,9 +2451,9 @@ namespace openrayman
 				vertex tl{ p->center - x + y, { 0, 0 }, lit, bounds }, tr{ p->center + x + y, { u, 0 }, lit, bounds };
 				append_particle(*p, m, { bl, tl, br, br, tl, tr });
 			}
-			submission::BindVertexArray(m_sprite_vao);
-			submission::BindBuffer(GL_ARRAY_BUFFER, m_sprite_vbo);
-			glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(quads.size() * sizeof(vertex)), quads.data(), GL_STREAM_DRAW);
+			m_device.bind_vertex_layout(m_sprite_vao);
+			m_device.bind_vertex_buffer(m_sprite_vbo);
+			m_device.set_vertex_data(std::as_bytes(std::span(quads)), buffer_usage::stream_draw);
 
 			submission::Uniform1i(m_u_lighting, submission::baseline() ? 4 : 5);
 			submission::Uniform1f(m_u_light_alpha, 1.0f);
@@ -2496,8 +2466,8 @@ namespace openrayman
 					submission::Uniform4fv(m_u_material_diffuse, 1, glm::value_ptr(d.tint));
 				else
 					while(end < draws.size() && draws[end].texture == d.texture && draws[end].mode == d.mode) ++end;
-				submission::BindTexture(GL_TEXTURE_2D, d.texture);
-				draw_triangles(GLint(i * 6), GLsizei((end - i) * 6));
+				m_device.bind_texture(d.texture);
+				draw_triangles(int(i * 6), int((end - i) * 6));
 				i = end;
 			}
 		}
@@ -2506,7 +2476,7 @@ namespace openrayman
 		{
 			// 0x419A30 / 0x45CC80: a separate view. Keyed faces write depth before deferred glows.
 			gl_device::clear_depth();
-			submission::BindVertexArray(m_vao);
+			m_device.bind_vertex_layout(m_vao);
 			draw_order(1);
 			draw_order(2);
 			draw_sprites(true);
@@ -2526,25 +2496,25 @@ namespace openrayman
 				for(const glm::vec3& corner : f.corners)
 					faces.push_back(vertex{ corner, { 0, 0 }, f.normal, { -1e6f, -1e6f, 1e6f, 1e6f }, colour });
 			}
-			submission::BindVertexArray(m_sprite_vao);
-			submission::BindBuffer(GL_ARRAY_BUFFER, m_sprite_vbo);
-			glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(faces.size() * sizeof(vertex)), faces.data(), GL_STREAM_DRAW);
+			m_device.bind_vertex_layout(m_sprite_vao);
+			m_device.bind_vertex_buffer(m_sprite_vbo);
+			m_device.set_vertex_data(std::as_bytes(std::span(faces)), buffer_usage::stream_draw);
 			set_model(glm::mat4(1));
 			submission::Uniform1i(m_u_lighting, 5);
 			submission::Uniform1f(m_u_light_alpha, 1.0f);
 			submission::Uniform4f(m_u_fog, 0, 0, 0, 0);
 			set_blend(current = blend::alpha);
-			submission::BindTexture(GL_TEXTURE_2D, m_white);
+			m_device.bind_texture(m_white);
 			glDepthMask(GL_FALSE);
 			glEnable(GL_POLYGON_OFFSET_FILL);
 			glPolygonOffset(-1, -2);
-			draw_triangles(0, GLsizei(faces.size()));
+			draw_triangles(0, int(faces.size()));
 			glDisable(GL_POLYGON_OFFSET_FILL);
 			glDepthMask(GL_TRUE);
 		}
 
 		set_blend(blend::none);
-		submission::BindVertexArray(0);
+		m_device.bind_vertex_layout({});
 		glDisable(GL_DEPTH_TEST);
 	}
 }

@@ -1,15 +1,37 @@
 // OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #include <renderer/gl_device.h>
+#include <renderer/submission_state.h>
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_surface.h>
 
+#include <algorithm>
+
 namespace openrayman
 {
 	namespace
 	{
+		// GL 4.6 and EXT/ARB_texture_filter_anisotropic use the same enums.
+		constexpr GLenum max_anisotropy = 0x84FF, texture_max_anisotropy = 0x84FE;
+
+		GLint wrap_mode(texture_wrap wrap)
+		{
+			switch(wrap)
+			{
+				case texture_wrap::repeat: return GL_REPEAT;
+				case texture_wrap::mirrored_repeat: return GL_MIRRORED_REPEAT;
+				default: return GL_CLAMP_TO_EDGE;
+			}
+		}
+
+		void upload_rgba8(GLint level, rgba8_image image)
+		{
+			glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA8, GLsizei(image.width), GLsizei(image.height),
+				0, GL_RGBA, GL_UNSIGNED_BYTE, image.pixels.data());
+		}
+
 		void log_drawable_format()
 		{
 			int red, green, blue, alpha, depth;
@@ -69,6 +91,13 @@ namespace openrayman
 				&& glEnable && glDisable && glScissor && glPixelStorei && glReadPixels)
 			{
 				m_api = api;
+				if((desktop && loaded >= GLAD_MAKE_VERSION(4, 6))
+					|| SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic")
+					|| SDL_GL_ExtensionSupported("GL_ARB_texture_filter_anisotropic"))
+				{
+					glGetFloatv(max_anisotropy, &m_anisotropy);
+					m_anisotropy = std::clamp(m_anisotropy, 1.0f, 16.0f);
+				}
 				m_gpu_timer_available = desktop && glGenQueries && glDeleteQueries && glBeginQuery
 					&& glEndQuery && glGetQueryObjectiv && glGetQueryObjectui64v;
 				SDL_Log("OpenGL: %s / %s", glGetString(GL_VERSION), glGetString(GL_RENDERER));
@@ -147,6 +176,146 @@ namespace openrayman
 	void gl_device::present() const
 	{
 		SDL_GL_SwapWindow(m_window);
+	}
+
+	texture_handle gl_device::create_texture(rgba8_image base, texture_sampler sampler,
+		std::span<const rgba8_image> mips) const
+	{
+		GLuint name = 0;
+		glGenTextures(1, &name);
+		const texture_handle texture(name);
+		bind_texture(texture);
+		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+		upload_rgba8(0, base);
+		const bool trilinear = sampler.min == texture_min_filter::trilinear;
+		if(trilinear && mips.empty())
+			glGenerateMipmap(GL_TEXTURE_2D);
+		for(std::size_t i = 0; i < mips.size(); ++i)
+			upload_rgba8(GLint(i + 1), mips[i]);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, trilinear ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, sampler.mag == texture_mag_filter::linear ? GL_LINEAR : GL_NEAREST);
+		if(sampler.anisotropic && m_anisotropy > 1.0f)
+			glTexParameterf(GL_TEXTURE_2D, texture_max_anisotropy, m_anisotropy);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_mode(sampler.u));
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_mode(sampler.v));
+		return texture;
+	}
+
+	void gl_device::destroy_texture(texture_handle texture) const
+	{
+		const GLuint name = texture.m_name;
+		glDeleteTextures(1, &name);
+	}
+
+	void gl_device::set_texture_wrap(texture_handle texture, texture_wrap u, texture_wrap v) const
+	{
+		bind_texture(texture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_mode(u));
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_mode(v));
+	}
+
+	void gl_device::use_texture_unit_zero() const
+	{
+		glActiveTexture(GL_TEXTURE0);
+	}
+
+	void gl_device::bind_texture(texture_handle texture) const
+	{
+		submission::BindTexture(GL_TEXTURE_2D, texture.m_name);
+	}
+
+	vertex_buffer_handle gl_device::create_vertex_buffer() const
+	{
+		GLuint name = 0;
+		glGenBuffers(1, &name);
+		return vertex_buffer_handle(name);
+	}
+
+	index_buffer_handle gl_device::create_index_buffer() const
+	{
+		GLuint name = 0;
+		glGenBuffers(1, &name);
+		return index_buffer_handle(name);
+	}
+
+	vertex_layout_handle gl_device::create_vertex_layout(vertex_buffer_handle buffer, std::size_t stride,
+		std::span<const vertex_attribute> attributes) const
+	{
+		GLuint name = 0;
+		glGenVertexArrays(1, &name);
+		const vertex_layout_handle layout(name);
+		if(!attributes.empty())
+		{
+			bind_vertex_layout(layout);
+			bind_vertex_buffer(buffer);
+			for(const auto& attribute : attributes)
+			{
+				glEnableVertexAttribArray(attribute.location);
+				glVertexAttribPointer(attribute.location, attribute.components, GL_FLOAT, GL_FALSE,
+					GLsizei(stride), reinterpret_cast<const void*>(attribute.offset));
+			}
+		}
+		return layout;
+	}
+
+	void gl_device::destroy_vertex_buffer(vertex_buffer_handle buffer) const
+	{
+		const GLuint name = buffer.m_name;
+		glDeleteBuffers(1, &name);
+	}
+
+	void gl_device::destroy_index_buffer(index_buffer_handle buffer) const
+	{
+		const GLuint name = buffer.m_name;
+		glDeleteBuffers(1, &name);
+	}
+
+	void gl_device::destroy_vertex_layout(vertex_layout_handle layout) const
+	{
+		const GLuint name = layout.m_name;
+		glDeleteVertexArrays(1, &name);
+	}
+
+	void gl_device::bind_vertex_buffer(vertex_buffer_handle buffer) const
+	{
+		submission::BindBuffer(GL_ARRAY_BUFFER, buffer.m_name);
+	}
+
+	void gl_device::bind_index_buffer(index_buffer_handle buffer) const
+	{
+		submission::BindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffer.m_name);
+	}
+
+	void gl_device::bind_vertex_layout(vertex_layout_handle layout) const
+	{
+		submission::BindVertexArray(layout.m_name);
+	}
+
+	void gl_device::set_vertex_data(std::span<const std::byte> bytes, buffer_usage usage) const
+	{
+		glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(bytes.size()), bytes.data(),
+			usage == buffer_usage::static_draw ? GL_STATIC_DRAW : GL_STREAM_DRAW);
+	}
+
+	void gl_device::update_vertex_data(std::size_t offset, std::span<const std::byte> bytes) const
+	{
+		glBufferSubData(GL_ARRAY_BUFFER, GLintptr(offset), GLsizeiptr(bytes.size()), bytes.data());
+	}
+
+	void gl_device::stream_indices(std::span<const std::uint32_t> indices) const
+	{
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(indices.size_bytes()), indices.data(), GL_STREAM_DRAW);
+	}
+
+	void gl_device::draw(primitive mode, int first_vertex, int count) const
+	{
+		submission::DrawArrays(mode == primitive::triangles ? GL_TRIANGLES : GL_TRIANGLE_STRIP, first_vertex, count);
+	}
+
+	void gl_device::draw_indexed_triangles(std::size_t first_index, int count) const
+	{
+		submission::DrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT,
+			reinterpret_cast<const void*>(first_index * sizeof(std::uint32_t)));
 	}
 
 	std::chrono::nanoseconds gl_device::begin_gpu_timer()

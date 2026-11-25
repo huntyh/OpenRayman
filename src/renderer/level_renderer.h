@@ -1,6 +1,7 @@
 #pragma once
 
 #include <renderer/gl.h>
+#include <renderer/render_handles.h>
 
 #include <openrayman/cnt_archive.h>
 #include <openrayman/geometry.h>
@@ -21,6 +22,7 @@
 namespace openrayman
 {
 	struct angular_sky_recipe;
+	class gl_device;
 
 	// Draws a level: its static geometry, and the meshes of its actors wherever they are this
 	// frame. Everything is uploaded once per level, grouped into one draw call per texture (per
@@ -28,7 +30,7 @@ namespace openrayman
 	class level_renderer
 	{
 	public:
-		explicit level_renderer(gl::api api);
+		explicit level_renderer(gl_device& device);
 		~level_renderer();
 		level_renderer(const level_renderer&) = delete;
 		level_renderer& operator=(const level_renderer&) = delete;
@@ -168,9 +170,9 @@ namespace openrayman
 		}
 		struct batch
 		{
-			GLuint texture = 0;
-			GLint first = 0;
-			GLsizei count = 0;
+			texture_handle texture{};
+			int first = 0;
+			int count = 0;
 			blend mode = blend::none;
 			int animation = -1; // an animated texture, which replaces `texture` frame by frame
 			glm::vec2 scroll{ 0 }; // texture widths per second, in our UV space
@@ -197,14 +199,14 @@ namespace openrayman
 		// An animated texture: each frame's texture, and when it ends within one loop (seconds).
 		struct texture_animation
 		{
-			std::vector<GLuint> textures;
+			std::vector<texture_handle> textures;
 			std::vector<float> ends;
 			blend mode = blend::none; // includes later frames when the first is invisible
 		};
 
 		struct gpu_texture
 		{
-			GLuint id = 0;
+			texture_handle id{};
 			blend mode = blend::none;
 			bool mirror_u = false, mirror_v = false;
 		};
@@ -213,7 +215,7 @@ namespace openrayman
 		{
 			glm::vec3 center;
 			glm::vec2 half_size;
-			GLuint texture = 0;
+			texture_handle texture{};
 			blend mode = blend::none;
 			glm::vec2 uv_extent{ 1, 1 }; // 2 along a mirrored axis, so the whole image shows
 			int animation = -1;
@@ -227,7 +229,7 @@ namespace openrayman
 			std::vector<sprite_instance> sprites;
 			look_at look = look_at::none;
 			geometric_object geometry;
-			GLint first = 0;
+			int first = 0;
 			std::vector<std::byte> vertices;
 		};
 
@@ -250,10 +252,13 @@ namespace openrayman
 		// The material's animated texture, uploaded once; -1 if its texture is still.
 		int animation_for(const visual_material& material, std::span<const std::unique_ptr<cnt_archive>> archives, statistics& stats);
 		// What a batch or sprite shows now.
-		GLuint texture_at(int animation, GLuint still) const;
+		texture_handle texture_at(int animation, texture_handle still) const;
 		// The frame shown `age` seconds into one run of the animation (the last one after it ends).
-		GLuint texture_once(int animation, GLuint still, float age) const;
+		texture_handle texture_once(int animation, texture_handle still, float age) const;
 
+		void draw_triangles(int first, int vertices) const;
+
+		gl_device& m_device;
 		GLuint m_program = 0;
 		GLint m_u_view_projection = -1;
 		GLint m_u_model = -1;
@@ -285,14 +290,14 @@ namespace openrayman
 		GLint m_u_light_count = -1, m_u_light_kind = -1, m_u_light_vector = -1, m_u_light_color = -1, m_u_light_range = -1;
 		GLint m_u_material_ambient = -1, m_u_material_diffuse = -1, m_u_luminosity = -1, m_u_light_alpha = -1;
 		GLint m_u_fog_color = -1, m_u_fog = -1, m_u_fog_infinite = -1, m_u_additive = -1;
-		GLuint m_vao = 0, m_vbo = 0;
-		GLuint m_deferred_ebo = 0; // sorted triangle indices; shared static/actor vertex buffer
-		GLuint m_sprite_vao = 0, m_sprite_vbo = 0; // rebuilt every frame
+		vertex_layout_handle m_vao, m_sprite_vao;
+		vertex_buffer_handle m_vbo, m_sprite_vbo; // sprite geometry is rebuilt every frame
+		index_buffer_handle m_deferred_ebo; // sorted triangle indices into the static/actor vertex buffer
 		std::vector<sprite_instance> m_sprites;     // of the static geometry, in world space
-		GLuint m_white = 0; // for untextured materials
+		texture_handle m_white{}; // for untextured materials
 		std::map<std::string, gpu_texture> m_textures; // by CNT path, id 0 if missing
-		std::set<GLuint> m_lightning_textures;
-		std::map<GLuint, const angular_sky_recipe*> m_angular_skies;
+		std::set<texture_handle> m_lightning_textures;
+		std::map<texture_handle, const angular_sky_recipe*> m_angular_skies;
 		std::vector<batch> m_batches; // of the static geometry: solid surfaces
 		struct see_through
 		{
@@ -304,7 +309,7 @@ namespace openrayman
 		{
 			glm::vec3 centre;
 			std::size_t object; // in m_see_through
-			GLint first;        // its first corner in the vertex buffer
+			int first;        // its first corner in the vertex buffer
 			std::array<glm::vec3, 3> corners;
 		};
 		std::vector<see_through_triangle> m_see_through_triangles; // sorted far to near every frame
@@ -318,9 +323,9 @@ namespace openrayman
 		bool catches_shadow(std::size_t triangle) const;
 		// The nearest ground straight below a point (within a few units): where, and which way it faces.
 		std::optional<std::pair<glm::vec3, glm::vec3>> ground_below(const glm::vec3& from) const;
-		GLuint m_shadow_texture = 0;
+		texture_handle m_shadow_texture{};
 		std::vector<shadow> m_shadows;
-		std::set<GLuint> m_solid_cores; // soft textures whose nearly opaque middle is drawn solid
+		std::set<texture_handle> m_solid_cores; // soft textures whose nearly opaque middle is drawn solid
 		std::map<std::size_t, batch> m_skies; // by sector: the sky's texture and where the dome is
 		std::vector<texture_animation> m_animations;
 		std::map<std::uint32_t, int> m_animation_by_material; // by visual material address

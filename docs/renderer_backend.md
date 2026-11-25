@@ -205,6 +205,15 @@ All 44 release BMPs matched byte for byte on desktop GL (RTX 3090, driver 621.35
 reported 8 bits per RGBA channel and 24 depth bits. Interactive resize, fullscreen, vsync and
 capture checks are pending.
 
+Renderer backend step 3 (card #177, migration rows 2 and 3) routes texture, vertex buffer, index
+buffer and vertex layout handles through `gl_device`. The device uploads RGBA8 and generated or
+explicit mip levels, applies the sampler with a per-context anisotropy cap, and handles buffer
+uploads and array/indexed draws through the existing submission cache and counters. Texture
+preparation, animation frame selection, vertex layout definitions and draw order stay with the
+renderers. All 44 release BMPs matched byte for byte on desktop GL (RTX 3090, driver 621.35).
+Learn_10's per-pass counters matched with the cache enabled and disabled. Interactive checks
+for the texture browser, loading transitions, live texture animation and morphs are pending.
+
 ### Baseline
 
 After a release build, run the following with Python 3 and Pillow installed:

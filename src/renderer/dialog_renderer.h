@@ -5,6 +5,7 @@
 #include <openrayman/gf_texture.h>
 #include <SDL3/SDL.h>
 #include <renderer/gl.h>
+#include <renderer/render_handles.h>
 #include <openrayman/actor.h>
 #include <openrayman/cnt_archive.h>
 #include <openrayman/game/dialog.h>
@@ -21,11 +22,13 @@
 
 namespace openrayman
 {
+	class gl_device;
+
 	// GPU overlay in the game's 640x480 reference space.
 	class dialog_renderer
 	{
 	public:
-		dialog_renderer(const memory_image& memory, std::span<const std::unique_ptr<cnt_archive>> archives, gl::api api);
+		dialog_renderer(const memory_image& memory, std::span<const std::unique_ptr<cnt_archive>> archives, gl_device& device);
 		~dialog_renderer();
 		dialog_renderer(const dialog_renderer&) = delete;
 		dialog_renderer& operator=(const dialog_renderer&) = delete;
@@ -35,23 +38,27 @@ namespace openrayman
 			const glm::mat4& view_projection, const glm::mat4& projection, int width, int height, double time,
 			const game::interpreter::view_bounds& bounds, bool show_bars, float saving_alpha = 0);
 	private:
-		struct glyph { geometric_object object; GLuint texture = 0; std::vector<SDL_FColor> colours; };
+		struct glyph { geometric_object object; texture_handle texture{}; std::vector<SDL_FColor> colours; };
 		struct font { std::vector<actor_object> objects; std::map<int, std::optional<glyph>> glyphs; };
 		std::optional<memory_location> location(std::uint32_t address) const;
 		font& font_for(std::uint32_t actor);
 		const glyph* glyph_for(font& f, int index);
-		GLuint texture_for(const texture_info& info);
+		texture_handle texture_for(const texture_info& info);
 		std::optional<gf_texture> decode(const texture_info& info);
 		// Ours: the tiled title picture (effect kinds 170/171) joined into one enlarged texture.
-		GLuint joined_tiles(std::span<const game::particles::screen_image> tiles);
+		texture_handle joined_tiles(std::span<const game::particles::screen_image> tiles);
 		const memory_image& m_memory;
 		std::span<const std::unique_ptr<cnt_archive>> m_archives;
-		GLuint m_program = 0, m_vao = 0, m_vbo = 0, m_white = 0;
-		struct batch { GLuint texture; bool additive; std::vector<SDL_Vertex> vertices; };
+		gl_device& m_device;
+		GLuint m_program = 0;
+		vertex_layout_handle m_vao;
+		vertex_buffer_handle m_vbo;
+		texture_handle m_white;
+		struct batch { texture_handle texture; bool additive; std::vector<SDL_Vertex> vertices; };
 		std::vector<batch> m_batches;
-		void append(GLuint texture, bool additive, std::span<const SDL_Vertex> vertices);
+		void append(texture_handle texture, bool additive, std::span<const SDL_Vertex> vertices);
 		std::map<std::uint32_t, font> m_fonts;
-		std::map<std::string, GLuint> m_textures;
-		std::map<std::string, GLuint> m_joined;
+		std::map<std::string, texture_handle> m_textures;
+		std::map<std::string, texture_handle> m_joined;
 	};
 }

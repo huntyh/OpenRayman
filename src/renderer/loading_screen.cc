@@ -1,6 +1,7 @@
 // OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #include <renderer/loading_screen.h>
+#include <renderer/gl_device.h>
 #include <openrayman/gf_texture.h>
 #include <openrayman/texture_table.h>
 #include <SDL3/SDL.h>
@@ -11,11 +12,11 @@
 
 namespace openrayman
 {
-	loading_screen::loading_screen(std::span<const std::unique_ptr<cnt_archive>> archives, gl::api api)
-		: m_archives(archives)
+	loading_screen::loading_screen(std::span<const std::unique_ptr<cnt_archive>> archives, gl_device& device)
+		: m_archives(archives), m_device(device)
 	{
 		// Window pixels, top left origin.
-		m_program = gl::create_program(api, R"(
+		m_program = gl::create_program(m_device.shader_api(), R"(
 			layout(location=0) in vec2 position;
 			layout(location=1) in vec4 colour;
 			layout(location=2) in vec2 uv;
@@ -27,21 +28,24 @@ namespace openrayman
 			uniform sampler2D image;
 			void main() { colour = texture(image, v_uv) * v_colour; }
 		)");
-		glGenVertexArrays(1, &m_vao); glGenBuffers(1, &m_vbo);
-		glBindVertexArray(m_vao); glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-		constexpr GLsizei stride = 8 * sizeof(float);
-		glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, nullptr);
-		glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(2 * sizeof(float)));
-		glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(6 * sizeof(float)));
+		static constexpr vertex_attribute attributes[] = {
+			{0, 2, 0},
+			{1, 4, 2 * sizeof(float)},
+			{2, 2, 6 * sizeof(float)},
+		};
+		m_vbo = m_device.create_vertex_buffer();
+		m_vao = m_device.create_vertex_layout(m_vbo, 8 * sizeof(float), attributes);
 		const std::uint8_t white[] = {255, 255, 255, 255};
-		m_white = gl::create_texture(1, 1, white);
+		m_white = m_device.create_texture({1, 1, white});
 	}
 
 	loading_screen::~loading_screen()
 	{
-		for(auto [path, texture] : m_textures) if(texture) glDeleteTextures(1, &texture);
-		glDeleteTextures(1, &m_white); glDeleteBuffers(1, &m_vbo);
-		glDeleteVertexArrays(1, &m_vao); glDeleteProgram(m_program);
+		for(auto [path, texture] : m_textures) if(texture) m_device.destroy_texture(texture);
+		m_device.destroy_texture(m_white);
+		m_device.destroy_vertex_buffer(m_vbo);
+		m_device.destroy_vertex_layout(m_vao);
+		glDeleteProgram(m_program);
 	}
 
 	bool loading_screen::has_picture(const std::string& name) const
@@ -52,9 +56,9 @@ namespace openrayman
 		return false;
 	}
 
-	GLuint loading_screen::texture(const std::string& path, bool additive)
+	texture_handle loading_screen::texture(const std::string& path, bool additive)
 	{
-		auto [it, inserted] = m_textures.try_emplace(path, 0);
+		auto [it, inserted] = m_textures.try_emplace(path);
 		if(!inserted) return it->second;
 		for(const auto& archive : m_archives)
 			if(const auto* entry = archive->find(path))
@@ -100,13 +104,11 @@ namespace openrayman
 						if(box.x1 <= box.x0 || box.y1 <= box.y0) box = {0, 0, float(image.width), float(image.height), float(image.width), float(image.height)};
 						m_boxes[path] = box;
 					}
-					it->second = gl::create_texture(image.width, image.height, image.rgba);
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 					// The Lum bodies are a quarter of the sprite (mxy): mirror them across both axes.
-					const GLint wrap = path.find("_mxy") != std::string::npos ? GL_MIRRORED_REPEAT : GL_CLAMP_TO_EDGE;
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+					const auto wrap = path.find("_mxy") != std::string::npos
+						? texture_wrap::mirrored_repeat : texture_wrap::clamp_to_edge;
+					it->second = m_device.create_texture({image.width, image.height, image.rgba},
+						{.mag = texture_mag_filter::linear, .u = wrap, .v = wrap});
 				}
 				catch(const std::exception& e) { SDL_Log("Loading screen texture %s: %s", path.c_str(), e.what()); }
 				break;
@@ -114,7 +116,7 @@ namespace openrayman
 		return it->second;
 	}
 
-	void loading_screen::quad(GLuint texture, bool additive, float x, float y, float w, float h, const float colour[4], float u0, float v0, float u1, float v1)
+	void loading_screen::quad(texture_handle texture, bool additive, float x, float y, float w, float h, const float colour[4], float u0, float v0, float u1, float v1)
 	{
 		if(!texture) return;
 		const float c0 = colour[0], c1 = colour[1], c2 = colour[2], c3 = colour[3];
@@ -122,9 +124,9 @@ namespace openrayman
 			x, y, c0, c1, c2, c3, u0, v0,   x + w, y, c0, c1, c2, c3, u1, v0,   x + w, y + h, c0, c1, c2, c3, u1, v1,
 			x, y, c0, c1, c2, c3, u0, v0,   x + w, y + h, c0, c1, c2, c3, u1, v1,   x, y + h, c0, c1, c2, c3, u0, v1 };
 		glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-		glBindTexture(GL_TEXTURE_2D, texture);
-		glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STREAM_DRAW);
-		glDrawArrays(GL_TRIANGLES, 0, 6);
+		m_device.bind_texture(texture);
+		m_device.set_vertex_data(std::as_bytes(std::span(v)), buffer_usage::stream_draw);
+		m_device.draw(primitive::triangles, 0, 6);
 	}
 
 	void loading_screen::draw(const std::string& picture, float alpha, float lums, float seconds, int width, int height)
@@ -136,7 +138,9 @@ namespace openrayman
 		glUseProgram(m_program);
 		glUniform2f(glGetUniformLocation(m_program, "size"), W, H);
 		glUniform1i(glGetUniformLocation(m_program, "image"), 0);
-		glActiveTexture(GL_TEXTURE0); glBindVertexArray(m_vao); glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
+		m_device.use_texture_unit_zero();
+		m_device.bind_vertex_layout(m_vao);
+		m_device.bind_vertex_buffer(m_vbo);
 
 		// Black over everything, then the picture's art (without its black band) as large as the
 		// window allows at its own shape, nothing cut: wide art fills the width, 4:3 art keeps
@@ -144,7 +148,7 @@ namespace openrayman
 		const float black[] = {0, 0, 0, alpha}, white[] = {1, 1, 1, alpha};
 		quad(m_white, false, 0, 0, W, H, black, 0, 0, 1, 1);
 		const std::string path = picture + ".gf";
-		const GLuint image = texture(path, false);
+		const texture_handle image = texture(path, false);
 		const art_box box = m_boxes.count(path) ? m_boxes[path] : art_box{};
 		const float aw = box.x1 - box.x0, ah = box.y1 - box.y0;
 		const float scale = std::min(W / aw, H / ah);
@@ -157,10 +161,10 @@ namespace openrayman
 		// Three yellow Lums in the bottom right corner (in the black bar on a wide window), hopping
 		// one after another like the dots after "Saving" and beating their wings like the save Lum.
 		const float body = H * 0.022f; // radius of the body sprite
-		const GLuint core = texture("textures_personnages/divers/lums_corps_mxy.gf", false);
-		const GLuint glow = texture("textures_personnages/divers/lums_corps_ad_mxy.gf", true);
+		const texture_handle core = texture("textures_personnages/divers/lums_corps_mxy.gf", false);
+		const texture_handle glow = texture("textures_personnages/divers/lums_corps_ad_mxy.gf", true);
 		static const char* const wing_frames[] = {"01", "02", "03", "02"};
-		const GLuint wing = texture(std::string("textures_personnages/divers/lum_aile") + wing_frames[int(seconds / 0.07f) % 4] + "_ad.gf", true);
+		const texture_handle wing = texture(std::string("textures_personnages/divers/lum_aile") + wing_frames[int(seconds / 0.07f) % 4] + "_ad.gf", true);
 		const float spacing = body * 3.4f;
 		const float lum[] = {1, 1, 1, alpha * std::clamp(lums, 0.0f, 1.0f)};
 		if(lum[3] <= 0) return;

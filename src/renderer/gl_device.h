@@ -3,6 +3,7 @@
 #pragma once
 
 #include <renderer/gl.h>
+#include <renderer/render_handles.h>
 #include <SDL3/SDL_video.h>
 
 #include <array>
@@ -44,6 +45,34 @@ namespace openrayman
 		SDL_Surface* read_rgba8(drawable_extent size) const;
 		void present() const;
 
+		// Trilinear sampling generates mipmaps if no explicit levels follow the base image.
+		// Supply explicit levels in order, from the first reduced image down to 1x1.
+		texture_handle create_texture(rgba8_image base, texture_sampler sampler = {},
+			std::span<const rgba8_image> mips = {}) const;
+		void destroy_texture(texture_handle texture) const;
+		void set_texture_wrap(texture_handle texture, texture_wrap u, texture_wrap v) const;
+		void use_texture_unit_zero() const;
+		void bind_texture(texture_handle texture) const;
+
+		vertex_buffer_handle create_vertex_buffer() const;
+		index_buffer_handle create_index_buffer() const;
+		// An empty layout is for gl_VertexID draws. Defining attributes binds the layout and buffer.
+		vertex_layout_handle create_vertex_layout(vertex_buffer_handle buffer = {}, std::size_t stride = 0,
+			std::span<const vertex_attribute> attributes = {}) const;
+		void destroy_vertex_buffer(vertex_buffer_handle buffer) const;
+		void destroy_index_buffer(index_buffer_handle buffer) const;
+		void destroy_vertex_layout(vertex_layout_handle layout) const;
+		void bind_vertex_buffer(vertex_buffer_handle buffer) const;
+		void bind_index_buffer(index_buffer_handle buffer) const;
+		void bind_vertex_layout(vertex_layout_handle layout) const;
+
+		// Uploads use the current binding. In GL the index binding belongs to the active layout.
+		void set_vertex_data(std::span<const std::byte> bytes, buffer_usage usage) const;
+		void update_vertex_data(std::size_t offset, std::span<const std::byte> bytes) const;
+		void stream_indices(std::span<const std::uint32_t> indices) const;
+		void draw(primitive mode, int first_vertex, int count) const;
+		void draw_indexed_triangles(std::size_t first_index, int count) const;
+
 		// Collects completed samples without waiting, then starts a new sample if a slot is free.
 		std::chrono::nanoseconds begin_gpu_timer();
 		void end_gpu_timer();
@@ -52,6 +81,7 @@ namespace openrayman
 		SDL_Window* m_window = nullptr;
 		SDL_GLContext m_context = nullptr;
 		gl::api m_api = gl::api::desktop_gl33;
+		float m_anisotropy = 1.0f;
 		std::array<GLuint, 4> m_gpu_queries{};
 		int m_gpu_query_next = 0, m_gpu_queries_pending = 0;
 		bool m_gpu_timer_available = false, m_gpu_timing = false;

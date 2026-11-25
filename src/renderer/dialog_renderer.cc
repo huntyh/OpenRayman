@@ -2,6 +2,7 @@
 // OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #include <renderer/dialog_renderer.h>
+#include <renderer/gl_device.h>
 #include <openrayman/gf_texture.h>
 #include <openrayman/game/screen_text.h>
 
@@ -13,10 +14,10 @@
 
 namespace openrayman
 {
-	dialog_renderer::dialog_renderer(const memory_image& memory, std::span<const std::unique_ptr<cnt_archive>> archives, gl::api api)
-		: m_memory(memory), m_archives(archives)
+	dialog_renderer::dialog_renderer(const memory_image& memory, std::span<const std::unique_ptr<cnt_archive>> archives, gl_device& device)
+		: m_memory(memory), m_archives(archives), m_device(device)
 	{
-		m_program = gl::create_program(api, R"(
+		m_program = gl::create_program(m_device.shader_api(), R"(
 			layout(location=0) in vec2 position;
 			layout(location=1) in vec4 colour;
 			layout(location=2) in vec2 uv;
@@ -27,24 +28,28 @@ namespace openrayman
 			uniform sampler2D image;
 			void main() { colour = texture(image, v_uv) * v_colour; }
 		)");
-		glGenVertexArrays(1, &m_vao); glGenBuffers(1, &m_vbo);
-		submission::BindVertexArray(m_vao); submission::BindBuffer(GL_ARRAY_BUFFER, m_vbo);
-		glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(SDL_Vertex), reinterpret_cast<void*>(offsetof(SDL_Vertex, position)));
-		glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(SDL_Vertex), reinterpret_cast<void*>(offsetof(SDL_Vertex, color)));
-		glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(SDL_Vertex), reinterpret_cast<void*>(offsetof(SDL_Vertex, tex_coord)));
+		static constexpr vertex_attribute attributes[] = {
+			{0, 2, offsetof(SDL_Vertex, position)},
+			{1, 4, offsetof(SDL_Vertex, color)},
+			{2, 2, offsetof(SDL_Vertex, tex_coord)},
+		};
+		m_vbo = m_device.create_vertex_buffer();
+		m_vao = m_device.create_vertex_layout(m_vbo, sizeof(SDL_Vertex), attributes);
 		const std::uint8_t white[] = {255,255,255,255};
-		m_white = gl::create_texture(1, 1, white);
+		m_white = m_device.create_texture({1, 1, white});
 	}
 
 	dialog_renderer::~dialog_renderer()
 	{
-		for(auto [path, texture] : m_textures) if(texture) glDeleteTextures(1, &texture);
-		for(auto [key, texture] : m_joined) if(texture) glDeleteTextures(1, &texture);
-		glDeleteTextures(1, &m_white); glDeleteBuffers(1, &m_vbo);
-		glDeleteVertexArrays(1, &m_vao); glDeleteProgram(m_program);
+		for(auto [path, texture] : m_textures) if(texture) m_device.destroy_texture(texture);
+		for(auto [key, texture] : m_joined) if(texture) m_device.destroy_texture(texture);
+		m_device.destroy_texture(m_white);
+		m_device.destroy_vertex_buffer(m_vbo);
+		m_device.destroy_vertex_layout(m_vao);
+		glDeleteProgram(m_program);
 	}
 
-	void dialog_renderer::append(GLuint texture, bool additive, std::span<const SDL_Vertex> vertices)
+	void dialog_renderer::append(texture_handle texture, bool additive, std::span<const SDL_Vertex> vertices)
 	{
 		if(m_batches.empty() || m_batches.back().texture != texture || m_batches.back().additive != additive)
 			m_batches.push_back({texture, additive, {}});
@@ -101,18 +106,13 @@ namespace openrayman
 		return std::nullopt;
 	}
 
-	GLuint dialog_renderer::texture_for(const texture_info& info)
+	texture_handle dialog_renderer::texture_for(const texture_info& info)
 	{
-		auto [it, inserted] = m_textures.try_emplace(info.cnt_path(), 0);
+		auto [it, inserted] = m_textures.try_emplace(info.cnt_path());
 		if(!inserted) return it->second;
 		if(auto image = decode(info))
-		{
-			it->second = gl::create_texture(image->width, image->height, image->rgba);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		}
+			it->second = m_device.create_texture({image->width, image->height, image->rgba},
+				{.mag = texture_mag_filter::linear});
 		return it->second;
 	}
 
@@ -155,7 +155,7 @@ namespace openrayman
 		}
 	}
 
-	GLuint dialog_renderer::joined_tiles(std::span<const game::particles::screen_image> tiles)
+	texture_handle dialog_renderer::joined_tiles(std::span<const game::particles::screen_image> tiles)
 	{
 		// 0x4658B0 draws each tile as its own quad, so the filtering stops at every tile edge and
 		// the joins show; and the whole picture is only 6 x 32 by 3 x 32 texels. Ours puts the
@@ -163,23 +163,23 @@ namespace openrayman
 		// screen objects' edges (docs/IMPROVEMENTS.md). Built once per set of tiles.
 		std::string key;
 		for(const auto& tile : tiles) key += std::format("{}:{:x},", tile.slot, tile.material);
-		auto [it, inserted] = m_joined.try_emplace(key, 0);
+		auto [it, inserted] = m_joined.try_emplace(key);
 		if(!inserted) return it->second;
 		std::vector<std::pair<int, gf_texture>> images;
 		for(const auto& tile : tiles)
 		{
 			auto material = location(tile.material);
 			auto visual = material ? m_memory.follow(*material) : std::nullopt;
-			if(!visual) return 0;
+			if(!visual) return {};
 			auto info = read_visual_material(m_memory, *visual);
 			auto image = info.texture ? decode(*info.texture) : std::nullopt;
-			if(!image) return 0;
+			if(!image) return {};
 			// Every tile must be the same size to join them.
 			if(!images.empty() && (image->width != images.front().second.width || image->height != images.front().second.height))
-				return 0;
+				return {};
 			images.emplace_back(tile.slot - 100, std::move(*image));
 		}
-		if(images.empty()) return 0;
+		if(images.empty()) return {};
 		int tw = int(images.front().second.width), th = int(images.front().second.height);
 		int w = tw * 6, h = th * 3;
 		// Premultiplied, so the transparent texels' black doesn't bleed into the edge.
@@ -211,12 +211,8 @@ namespace openrayman
 				rgba[i + c] = std::uint8_t(std::clamp(a > 0.001f ? big[i + c] / a : 0.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
 			rgba[i + 3] = std::uint8_t(shown * 255.0f + 0.5f);
 		}
-		it->second = gl::create_texture(std::uint32_t(w * scale), std::uint32_t(h * scale), rgba);
-		glGenerateMipmap(GL_TEXTURE_2D);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		it->second = m_device.create_texture({std::uint32_t(w * scale), std::uint32_t(h * scale), rgba},
+			{.min = texture_min_filter::trilinear, .mag = texture_mag_filter::linear});
 		return it->second;
 	}
 
@@ -270,7 +266,7 @@ namespace openrayman
 	{
 		if(width <= 0 || height <= 0) return;
 		m_batches.clear();
-		auto quad = [this](GLuint texture, bool additive, float x, float y, float w, float h, SDL_FColor colour, float u0, float u1) {
+		auto quad = [this](texture_handle texture, bool additive, float x, float y, float w, float h, SDL_FColor colour, float u0, float u1) {
 			SDL_Vertex v[] = {{{x,y},colour,{u0,0}}, {{x+w,y},colour,{u1,0}}, {{x+w,y+h},colour,{u1,1}},
 				{{x,y},colour,{u0,0}}, {{x+w,y+h},colour,{u1,1}}, {{x,y+h},colour,{u0,1}}};
 			append(texture, additive, v);
@@ -307,7 +303,7 @@ namespace openrayman
 			if(image.slot >= 100 && image.slot < 118) tiles.push_back(image);
 		if(!tiles.empty())
 		{
-			if(GLuint texture = joined_tiles(tiles))
+			if(texture_handle texture = joined_tiles(tiles))
 			{
 				float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
 				for(const auto& tile : tiles)
@@ -552,13 +548,15 @@ namespace openrayman
 		submission::stage(submission::pass::hud);
 		glDisable(GL_DEPTH_TEST); submission::EnableBlend(true); glDisable(GL_CULL_FACE);
 		submission::UseProgram(m_program); submission::Uniform1i(glGetUniformLocation(m_program, "image"), 0);
-		glActiveTexture(GL_TEXTURE0); submission::BindVertexArray(m_vao); submission::BindBuffer(GL_ARRAY_BUFFER, m_vbo);
+		m_device.use_texture_unit_zero();
+		m_device.bind_vertex_layout(m_vao);
+		m_device.bind_vertex_buffer(m_vbo);
 		for(const auto& batch : m_batches)
 		{
 			submission::BlendFunc(GL_SRC_ALPHA, batch.additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-			submission::BindTexture(GL_TEXTURE_2D, batch.texture);
-			glBufferData(GL_ARRAY_BUFFER, batch.vertices.size() * sizeof(SDL_Vertex), batch.vertices.data(), GL_STREAM_DRAW);
-			submission::DrawArrays(GL_TRIANGLES, 0, GLsizei(batch.vertices.size()));
+			m_device.bind_texture(batch.texture);
+			m_device.set_vertex_data(std::as_bytes(std::span(batch.vertices)), buffer_usage::stream_draw);
+			m_device.draw(primitive::triangles, 0, int(batch.vertices.size()));
 		}
 	}
 }

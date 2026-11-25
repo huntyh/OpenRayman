@@ -126,9 +126,9 @@ namespace
 				glUseProgram(0);
 				glDeleteProgram(program);
 				glDeleteProgram(text_program);
-				glDeleteVertexArrays(1, &vao);
-				glDeleteTextures(1, &texture);
-				glDeleteTextures(1, &profile_texture);
+				device.destroy_vertex_layout(vao);
+				device.destroy_texture(texture);
+				device.destroy_texture(profile_texture);
 			}
 		}
 
@@ -147,7 +147,7 @@ namespace
 		bool finger_moved = false;
 		GLuint program = 0;
 		GLuint text_program = 0;
-		GLuint vao = 0;
+		vertex_layout_handle vao;
 		GLint u_rect = -1;
 
 		// Vsync (--vsync, F9): on waits for the monitor but shows a late frame at once instead of a
@@ -162,7 +162,7 @@ namespace
 		// queries (desktop OpenGL only), read a few frames later so asking never stalls.
 		bool show_profile = false;
 		std::ofstream profile_log;
-		GLuint profile_texture = 0;
+		texture_handle profile_texture;
 		int profile_width = 0, profile_height = 0;
 		Uint64 frame_started_ns = 0;
 
@@ -170,7 +170,7 @@ namespace
 		std::vector<std::unique_ptr<cnt_archive>> archives;
 		std::vector<texture_ref> textures;
 		std::size_t texture_index = 0;
-		GLuint texture = 0;
+		texture_handle texture;
 		std::uint32_t texture_width = 0, texture_height = 0;
 		std::string texture_error;
 
@@ -520,9 +520,9 @@ namespace
 				SDL_RenderDebugText(text, 4, 4 + float(i) * 10, lines[i].c_str());
 			SDL_RenderPresent(text);
 			if(a.profile_texture)
-				glDeleteTextures(1, &a.profile_texture);
-			a.profile_texture = gl::create_texture(std::uint32_t(w), std::uint32_t(h),
-				std::span(static_cast<const std::uint8_t*>(surface->pixels), std::size_t(w) * std::size_t(h) * 4));
+				a.device.destroy_texture(a.profile_texture);
+			a.profile_texture = a.device.create_texture({std::uint32_t(w), std::uint32_t(h),
+				std::span(static_cast<const std::uint8_t*>(surface->pixels), std::size_t(w) * std::size_t(h) * 4)});
 			a.profile_width = w;
 			a.profile_height = h;
 			SDL_DestroyRenderer(text);
@@ -543,10 +543,10 @@ namespace
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		glUseProgram(a.text_program);
 		glUniform4f(glGetUniformLocation(a.text_program, "u_rect"), -1, bottom, right, 1);
-		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, a.profile_texture);
-		glBindVertexArray(a.vao);
-		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		a.device.use_texture_unit_zero();
+		a.device.bind_texture(a.profile_texture);
+		a.device.bind_vertex_layout(a.vao);
+		a.device.draw(primitive::triangle_strip, 0, 4);
 	}
 
 	// Once a second: the overlay's text and the log's row.
@@ -621,15 +621,15 @@ namespace
 		a.texture_index = index;
 		if(a.texture)
 		{
-			glDeleteTextures(1, &a.texture);
-			a.texture = 0;
+			a.device.destroy_texture(a.texture);
+			a.texture = {};
 		}
 
 		const texture_ref& ref = a.textures[index];
 		try
 		{
 			gf_texture gf = decode_gf(ref.archive->read(*ref.entry));
-			a.texture = gl::create_texture(gf.width, gf.height, gf.rgba);
+			a.texture = a.device.create_texture({gf.width, gf.height, gf.rgba});
 			a.texture_width = gf.width;
 			a.texture_height = gf.height;
 			a.texture_error.clear();
@@ -2505,7 +2505,7 @@ namespace
 			update_actors(a);
 			a.screen_font_actor = game::screen_slot_font_actor(files);
 			a.dialog_memory = std::make_unique<memory_image>(std::move(files.memory));
-			a.dialog_overlay = std::make_unique<dialog_renderer>(*a.dialog_memory, a.archives, a.device.shader_api());
+			a.dialog_overlay = std::make_unique<dialog_renderer>(*a.dialog_memory, a.archives, a.device);
 			SDL_Log("%s: %zu meshes, %zu triangles, %zu textures (%zu missing), %llu ms", levels[index].c_str(),
 				a.level_stats.meshes, a.level_stats.triangles, a.level_stats.textures, a.level_stats.missing_textures,
 				static_cast<unsigned long long>(SDL_GetTicks() - start));
@@ -2557,7 +2557,7 @@ namespace
 			a.sound_gain = 1;
 			a.sound_held = false;
 			a.archives = std::move(archives);
-			a.loading = std::make_unique<loading_screen>(a.archives, a.device.shader_api());
+			a.loading = std::make_unique<loading_screen>(a.archives, a.device);
 			a.loading_at = app::loading_phase::none;
 			a.textures = std::move(textures);
 			a.music_files = a.game->music_files();
@@ -2850,10 +2850,10 @@ namespace
 
 			glUseProgram(a.program);
 			glUniform4f(a.u_rect, -half_w, -half_h, half_w, half_h);
-			glActiveTexture(GL_TEXTURE0);
-			glBindTexture(GL_TEXTURE_2D, a.texture);
-			glBindVertexArray(a.vao);
-			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+			a.device.use_texture_unit_zero();
+			a.device.bind_texture(a.texture);
+			a.device.bind_vertex_layout(a.vao);
+			a.device.draw(primitive::triangle_strip, 0, 4);
 		}
 
 		if(a.loading)
@@ -3035,10 +3035,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	a->u_rect = glGetUniformLocation(a->program, "u_rect");
 	glUseProgram(a->program);
 	glUniform1i(glGetUniformLocation(a->program, "u_texture"), 0);
-	glGenVertexArrays(1, &a->vao);
+	a->vao = a->device.create_vertex_layout();
 	try
 	{
-		a->level = std::make_unique<level_renderer>(a->device.shader_api());
+		a->level = std::make_unique<level_renderer>(a->device);
 	}
 	catch(const std::exception& e)
 	{
