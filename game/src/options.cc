@@ -15,8 +15,9 @@ namespace openrayman::game
 			{"refresh_millihz", &engine_options::refresh_millihz, 0, 1000000}, {"vsync", &engine_options::vsync, 0, 2}, {"fps_limit", &engine_options::fps, 0, 1000}, {"language", &engine_options::language, -1, 4}};
 		constexpr option_entry root[] = {{option_id::sound}, {option_id::display}, {option_id::game}, {option_id::back}};
 		constexpr option_entry sound[] = {{option_id::music}, {option_id::effects}, {option_id::back}};
-		constexpr option_entry display[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
-		constexpr option_entry exclusive[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
+		constexpr int sample_counts[] = {0, 2, 4, 8};
+		constexpr option_entry display[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::antialiasing}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
+		constexpr option_entry exclusive[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::antialiasing}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
 		constexpr option_entry game[] = {{option_id::language}, {option_id::autosave}, {option_id::cutscene_skip}, {option_id::rumble}, {option_id::rumble_strength}, {option_id::back}};
 	}
 	engine_options read_options(const std::filesystem::path& root)
@@ -33,6 +34,8 @@ namespace openrayman::game
 			auto parsed = std::from_chars(number.data(), number.data() + number.size(), value);
 			if(parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size()) continue;
 			for(auto s : integers) if(key == s.name && value >= s.low && value <= s.high) result.*(s.member) = value;
+			if(key == "antialiasing" && std::ranges::find(sample_counts, value) != std::end(sample_counts))
+				result.antialiasing = value;
 			if(value != 0 && value != 1) continue;
 			if(key == "loading_screens") result.loading_screens = value != 0;
 			if(key == "visual_improvements") result.visual_improvements = value != 0;
@@ -49,6 +52,7 @@ namespace openrayman::game
 		const auto temporary = root / "openrayman.cfg.tmp";
 		std::ofstream out(temporary, std::ios::trunc);
 		for(auto s : integers) out << s.name << '=' << values.*(s.member) << '\n';
+		out << "antialiasing=" << values.antialiasing << '\n';
 		out << "loading_screens=" << values.loading_screens << '\n';
 		out << "visual_improvements=" << values.visual_improvements << '\n';
 		out << "cutscene_skip=" << values.cutscene_skip << '\n';
@@ -67,7 +71,8 @@ namespace openrayman::game
 	}
 	int options_page::row_y(std::size_t row, const engine_options& values) const
 	{
-		return 350 + int(row) * (entries(values).size() > 6 ? 90 : 100);
+		const auto count = entries(values).size();
+		return 350 + int(row) * (count > 7 ? 76 : count > 6 ? 90 : 100);
 	}
 	bool options_page::navigate(action input, engine_options& v, bool& autosave, bool has_slot)
 	{
@@ -115,6 +120,13 @@ namespace openrayman::game
 			v.fps = rates[(index + delta + 8) % 8]; break;
 		}
 		case option_id::loading: v.loading_screens = !v.loading_screens; break;
+		case option_id::antialiasing:
+		{
+			auto at = std::ranges::find(sample_counts, v.antialiasing);
+			const int index = int(at - std::begin(sample_counts));
+			v.antialiasing = sample_counts[(index + delta + 4) % 4];
+			break;
+		}
 		case option_id::visual_improvements: v.visual_improvements = !v.visual_improvements; break;
 		case option_id::cutscene_skip: v.cutscene_skip = !v.cutscene_skip; break;
 		case option_id::rumble: v.rumble = !v.rumble; break;
@@ -145,6 +157,7 @@ namespace openrayman::game
 			case option_id::vsync: value = tr(v.vsync == 0 ? ui_key::on : v.vsync == 1 ? ui_key::strict : ui_key::off); break;
 			case option_id::fps: value = v.fps ? std::to_string(v.fps) : tr(ui_key::off); break;
 			case option_id::loading: value = tr(v.loading_screens ? ui_key::on : ui_key::off); break;
+			case option_id::antialiasing: value = v.antialiasing ? std::to_string(v.antialiasing) + "x" : tr(ui_key::off); break;
 			case option_id::visual_improvements: value = tr(v.visual_improvements ? ui_key::on : ui_key::off); break;
 			case option_id::cutscene_skip: value = tr(v.cutscene_skip ? ui_key::on : ui_key::off); break;
 			case option_id::rumble: value = tr(v.rumble ? ui_key::on : ui_key::off); break;

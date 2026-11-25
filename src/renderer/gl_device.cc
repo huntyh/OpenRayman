@@ -52,6 +52,7 @@ namespace openrayman
 		if(m_context)
 		{
 			end_gpu_timer();
+			destroy_scene_target();
 			if(m_gpu_queries[0])
 				glDeleteQueries(GLsizei(m_gpu_queries.size()), m_gpu_queries.data());
 			SDL_GL_DestroyContext(m_context);
@@ -130,11 +131,144 @@ namespace openrayman
 		return size;
 	}
 
-	drawable_extent gl_device::begin_frame() const
+	void gl_device::destroy_scene_target()
+	{
+		if(m_scene_fbo)
+		{
+			glDeleteFramebuffers(1, &m_scene_fbo);
+			glDeleteRenderbuffers(1, &m_scene_colour);
+			glDeleteRenderbuffers(1, &m_scene_depth);
+			m_scene_fbo = m_scene_colour = m_scene_depth = 0;
+		}
+		if(m_resolve_fbo)
+		{
+			glDeleteFramebuffers(1, &m_resolve_fbo);
+			glDeleteRenderbuffers(1, &m_resolve_colour);
+			m_resolve_fbo = m_resolve_colour = 0;
+		}
+	}
+
+	void gl_device::resize_scene_target(drawable_extent size, int requested)
+	{
+		destroy_scene_target();
+		m_scene_size = size;
+		m_requested_samples = requested;
+		if(requested == 0)
+			return;
+
+		GLint max_samples = 0;
+		glGetIntegerv(GL_MAX_SAMPLES, &max_samples);
+		int effective = 0;
+		for(int samples = requested; samples >= 2; samples /= 2)
+		{
+			if(samples > max_samples)
+				continue;
+			glGenFramebuffers(1, &m_scene_fbo);
+			glBindFramebuffer(GL_FRAMEBUFFER, m_scene_fbo);
+			auto attach = [&](GLenum attachment, GLenum format, GLuint& buffer) {
+				glGenRenderbuffers(1, &buffer);
+				glBindRenderbuffer(GL_RENDERBUFFER, buffer);
+				glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, format, size.width, size.height);
+				if(glGetError() != GL_NO_ERROR)
+					return 0;
+				GLint actual = 0;
+				glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &actual);
+				glFramebufferRenderbuffer(GL_FRAMEBUFFER, attachment, GL_RENDERBUFFER, buffer);
+				return actual;
+			};
+			const int colour_samples = attach(GL_COLOR_ATTACHMENT0, GL_RGBA8, m_scene_colour);
+			const int depth_samples = attach(GL_DEPTH_ATTACHMENT, GL_DEPTH_COMPONENT24, m_scene_depth);
+			if(colour_samples >= 2 && colour_samples <= requested && colour_samples == depth_samples &&
+				glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+			{
+				effective = colour_samples;
+				break;
+			}
+			destroy_scene_target();
+		}
+
+		// GLES requires identical colour formats for a multisample resolve. Resolve to RGBA8
+		// first so the window can use a different format (e.g. RGB565).
+		if(effective && m_api == gl::api::gles30)
+		{
+			glGenFramebuffers(1, &m_resolve_fbo);
+			glBindFramebuffer(GL_FRAMEBUFFER, m_resolve_fbo);
+			glGenRenderbuffers(1, &m_resolve_colour);
+			glBindRenderbuffer(GL_RENDERBUFFER, m_resolve_colour);
+			glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, size.width, size.height);
+			const bool stored = glGetError() == GL_NO_ERROR;
+			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_resolve_colour);
+			if(!stored || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+			{
+				destroy_scene_target();
+				effective = 0;
+			}
+		}
+
+		glBindRenderbuffer(GL_RENDERBUFFER, 0);
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		SDL_Log("MSAA: requested %dx, using %d samples (%dx%d)", requested, effective, size.width, size.height);
+	}
+
+	drawable_extent gl_device::begin_frame(int scene_samples)
 	{
 		const auto size = drawable_size();
+		if(size.width > 0 && size.height > 0)
+		{
+			if(scene_samples != m_requested_samples ||
+				(scene_samples && (size.width != m_scene_size.width || size.height != m_scene_size.height)))
+				resize_scene_target(size, scene_samples);
+			if(m_scene_fbo)
+			{
+				glBindFramebuffer(GL_FRAMEBUFFER, m_scene_fbo);
+				m_scene_active = true;
+			}
+		}
 		glViewport(0, 0, size.width, size.height);
 		return size;
+	}
+
+	void gl_device::set_alpha_to_coverage(bool enabled)
+	{
+		enabled = enabled && m_scene_active;
+		if(enabled == m_alpha_to_coverage)
+			return;
+		m_alpha_to_coverage = enabled;
+		if(enabled)
+			glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+		else
+			glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	}
+
+	void gl_device::resolve_scene()
+	{
+		if(!m_scene_active)
+			return;
+		set_alpha_to_coverage(false);
+		auto blit_colour = [this] {
+			const auto [w, h] = m_scene_size;
+			glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		};
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_resolve_fbo);
+		blit_colour();
+		if(m_resolve_fbo)
+		{
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, m_resolve_fbo);
+			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+			blit_colour();
+		}
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		m_scene_active = false;
+	}
+
+	GLint gl_device::uniform_location(GLuint program, const char* name) const
+	{
+		return glGetUniformLocation(program, name);
+	}
+
+	void gl_device::set_uniform_int(GLint location, int value) const
+	{
+		submission::Uniform1i(location, value);
 	}
 
 	void gl_device::clear_frame(float red, float green, float blue) const

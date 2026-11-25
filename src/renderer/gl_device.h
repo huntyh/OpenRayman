@@ -36,7 +36,12 @@ namespace openrayman
 		void set_vsync(vsync_mode mode) const;
 
 		drawable_extent drawable_size() const;
-		drawable_extent begin_frame() const;
+		drawable_extent begin_frame(int scene_samples);
+		bool multisampled_scene() const { return m_scene_active; }
+		void set_alpha_to_coverage(bool enabled);
+		void resolve_scene();
+		GLint uniform_location(GLuint program, const char* name) const;
+		void set_uniform_int(GLint location, int value) const;
 		void clear_frame(float red, float green, float blue) const;
 		static void clear_depth();
 		// Rectangle coordinates start at the bottom left of the drawable.
@@ -78,9 +83,17 @@ namespace openrayman
 		void end_gpu_timer();
 
 	private:
+		void resize_scene_target(drawable_extent size, int requested);
+		void destroy_scene_target();
+
 		SDL_Window* m_window = nullptr;
 		SDL_GLContext m_context = nullptr;
 		gl::api m_api = gl::api::desktop_gl33;
+		drawable_extent m_scene_size;
+		int m_requested_samples = 0;
+		GLuint m_scene_fbo = 0, m_scene_colour = 0, m_scene_depth = 0;
+		GLuint m_resolve_fbo = 0, m_resolve_colour = 0;
+		bool m_scene_active = false, m_alpha_to_coverage = false;
 		float m_anisotropy = 1.0f;
 		std::array<GLuint, 4> m_gpu_queries{};
 		int m_gpu_query_next = 0, m_gpu_queries_pending = 0;

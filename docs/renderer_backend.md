@@ -166,13 +166,13 @@ Keep the first interface scoped to a single window target. Offscreen colour is a
 
 ### Shader data and Vulkan descriptors
 
-Five linked programs use nine distinct stage sources (the browser and profiler share a vertex shader). The level shader has 36 distinct uniform names, with two shared across both stages. World text, HUD and the loading screen do their placement on the CPU or in the existing 2D vertex shader as shown below.
+Five linked programs use nine distinct stage sources (the browser and profiler share a vertex shader). The level shader has 37 distinct uniform names, with two shared across both stages. World text, HUD and the loading screen do their placement on the CPU or in the existing 2D vertex shader as shown below.
 
 | Program and stage | Uniforms |
 | --- | --- |
 | [Level vertex](../src/renderer/level_renderer.cc#L35), vertex only | `u_view_projection`, `u_model`, `u_fog_model` (mat4); `u_camera_forward`, `u_sky_eye` (vec3); `u_lighting`, `u_light_count` (int); `u_light_kind` (int[8]); `u_light_vector` (vec3[8]); `u_light_color` (vec4[8]); `u_light_range` (vec2[8]); `u_material_ambient`, `u_material_diffuse` (vec4); `u_luminosity` (float). |
 | Level, both stages | `u_camera` (vec3), `u_fog_infinite` (float). |
-| [Level fragment](../src/renderer/level_renderer.cc#L135), fragment only | `u_texture` (sampler2D); `u_alpha_cut`, `u_edge_clamp`, `u_lightning`, `u_sky_haze`, `u_angular_sky`, `u_twinkle`, `u_additive`, `u_light_alpha`, `u_sharpen`, `u_part_alpha` (float); `u_sky_haze_color` (vec3); `u_uv_offset`, `u_lake`, `u_star_floor`, `u_swirl` (vec2); `u_well`, `u_falls`, `u_fog_color`, `u_fog` (vec4). |
+| [Level fragment](../src/renderer/level_renderer.cc#L135), fragment only | `u_texture` (sampler2D); `u_alpha_to_coverage` (bool); `u_alpha_cut`, `u_edge_clamp`, `u_lightning`, `u_sky_haze`, `u_angular_sky`, `u_twinkle`, `u_additive`, `u_light_alpha`, `u_sharpen`, `u_part_alpha` (float); `u_sky_haze_color` (vec3); `u_uv_offset`, `u_lake`, `u_star_floor`, `u_swirl` (vec2); `u_well`, `u_falls`, `u_fog_color`, `u_fog` (vec4). |
 | [Dialog/HUD](../src/renderer/dialog_renderer.cc#L19) | Vertex has zero uniforms. Fragment uses `image` (sampler2D). |
 | [Loading](../src/renderer/loading_screen.cc#L18) | Vertex uses `size` (vec2, drawable pixels). Fragment uses `image` (sampler2D). |
 | [Texture browser](../src/main.cc#L75) | Vertex uses `u_rect` (vec4, clip-space rectangle). Fragment uses `u_texture` (sampler2D). |
@@ -213,6 +213,18 @@ preparation, animation frame selection, vertex layout definitions and draw order
 renderers. All 44 release BMPs matched byte for byte on desktop GL (RTX 3090, driver 621.35).
 Learn_10's per-pass counters matched with the cache enabled and disabled. Interactive checks
 for the texture browser, loading transitions, live texture animation and morphs are pending.
+
+Cards #51 and #52 add an optional scene target in `gl_device`. It allocates RGBA8 colour and
+24-bit depth multisampled renderbuffers at the drawable's pixel size, recreates them when
+the size or setting changes, and tries lower sample counts if the requested count is
+unavailable. Off draws directly to the window. The device resolves colour with
+`glBlitFramebuffer` before screen-space objects and the HUD. On GLES 3.0 it resolves to
+single-sample RGBA8 first so the window can have a different colour format. Screenshots and
+recording pictures read back the composited window at the usual point.
+
+For opaque cut-out batches and sprites, the level shader passes filtered alpha to the device's
+alpha-to-coverage state. Blended surfaces and their solid-core passes retain their existing
+alpha thresholds, blend modes and submission order.
 
 ### Baseline
 

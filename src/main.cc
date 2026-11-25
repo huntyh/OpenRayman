@@ -2705,9 +2705,9 @@ namespace
 			if(a.recording.active())
 				a.recording.frames << block;
 		}
-		const auto size = a.device.begin_frame();
+		const bool level_view = a.game && a.mode == app::view::level;
+		const auto size = a.device.begin_frame(level_view ? a.options.antialiasing : 0);
 		const auto [w, h] = size;
-		bool level_view = a.game && a.mode == app::view::level;
 		// What the level view shows: the fly camera normally, and while the scripts run the game's own
 		// camera, which move_camera publishes as its super object's global transform (eye at +4, its
 		// -Y axis forward, Z up). The fly camera takes that position and direction too, so Tab back
@@ -2765,6 +2765,7 @@ namespace
 				a.level->draw(view, projection, override_fog, override_fog ? std::max(a.vm->fog_override().infinite, override_light.far) : 0.0f);
 				a.device.end_gpu_timer();
 			}
+			a.device.resolve_scene();
 			// Not while a cutscene skip runs: the drawn view is held, and the skip's ticks refresh
 			// visibility from the game camera themselves (update_game_camera_visibility).
 			if(a.scripts && !a.cutscene_skip.running())
@@ -3176,6 +3177,12 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			a->fps_limit = std::max(0, int(std::strtol(argv[n + 1], nullptr, 10)));
 		else if(arg == "--screenshot")
 			a->screenshot = fs::path(reinterpret_cast<const char8_t*>(argv[n + 1]));
+		else if(arg == "--antialiasing")
+		{
+			const std::string_view samples(argv[n + 1]);
+			if(samples == "0" || samples == "2" || samples == "4" || samples == "8")
+				a->options.antialiasing = samples.front() - '0';
+		}
 		else if(arg == "--texture")
 		{
 			start_texture = std::strtol(argv[n + 1], nullptr, 10);

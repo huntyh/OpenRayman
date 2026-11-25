@@ -263,6 +263,7 @@ namespace openrayman
 		GLint m_u_view_projection = -1;
 		GLint m_u_model = -1;
 		GLint m_u_alpha_cut = -1, m_u_sharpen = -1, m_u_part_alpha = -1;
+		GLint m_u_alpha_to_coverage = -1;
 		GLint m_u_edge_clamp = -1;
 		GLint m_u_lightning = -1;
 		GLint m_u_sky_haze = -1, m_u_sky_eye = -1, m_u_sky_haze_color = -1;
@@ -326,6 +327,7 @@ namespace openrayman
 		texture_handle m_shadow_texture{};
 		std::vector<shadow> m_shadows;
 		std::set<texture_handle> m_solid_cores; // soft textures whose nearly opaque middle is drawn solid
+		std::set<texture_handle> m_cutouts;
 		std::map<std::size_t, batch> m_skies; // by sector: the sky's texture and where the dome is
 		std::vector<texture_animation> m_animations;
 		std::map<std::uint32_t, int> m_animation_by_material; // by visual material address

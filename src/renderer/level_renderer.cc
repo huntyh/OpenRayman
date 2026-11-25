@@ -140,6 +140,7 @@ namespace openrayman
 			out vec4 o_color;
 			uniform sampler2D u_texture;
 			uniform float u_alpha_cut;
+			uniform bool u_alpha_to_coverage;
 			uniform float u_edge_clamp;
 			uniform float u_lightning;
 			uniform float u_sky_haze;
@@ -394,7 +395,7 @@ namespace openrayman
 				if(v_culled > 0.5)
 					discard;
 				float alpha = texel.a * (u_light_alpha > 0.5 ? v_light.a : 1.0) * u_part_alpha;
-				if(alpha < u_alpha_cut)
+				if(!u_alpha_to_coverage && alpha < u_alpha_cut)
 					discard;
 				vec3 color = texel.rgb * v_light.rgb;
 				if(u_sky_haze > 0.0)
@@ -428,7 +429,7 @@ namespace openrayman
 					color *= core_fade;
 					alpha = mix(1.0, alpha, core_fade); // a dark opaque tip, rather than a transparent hole
 				}
-				o_color = vec4(color, u_alpha_cut > 0.25 ? 1.0 : alpha);
+				o_color = vec4(color, !u_alpha_to_coverage && u_alpha_cut > 0.25 ? 1.0 : alpha);
 			}
 		)";
 
@@ -632,6 +633,7 @@ namespace openrayman
 		m_u_sky_eye = glGetUniformLocation(m_program, "u_sky_eye");
 		m_u_sky_haze_color = glGetUniformLocation(m_program, "u_sky_haze_color");
 		m_u_alpha_cut = glGetUniformLocation(m_program, "u_alpha_cut");
+		m_u_alpha_to_coverage = m_device.uniform_location(m_program, "u_alpha_to_coverage");
 		m_u_sharpen = glGetUniformLocation(m_program, "u_sharpen");
 		m_u_part_alpha = glGetUniformLocation(m_program, "u_part_alpha");
 		m_u_edge_clamp = glGetUniformLocation(m_program, "u_edge_clamp");
@@ -716,6 +718,7 @@ namespace openrayman
 		m_lights = {};
 		m_skies.clear();
 		m_solid_cores.clear();
+		m_cutouts.clear();
 		m_floor.clear();
 		m_floor_sector.clear();
 		m_shadow_texture = {};
@@ -932,6 +935,8 @@ namespace openrayman
 						if(opaque * 2 >= partial * 3)
 							m_solid_cores.insert(texture.id);
 					}
+					else if(cut_out || (info.flags & texture_flag::color_key))
+						m_cutouts.insert(texture.id);
 				}
 				catch(const std::exception& e)
 				{
@@ -1518,6 +1523,16 @@ namespace openrayman
 		glEnable(GL_DEPTH_TEST);
 		glDisable(GL_CULL_FACE); // which faces are double sided isn't decoded yet
 		submission::UseProgram(m_program);
+		bool coverage_enabled = false;
+		auto use_cutout_coverage = [&](bool opaque, texture_handle texture = {}) {
+			const bool enabled = opaque && m_device.multisampled_scene() && m_cutouts.contains(texture);
+			if(enabled == coverage_enabled)
+				return;
+			coverage_enabled = enabled;
+			m_device.set_alpha_to_coverage(enabled);
+			// The shader supplies the filtered alpha as a sample mask instead of cutting at 0.5.
+			m_device.set_uniform_int(m_u_alpha_to_coverage, enabled);
+		};
 		submission::Uniform4f(m_u_well, 0, 0, 0, 0);
 		submission::Uniform4f(m_u_falls, 0, 0, 0, 0);
 		submission::Uniform2f(m_u_swirl, 0, 0);
@@ -1788,6 +1803,7 @@ namespace openrayman
 				glDepthMask(cores || ((mode == blend::none || screen_depth) && b.depth_write) ? GL_TRUE : GL_FALSE);
 				const texture_handle texture = texture_at(b.animation, b.texture);
 				m_device.bind_texture(texture);
+				use_cutout_coverage(mode == blend::none, texture);
 				const bool lightning = mode == blend::alpha && m_soft_lightning && m_lightning_textures.contains(texture);
 				submission::Uniform1f(m_u_lightning, lightning ? 1.0f : 0.0f);
 				if(lightning) submission::BlendFunc(GL_DST_COLOR, GL_ONE);
@@ -1860,6 +1876,7 @@ namespace openrayman
 				if(lightning) submission::BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 				submission::Uniform1f(m_u_lightning, 0.0f);
 			}
+			use_cutout_coverage(false);
 		};
 		auto morph_geometry = [&](const part& p) -> const geometric_object* {
 			const auto& a = m_meshes[p.mesh].geometry;
@@ -2331,9 +2348,11 @@ namespace openrayman
 					else
 						submission::Uniform4fv(m_u_fog, 1, glm::value_ptr(fog_was));
 					m_device.bind_texture(sprites[first].texture);
+					use_cutout_coverage(sprites[first].mode == blend::none, sprites[first].texture);
 					draw_triangles(int(first * 6), int((last - first) * 6));
 					first = last;
 				}
+				use_cutout_coverage(false);
 				submission::Uniform4fv(m_u_fog, 1, glm::value_ptr(fog_was));
 			}
 		};
@@ -2475,6 +2494,7 @@ namespace openrayman
 		if(std::ranges::any_of(parts, [](const part& p) { return p.screen; }))
 		{
 			// 0x419A30 / 0x45CC80: a separate view. Keyed faces write depth before deferred glows.
+			m_device.resolve_scene();
 			gl_device::clear_depth();
 			m_device.bind_vertex_layout(m_vao);
 			draw_order(1);

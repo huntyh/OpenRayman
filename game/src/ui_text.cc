@@ -22,6 +22,7 @@ namespace openrayman::game
 			{{"Cutscene skip", "Passer les cinématiques", "Szenen überspringen", "Saltar escenas", "Salta filmati"}},
 			{{"Rumble", "Vibration", "Vibration", "Vibración", "Vibrazione"}},
 			{{"Rumble strength", "Intensité des vibrations", "Vibrationsstärke", "Intensidad de vibración", "Intensità vibrazione"}},
+			{{"Antialiasing", "Anticrénelage", "Kantenglättung", "Suavizado de bordes", "Antialiasing"}},
 			{{"Options", "Options", "Optionen", "Opciones", "Opzioni"}},
 			{{"Options - Sound", "Options - Son", "Optionen - Ton", "Opciones - Sonido", "Opzioni - Audio"}},
 			{{"Options - Display", "Options - Affichage", "Optionen - Anzeige", "Opciones - Pantalla", "Opzioni - Schermo"}},
