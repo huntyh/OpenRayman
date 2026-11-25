@@ -174,7 +174,12 @@ namespace openrayman::game
 			float value = 0;
 			if(pad_number >= 0 && std::size_t(pad_number) < pad_count &&
 				axis >= std::int16_t(pad_first_axis) && axis < std::int16_t(pad_first_axis + pad_axis_count))
-				value = float(pad_axis(std::size_t(pad_number), std::size_t(axis))) / 32768.0f * axis_scale;
+			{
+				// SDL's axes run -32768..32767: scale each side by its own end so a full push either
+				// way reaches 100 (32767 / 32768 truncated to 99).
+				const float raw = float(pad_axis(std::size_t(pad_number), std::size_t(axis)));
+				value = raw / (raw >= 0 ? 32767.0f : 32768.0f) * axis_scale;
+			}
 			int rounded = int(value); // ftol: towards zero
 			if(rounded < min || rounded > max)
 				return false;

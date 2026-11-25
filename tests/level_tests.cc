@@ -2,6 +2,8 @@
 #include "../src/renderer/backdrop.h"
 #include "../src/renderer/transparent_order.h"
 
+#include <bit>
+
 #include <openrayman/actor.h>
 #include <openrayman/animation.h>
 #include <openrayman/brain.h>
@@ -3096,22 +3098,23 @@ TEST_CASE("input: joystick buttons and axes feed the actions")
 	CHECK(counter(14) == -1);
 	pad.set_pad_button(0, 15, false);
 
-	// Kind 16 reads the axis over -32768..32767 as -100..100 and keeps it as the analog value.
+	// Kind 16 reads the axis over -32768..32767 as -100..100 (each side over its own end) and keeps
+	// it as the analog value.
 	pad.set_pad_axis(0, 4, 0);
 	pad.step();
 	CHECK(counter(15) > 0); // 0 is inside -110..110, as it has been since the start
 	CHECK(analog(15) == doctest::Approx(0.0f));
 	pad.set_pad_axis(0, 4, 16384);
 	pad.step();
-	CHECK(analog(15) == doctest::Approx(50.0f));
+	CHECK(analog(15) == doctest::Approx(50.0f).epsilon(0.001));
 	pad.set_pad_axis(0, 4, -32768);
 	pad.step();
 	CHECK(analog(15) == doctest::Approx(-100.0f));
-	// A full push the other way reads 99.997 (32767 / 32768), still inside the data's -110..110.
+	// A full push the other way reaches 100 too (it used to stop at 99.997, 32767 / 32768).
 	pad.set_pad_axis(0, 4, 32767);
 	pad.step();
 	CHECK(counter(15) > 0);
-	CHECK(analog(15) == doctest::Approx(100.0f).epsilon(0.001));
+	CHECK(analog(15) == doctest::Approx(100.0f));
 
 	// The other pad numbers are separate, and release_pad clears one of them.
 	pad.set_pad_button(1, 11, true);
@@ -5323,6 +5326,60 @@ TEST_CASE("procedure 140 removes the referenced actor and clears the same typed 
 	CHECK(f.vm.eval(f.so, f.script, out) == f.script + 32);
 	CHECK(f.vm.removed(f.so)); CHECK(f.m.u32(other_var) == 0); CHECK(f.m.u32(own) == other_so);
 	CHECK(out.word() == 3);
+}
+
+TEST_CASE("assignments: a missing other actor writes nowhere, array element parts stick, shared initial values reset")
+{
+	handler_fixture f;
+	// Three variables: 0 an actor (empty), 1 an integer, 2 an array of two vectors.
+	auto brain = f.m.allocate(0x10), mind = f.m.allocate(0x20), vars = f.m.allocate(0x10);
+	auto ptr = f.m.allocate(4), decl = f.m.allocate(0x10), info = f.m.allocate(0x30);
+	auto storage = f.m.allocate(40), shared = f.m.allocate(40);
+	f.m.write(f.actor + 0xc, brain); f.m.write(brain, mind); f.m.write(mind + 0xc, vars);
+	f.m.write(vars, ptr); f.m.write(ptr, decl); f.m.write(vars + 8, storage); // no initial buffer of its own (+4)
+	f.m.write(decl, shared); f.m.write(decl + 4, info); f.m.write<std::uint8_t>(decl + 0xc, 3);
+	const std::uint32_t offsets[] = { 0, 4, 8 }, types[] = { 9, 5, 18 };
+	for(std::uint32_t i = 0; i < 3; i++)
+	{
+		f.m.write(info + i * 0x10, offsets[i]); f.m.write(info + i * 0x10 + 4, types[i]);
+	}
+	for(auto buffer : { storage, shared })
+	{
+		f.m.write<std::uint32_t>(buffer + 8, 11); f.m.write<std::uint8_t>(buffer + 12, 2);
+	}
+	auto emit = [&](std::uint32_t at, std::uint32_t param, node_type kind, std::uint8_t indent) {
+		f.m.write(at, param); f.m.write<std::uint8_t>(at + 6, indent); f.m.write<std::uint8_t>(at + 7, std::uint8_t(kind));
+	};
+	game::value out;
+
+	// (empty actor).variable 1 := 7 leaves the caller's own variable 1 alone.
+	emit(f.script, 11, node_type::operator_, 1);
+	emit(f.script + 8, 12, node_type::operator_, 2);
+	emit(f.script + 16, 0, node_type::variable, 3);
+	emit(f.script + 24, 1, node_type::variable, 3);
+	emit(f.script + 32, 7, node_type::integer, 2);
+	f.vm.eval(f.so, f.script, out);
+	CHECK(f.m.u32(storage + 4) == 0);
+
+	// array[1].y := 5 changes that one component of that element.
+	emit(f.script, 22, node_type::operator_, 1);
+	emit(f.script + 8, 26, node_type::operator_, 2);
+	emit(f.script + 16, 2, node_type::variable, 3);
+	emit(f.script + 24, 1, node_type::integer, 3);
+	emit(f.script + 32, std::bit_cast<std::uint32_t>(5.0f), node_type::real, 2);
+	f.vm.eval(f.so, f.script, out);
+	CHECK(f.m.f32(storage + 16 + 12 + 4) == 5.0f);
+	CHECK(f.m.f32(storage + 16 + 12) == 0.0f);
+	// An index past the array's count writes nothing.
+	emit(f.script + 24, 2, node_type::integer, 3);
+	f.vm.eval(f.so, f.script, out);
+	CHECK(f.m.f32(storage + 16 + 24 + 4) == 0.0f);
+
+	// Without its own initial buffer the actor resets from the model's shared one (0x466950).
+	f.m.write<std::int32_t>(shared + 4, 42); f.m.write<std::int32_t>(storage + 4, 3);
+	f.vm.reset_variables(f.so, 0);
+	CHECK(f.m.read<std::int32_t>(storage + 4) == 42);
+	CHECK(f.m.f32(storage + 16 + 12 + 4) == 0.0f);
 }
 
 TEST_CASE("procedure 365 captures channel one and replays the captured event")

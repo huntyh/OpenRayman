@@ -255,7 +255,8 @@ answers the Enter test once behaviour 15 runs, so the game starts at once (user,
 
 ## List positions, not slot numbers (card 199, 2026-11-25)
 
-The scripts never name a slot folder. Functions 90..95 and 215..217 take or return a **position**
+The scripts never name a slot folder. Functions 90..95, 215..217 and 258 (occupied, `0x404E20`, which walks
+the list itself) take or return a **position**
 in the game's list of saves, counted from 1. The exe keeps that list at `0x4A706C` (nodes: slot
 number, next, name), with its count at `0x4A7064`. `0x4081D0` walks it from a position to a slot,
 for Load (case 0x5B → `0x410F20`), Delete (case 0x5C → `0x410FF0`, `0x4083D0`) and the slot texts

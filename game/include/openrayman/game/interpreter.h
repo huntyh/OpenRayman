@@ -554,14 +554,18 @@ namespace openrayman::game
 		struct place
 		{
 			enum class kind { variable, field, component, element } what = kind::variable;
+			kind base = kind::variable; // components: what the component belongs to
 			variable_slot slot;
 			std::uint32_t actor = 0; // fields: whose
 			std::uint32_t field = 0;
+			std::uint32_t field_node = 0; // fields: the node that reads it
 			int component = 0;      // vectors: 0..2
 			std::uint32_t element = 0; // arrays
 		};
 		std::uint32_t resolve_place(std::uint32_t self, std::uint32_t node, place& p);
-		value read_place(std::uint32_t, const place& p);
+		value read_place(std::uint32_t self, const place& p);
+		variable_slot element_slot(const place& p) const; // {} when the array or index is bad
+		static void make_component(place& p, int component);
 		void write_place(std::uint32_t self, const place& p, const value& v);
 
 		// Multi-frame actions in progress, kept per intelligence (+0x10): 0x68-byte entries.

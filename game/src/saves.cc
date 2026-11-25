@@ -16,6 +16,7 @@
 #include <ctime>
 #include <chrono>
 #include <fstream>
+#include <tuple>
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
@@ -235,6 +236,22 @@ namespace openrayman::game
 		}
 	}
 
+	namespace
+	{
+		// A slot folder's General.sav in whatever case it was copied with (saves copied from Windows
+		// to Linux may say GENERAL.SAV); the exact name when there is none, so callers see it missing.
+		std::filesystem::path general_of(const std::filesystem::path& folder)
+		{
+			return find_case_insensitive(folder, "General.sav").value_or(folder / "General.sav");
+		}
+
+		bool ends_with_lower(std::string name, std::string_view tail)
+		{
+			std::ranges::transform(name, name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+			return name.ends_with(tail);
+		}
+	}
+
 	std::vector<unsigned> save_order(const std::filesystem::path& root)
 	{
 		namespace fs = std::filesystem;
@@ -248,7 +265,7 @@ namespace openrayman::game
 			const auto [end, failure] = std::from_chars(name.data() + 4, name.data() + name.size(), slot);
 			if(failure != std::errc{} || end != name.data() + name.size() || slot < 1 || slot > max_save_slots) continue;
 			std::error_code time_error;
-			const auto written = fs::last_write_time(entry.path() / "General.sav", time_error);
+			const auto written = fs::last_write_time(general_of(entry.path()), time_error);
 			if(!time_error) saves.emplace_back(written, slot);
 		}
 		std::stable_sort(saves.begin(), saves.end(), [](const auto& a, const auto& b) {
@@ -283,7 +300,7 @@ namespace openrayman::game
 		{
 			if(!fresh && fs::exists(dest))
 				for(const auto& entry : fs::directory_iterator(dest))
-					if(entry.is_regular_file() && entry.path().extension() == ".sav")
+					if(entry.is_regular_file() && ends_with_lower(entry.path().filename().string(), ".sav"))
 					{
 						if(inside(entry.path(), protected_folder)) throw format_error("save file points inside the game folder");
 						fs::copy_file(entry.path(), stage / entry.path().filename());
@@ -618,7 +635,7 @@ namespace openrayman::game
 				for(const auto& file : std::filesystem::directory_iterator(folder))
 				{
 					auto name = file.path().filename().string();
-					if(name.size() <= 6 || !name.ends_with("_0.sav")) continue;
+					if(name.size() <= 6 || !ends_with_lower(name, "_0.sav")) continue;
 					save_file level_save(file.path());
 					levels[name.substr(0, name.size() - 6)] = level_save.bytes; // each level checks its own size
 				}
@@ -628,7 +645,7 @@ namespace openrayman::game
 				session->levels = std::move(levels);
 				session->loaded = true;
 				session->new_game = false;
-				session->name = slot_info(root, slot).first;
+				std::tie(session->name, session->completion) = slot_info(root, slot);
 				session->error.clear();
 				out = value::integer(1);
 			}
@@ -659,14 +676,14 @@ namespace openrayman::game
 				};
 				auto dest = path(slot);
 				check(dest);
-				if(!fs::exists(dest / "General.sav"))
+				if(!fs::exists(general_of(dest)))
 					throw format_error(std::format("save slot {} does not exist (delete argument type {}, word 0x{:08X}, row var17 {}, page var31 {})",
 						slot, unsigned(arg.type), arg.word(), c.vm.get_variable(c.self, 17).as_int(), c.vm.get_variable(c.self, 31).as_float()));
 				unsigned last = slot;
 				for(unsigned i = slot + 1; i <= max_save_slots; ++i)
 				{
 					auto candidate = path(i); check(candidate);
-					if(fs::exists(candidate / "General.sav")) last = i;
+					if(fs::exists(general_of(candidate))) last = i;
 				}
 				auto source = path(last);
 				auto old_setting = autosave_file(root, slot), new_setting = autosave_file(root, last);
@@ -710,14 +727,18 @@ namespace openrayman::game
 			}
 			return c.args;
 		});
-		// 258 (0x47ABF0 -> 0x404E20): a slot with a nonblank name is occupied.
+		// 258 (0x47ABF0 -> 0x404E20): the save at a list position (walked along 0x4A706C) is
+		// occupied when its name isn't blank. Read as a value, as 92 does: the Menu's positions can
+		// arrive as reals here.
 		vm.on_function(258, [=](call& c, value& out) {
 			value arg; c.args = c.vm.eval(c.self, c.args, arg);
-			int slot = std::int16_t(arg.word()); bool occupied = false;
-			if(slot >= 1 && slot <= int(max_save_slots))
+			const int position = arg.as_int();
+			const unsigned slot = position >= 1 ? slot_at(root, position) : 0;
+			bool occupied = false;
+			if(slot >= 1 && slot <= max_save_slots)
 			{
 				std::error_code error;
-				if(std::filesystem::exists(root / ("Slot" + std::to_string(slot)) / "General.sav", error))
+				if(std::filesystem::exists(general_of(root / ("Slot" + std::to_string(slot))), error))
 				{
 					std::string name = "RAY";
 					std::ifstream metadata(root / ("Slot" + std::to_string(slot)) / "slot.txt");
@@ -758,9 +779,9 @@ namespace openrayman::game
 			return c.args;
 		});
 		// 215..217: 0x478E10. Text returned via a fixed-size per-query buffer.
-		auto buffer = vm.memory().allocate(32);
+		// One buffer each, so a script that uses two of them in one expression gets both texts.
 		for(unsigned index : {215u, 216u, 217u})
-			vm.on_function(index, [=](call& c, value& out) {
+			vm.on_function(index, [=, buffer = vm.memory().allocate(32)](call& c, value& out) {
 				value arg; c.args = c.vm.eval(c.self, c.args, arg);
 				// A list position; 0 is the active save. Past the end of the list the text stays empty
 				// (it used to fall back to "RAY", a phantom save on the Delete list's extra page).
@@ -783,7 +804,7 @@ namespace openrayman::game
 					{
 						// 0x410DB0: local modification date of General.sav, at most 11 bytes.
 						std::error_code error;
-						auto time = std::filesystem::last_write_time(root / ("Slot" + std::to_string(slot)) / "General.sav", error);
+						auto time = std::filesystem::last_write_time(general_of(root / ("Slot" + std::to_string(slot))), error);
 						if(!error)
 						{
 							auto system_time = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
@@ -815,6 +836,7 @@ namespace openrayman::game
 				}
 				auto target = c.vm.memory().span(buffer, 32);
 				std::ranges::fill(target, std::byte{});
+				if(text.size() > 31) text.resize(31); // keep the terminating zero
 				std::copy(text.begin(), text.end(), reinterpret_cast<char*>(target.data()));
 				out = value::of(value_type::text, buffer);
 				return c.args;

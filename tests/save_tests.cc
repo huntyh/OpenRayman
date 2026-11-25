@@ -454,13 +454,16 @@ TEST_CASE("real data: slot occupancy and deletion use the selected save root")
  auto script=memory.allocate(24); memory.write<std::uint8_t>(script+7,std::uint8_t(node_type::function));
  memory.write<std::uint32_t>(script+8,2); memory.write<std::uint8_t>(script+14,1); memory.write<std::uint8_t>(script+15,std::uint8_t(node_type::integer));
  auto invoke=[&](unsigned id, std::uint32_t arg) { memory.write(script,id); memory.write<std::uint32_t>(script+8,arg); game::value out; vm.eval(header.main_actor->address(),script,out); return out.as_int(); };
- // 258 takes a slot; 92 a list position (the newest save first, see save_order).
- CHECK(invoke(258,2)==1); CHECK(invoke(92,1)==1); CHECK(session->slot==0); CHECK(invoke(258,2)==0);
+ // 258 and 92 both take list positions (the newest save first, see save_order; 0x404E20 walks the list).
+ CHECK(invoke(258,1)==1); CHECK(invoke(258,2)==0); CHECK(invoke(92,1)==1); CHECK(session->slot==0); CHECK(invoke(258,1)==0);
  CHECK_FALSE(std::filesystem::exists(root/"Slot2"));
  game::write_save_slot(root,*dir,1,{}, {}, "ONE",0); game::write_save_slot(root,*dir,3,{}, {}, "THR",0);
  REQUIRE(game::write_autosave(root,3,true));
  const auto order=game::save_order(root); const auto one=std::find(order.begin(),order.end(),1u); REQUIRE(one!=order.end());
- CHECK(invoke(92,std::uint32_t(one-order.begin())+1)==1); CHECK(invoke(258,1)==1); CHECK_FALSE(std::filesystem::exists(root/"Slot3"));
+ CHECK(invoke(92,std::uint32_t(one-order.begin())+1)==1); CHECK(invoke(258,1)==1); CHECK(invoke(258,2)==0); CHECK_FALSE(std::filesystem::exists(root/"Slot3"));
+ // A save copied over from Windows with its name in another case still counts.
+ std::filesystem::rename(root/"Slot1"/"General.sav", root/"Slot1"/"GENERAL.SAV");
+ CHECK(game::save_order(root)==std::vector<unsigned>{ 1 }); CHECK(invoke(258,1)==1);
  std::ifstream name(root/"Slot1"/"slot.txt"); std::string text; std::getline(name,text); name.close(); CHECK(text=="THR");
  CHECK(game::read_autosave(root,1)==true); CHECK_FALSE(game::read_autosave(root,3));
  std::filesystem::remove_all(root);

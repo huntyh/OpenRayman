@@ -1176,6 +1176,7 @@ namespace openrayman::game
 			p.what = place::kind::field;
 			p.field = n.param;
 			p.actor = self;
+			p.field_node = at;
 			return next;
 		}
 		if(n.type == std::uint8_t(node_type::operator_))
@@ -1188,17 +1189,24 @@ namespace openrayman::game
 				next = eval(self, next, who);
 				std::uint32_t other = who.type == value_type::actor ? super_object_of(who.word()) : who.word();
 				node_view var = node(next);
+				// No actor (a reference not set yet or removed): the write goes nowhere, as the read
+				// gives 0. Falling back to self would overwrite self's own variable of that index.
 				if(var.type == std::uint8_t(node_type::field))
-					return resolve_place(other ? other : self, next, p);
+				{
+					if(other)
+						return resolve_place(other, next, p);
+					p.what = place::kind::variable;
+					p.slot = {};
+					return next + node_size;
+				}
 				p.what = place::kind::variable;
-				p.slot = variable(other ? other : self, var.param);
+				p.slot = other ? variable(other, var.param) : variable_slot{};
 				return next + node_size;
 			}
 			case 13: case 14: case 15:
 			{
 				next = resolve_place(self, next, p);
-				p.what = place::kind::component;
-				p.component = int(n.param - 13);
+				make_component(p, int(n.param - 13));
 				return next;
 			}
 			case 26:
@@ -1217,35 +1225,54 @@ namespace openrayman::game
 		throw format_error(std::format("script node at 0x{:08X} can't be assigned to", at));
 	}
 
-	value interpreter::read_place(std::uint32_t, const place& p)
+	interpreter::variable_slot interpreter::element_slot(const place& p) const
 	{
-		switch(p.what)
-		{
-		case place::kind::variable:
-			return read_variable(p.slot);
-		case place::kind::component:
-			return value::real(read_variable(p.slot).component(p.component));
-		case place::kind::element:
-		{
-			// An array: u32 element type, u8 count, elements from +8 (vectors take 12 bytes).
-			std::uint32_t array = p.slot.address;
-			std::uint32_t type = m_memory.u32(array);
-			std::uint32_t size = type == 11 ? 12 : 4;
-			return read_variable({ array + 8 + p.element * size, type });
-		}
-		case place::kind::field:
-		{
-			value v;
-			// Reuse the field reader through a fake node is overkill; fields are read by eval.
-			return v;
-		}
-		}
-		return {};
+		// An array: u32 element type, u8 count, elements from +8 (vectors take 12 bytes).
+		std::uint32_t array = p.slot.address;
+		if(!array || !m_memory.contains(array, 8) || p.element >= m_memory.u8(array + 4))
+			return {};
+		std::uint32_t type = m_memory.u32(array);
+		std::uint32_t size = type == 11 ? 12 : 4;
+		return { array + 8 + p.element * size, type };
+	}
+
+	void interpreter::make_component(place& p, int component)
+	{
+		// A component of whatever was resolved: a variable, an array element or a field.
+		if(p.what != place::kind::component)
+			p.base = p.what;
+		p.what = place::kind::component;
+		p.component = component;
+	}
+
+	value interpreter::read_place(std::uint32_t self, const place& p)
+	{
+		auto whole = [&](place::kind k) -> value {
+			switch(k)
+			{
+			case place::kind::variable: return read_variable(p.slot);
+			case place::kind::element: return read_variable(element_slot(p));
+			case place::kind::field:
+			{
+				// Fields are read by evaluating their node, as the actor that owns them.
+				value v;
+				if(p.field_node && p.actor)
+					eval(p.actor, p.field_node, v);
+				return v;
+			}
+			case place::kind::component: break;
+			}
+			return {};
+		};
+		(void)self;
+		if(p.what == place::kind::component)
+			return value::real(whole(p.base).component(p.component));
+		return whole(p.what);
 	}
 
 	void interpreter::write_place(std::uint32_t self, const place& p, const value& v)
 	{
-		if(on_write && p.what != place::kind::field)
+		if(on_write && p.what != place::kind::field && p.what != place::kind::component)
 			on_write(self, p.slot.address, v);
 		switch(p.what)
 		{
@@ -1254,19 +1281,17 @@ namespace openrayman::game
 			break;
 		case place::kind::component:
 		{
-			value whole = read_variable(p.slot);
+			// Change one component of the whole value and store it back where it came from.
+			place base = p;
+			base.what = p.base;
+			value whole = read_place(self, base);
 			whole.words[std::size_t(p.component)] = std::bit_cast<std::uint32_t>(v.as_float());
-			write_variable(p.slot, whole);
+			write_place(self, base, whole);
 			break;
 		}
 		case place::kind::element:
-		{
-			std::uint32_t array = p.slot.address;
-			std::uint32_t type = m_memory.u32(array);
-			std::uint32_t size = type == 11 ? 12 : 4;
-			write_variable({ array + 8 + p.element * size, type }, v);
+			write_variable(element_slot(p), v);
 			break;
-		}
 		case place::kind::field:
 		{
 			std::uint32_t actor = actor_of(p.actor);
@@ -1297,8 +1322,7 @@ namespace openrayman::game
 		{
 			// target.x := value
 			next = resolve_place(self, next, p);
-			p.what = place::kind::component;
-			p.component = int(op - 21);
+			make_component(p, int(op - 21));
 		}
 		else
 			next = resolve_place(self, next, p);
@@ -1827,6 +1851,10 @@ namespace openrayman::game
 		std::uint32_t variables = m_memory.u32(mind + mind_field::variables);
 		std::uint32_t declaration = variables ? m_memory.u32(m_memory.u32(variables)) : 0;
 		std::uint32_t initial = variables ? m_memory.u32(variables + 4) : 0;
+		// Without an initial buffer of its own the actor resets from the model's shared one (the
+		// declaration's first word), as 0x466950 does.
+		if(declaration && !initial)
+			initial = m_memory.u32(declaration);
 		if(!declaration || !initial)
 			return;
 		std::uint32_t current = m_memory.u32(variables + variables_current);
@@ -1848,6 +1876,13 @@ namespace openrayman::game
 				auto element_type = m_memory.u32(initial + offset);
 				auto size = 8u + (element_type == 11 ? 12u : 4u) * m_memory.u8(initial + offset + 4);
 				std::ranges::copy(m_memory.span(initial + offset, size), m_memory.span(current + offset, size).begin());
+				continue;
+			}
+			// 0x466950 copies the bytes; for an actor (9) that keeps the super object as stored, where
+			// a read and write would go through its actor and lose it if the back pointer isn't set.
+			if(type == 9)
+			{
+				m_memory.write<std::uint32_t>(current + offset, m_memory.u32(initial + offset));
 				continue;
 			}
 			try
@@ -1992,6 +2027,9 @@ namespace openrayman::game
 			m_frame = 0;
 
 		m_acting = 0;
+		// Every actor starts outside any macro, even when a script error ended the last one inside.
+		m_macro_depth = 0;
+		m_macro_node = 0;
 		bool reflex_took_over = false;
 		if(std::uint32_t reflex = m_memory.u32(mind + mind_field::reflex); reflex && !(skip_reflex && skip_reflex(self)))
 		{
