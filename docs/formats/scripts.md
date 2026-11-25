@@ -476,7 +476,20 @@ switches an actor on with 84 when 76 says it isn't, before sending it a cue: dia
 picks actor `var0[n]`, 1400..1499 sends it message `cue - 1400` through procedure 6 (the maximum hit
 points, read back with function 46). Checked against the user's recording of the real game
 (2026-11-07): the pirate changes state at 16.0 s and steps into the cell at 24.4 s, reaching
-(709.071, 130.369), and ours now does the same within a tick or two. **Procedure 411** (0x4710C0 case
+(709.071, 130.369), and ours now does the same within a tick or two. **Procedure 410** (0x4710C0 case
+0x19A) registers the actor in the same screen pass as 409 (0x45B9B0, 0x412810) but writes its three
+arguments — reals, not integers — straight into the transform position (0x446590, which also turns a
+type-1 identity into a type-2 translation): no 0x422940 unprojection, no viewport scale, so they are
+already a point in the fixed pass camera 0x4052C0's own space (at (0, 0, 5), identity turned a
+quarter about X by 0x445BE0 and half about Z by 0x445C70, combined by 0x445130 to axes X = (-1,0,0),
+Y = (0,0,1), Z = (0,1,0): it looks along world -Z with +X right and +Y up). It then teleports the
+dynamics through 0x419B90/0x432DA0 when the actor has them and rebuilds the global transform with
+0x45C030. The only caller in the shipped scripts is Fix's always actor id 7 (`04/00 +0x15CA8`, the
+same brain in all 70 levels), whose behaviour 3 places the story picture before a dialog with values
+like `procedure_410(0, -1.2, 1)` — screen-centre line, above the pass centre, 4 units in front of its
+camera — driven by story bits through var2. We store the point in `screen_object::at` beside the 409
+screen units and let `screen_pass_position` (game/src/camera.cc) turn it into the world point our
+pass shows at the same place. **Procedure 411** (0x4710C0 case
 0x19B, 0x45B9F0) takes an actor out of the screen-object pass that 409 put it in. Procedure 139 on a placed actor (0x406220) sets bit 0 and, unless
 type 5, bit 1, then for type 1 resets it (0x405E50 mode 4, whose 0x4132A0 puts it back in the
 world) unless its id matches one of the level's always actors (0x40BC80, list at 0x4A6B1C).

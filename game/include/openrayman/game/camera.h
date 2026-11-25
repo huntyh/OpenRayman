@@ -13,17 +13,33 @@ namespace openrayman::game
 
 	// Unproject the screen-object coordinates using the renderer's 4:3 projection.
 	std::array<float, 3> screen_object_position(const affine& camera, const std::array<int, 3>& screen);
-	// A procedure 409 object: where on screen (thousandths of the viewport, depth), the orientation
-	// it has of its own (what its scripts or its saved transform give it), and what we last drew.
+	// A procedure 410 position: the three arguments are a point in the screen pass's own space, in
+	// the frame of the fixed pass camera 0x4052C0 (see screen_object_placement). It is written
+	// straight into the actor's transform by 0x446590, with no 0x422940 unprojection; here it becomes
+	// the world point our pass shows at the same place on the screen.
+	std::array<float, 3> screen_pass_position(const affine& camera, const std::array<float, 3>& point);
+	// Where a screen object is, in whichever of the two ways the game's scripts give it.
+	struct screen_point
+	{
+		// Procedure 409 (0x4710C0 case 0x199, through 0x422940): thousandths of the viewport and a
+		// reciprocal projection depth.
+		std::array<int, 3> screen{};
+		// Procedure 410 (0x4710C0 case 0x19A, straight through 0x446590): a point in the fixed
+		// screen pass's own space. Used when `from_pass` is set.
+		std::array<float, 3> pass{};
+		bool from_pass = false;
+	};
+	// A procedure 409/410 object: where on screen, the orientation it has of its own (what its
+	// scripts or its saved transform give it), and what we last drew.
 	struct screen_object
 	{
-		std::array<int, 3> at{};
+		screen_point at;
 		affine own, shown;
 		bool placed = false;
 	};
 	// The whole placement of a screen object: that point, its own orientation turned with the game
 	// camera (0x4052C0).
-	affine screen_object_placement(const affine& camera, const std::array<int, 3>& screen, const affine& own);
+	affine screen_object_placement(const affine& camera, const screen_point& at, const affine& own);
 
 	// Where the game camera wants to be, as its scripts' procedure 444 solves it each frame (0x485810
 	// with the stages 0x483F90, 0x4840A0 and 0x4847D0), and what the mechanics that moves the camera

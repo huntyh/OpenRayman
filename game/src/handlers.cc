@@ -5648,7 +5648,38 @@ namespace openrayman::game
 			next_arg(c, y);
 			next_arg(c, depth);
 			if(self)
-				c.vm.screen_objects()[self].at = { x.as_int(), y.as_int(), depth.as_int() };
+			{
+				screen_object& object = c.vm.screen_objects()[self];
+				object.at.from_pass = false;
+				object.at.screen = { x.as_int(), y.as_int(), depth.as_int() };
+			}
+			return c.args;
+		}
+
+		// 410 (0x4710C0, case 0x19A): the same registration (0x45B9B0, 0x412810) but the three
+		// arguments go straight into the actor's transform position (0x446590: xyz, and a type 1
+		// identity becomes a type 2 translation), with no 0x422940 unprojection — they are already a
+		// point in the screen pass's own space, the frame of the fixed pass camera 0x4052C0. Fix's
+		// always actor id 7 (04/00 +0x15CA8 in every level, the story-bit driven picture that
+		// precedes a dialog, e.g. `procedure_410(0, -1.2, 1)`) is the only caller: the values are
+		// reals, small, within a few units of that camera, which looks from (0, 0, 5) along -Z with
+		// 4 to 6 units of room (0x422AB0's type 0x67 window). Our pass draws in front of the game
+		// camera, so screen_object_placement converts the point back through the same camera.
+		// The exe then calls 0x432DA0 when the actor has dynamics (its teleport, which 200 does) and
+		// 0x45C030 to recompute the global transform; the screen pass republishes both for us.
+		std::uint32_t place_screen_object_in_pass(call& c)
+		{
+			std::uint32_t self = c.vm.target(c.self, true);
+			value x, y, z;
+			next_arg(c, x);
+			next_arg(c, y);
+			next_arg(c, z);
+			if(self)
+			{
+				screen_object& object = c.vm.screen_objects()[self];
+				object.at.from_pass = true;
+				object.at.pass = { x.as_float(), y.as_float(), z.as_float() };
+			}
 			return c.args;
 		}
 
@@ -7465,6 +7496,7 @@ namespace openrayman::game
 		vm.on_procedure(426, sound_group);
 		vm.on_procedure(427, sound_group);
 		vm.on_procedure(409, place_screen_object);
+		vm.on_procedure(410, place_screen_object_in_pass);
 		vm.on_procedure(411, remove_screen_object);
 		vm.on_procedure(413, stack_screen_objects);
 		vm.on_procedure(301, carrier_procedure);

@@ -27,3 +27,17 @@ foreach(level Bast_22 Learn_60 Ski_10 Ski_60)
 		message(FATAL_ERROR "${level}: missing handlers in first-visit run:\n${trace}")
 	endif()
 endforeach()
+
+# Levels whose first visit runs with no player keys; Ly_10 is the first of them where Fix's always
+# actor id 7 (the story picture before a dialog) calls procedure 410 (0x4710C0 case 0x19A).
+foreach(level Ly_10 Ly_20 Raycap Seat_11)
+	execute_process(COMMAND "${CMAKE_COMMAND}" -E env "ORTOOL_START=new"
+		"${ORTOOL}" run "${game}" "${level}" 600
+		OUTPUT_VARIABLE trace ERROR_VARIABLE errors RESULT_VARIABLE result)
+	if(NOT result EQUAL 0)
+		message(FATAL_ERROR "${level}: ortool failed (${result}): ${errors}")
+	endif()
+	if(NOT trace MATCHES "0 handlers missing:")
+		message(FATAL_ERROR "${level}: missing handlers in first-visit run:\n${trace}")
+	endif()
+endforeach()

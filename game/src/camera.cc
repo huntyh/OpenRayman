@@ -38,7 +38,34 @@ namespace openrayman::game
 		return result;
 	}
 
-	affine screen_object_placement(const affine& camera, const std::array<int, 3>& screen, const affine& own)
+	// The fixed screen-pass camera 0x4052C0: position (0, 0, 5), the identity turned a quarter about
+	// X (0x445BE0, axes (1,0,0), (0,cos,sin), (0,-sin,cos)) and then a half turn about Z (0x445C70,
+	// axes (cos,sin,0), (-sin,cos,0), (0,0,1)); 0x445130 combines them as own×parent, leaving the
+	// axes X = (-1,0,0), Y = (0,0,1), Z = (0,1,0). With the game's camera convention (forward -Y,
+	// screen right -X, up +Z, the same one screen_object_position uses) the pass therefore looks from
+	// (0, 0, 5) along world -Z, with world +X to the right of the screen and world +Y up. That is
+	// what the comment in screen_object_placement found for an object there: its own +X is screen
+	// right, its own +Z upright, its own +Y towards the viewer. So a procedure 410 point p, which
+	// 0x446590 writes as a position in that space, sits p.x to the right, 5 - p.z in front of the
+	// pass camera and p.y above its centre - the same three offsets our 409 path reads off
+	// 0x422940, which is why the two land at the same place on the screen.
+	std::array<float, 3> screen_pass_position(const affine& camera, const std::array<float, 3>& point)
+	{
+		std::array<float, 3> offset{ point[0], 5.0f - point[2], point[1] };
+		// The same 1.5 our 409 path multiplies with (see screen_object_position): both kinds are
+		// drawn in the same pass, and scaling all three offsets keeps the place on the screen while
+		// making the size match the 409 objects beside it.
+		constexpr float screen_pass_distance = 1.5f;
+		for(float& f : offset)
+			f *= screen_pass_distance;
+		std::array<float, 3> result{};
+		for(int i = 0; i < 3; ++i)
+			result[i] = camera.m[i][3] - camera.m[i][0] * offset[0] - camera.m[i][1] * offset[1] +
+				camera.m[i][2] * offset[2];
+		return result;
+	}
+
+	affine screen_object_placement(const affine& camera, const screen_point& at, const affine& own)
 	{
 		// The exe draws these objects in a screen pass of their own, with a fixed camera (0x4052C0:
 		// at (0, 0, 5), turned a quarter about X by 0x445BE0 and a half about Z by 0x445C70), so an
@@ -62,7 +89,10 @@ namespace openrayman::game
 		for(int r = 0; r < 3; r++)
 			rotation.m[r][3] = 0;
 		affine a = turn * rotation;
-		auto point = screen_object_position(camera, screen);
+		// 409 gives screen units through 0x422940; 410 a point in the fixed pass camera's own space
+		// straight through 0x446590. Each becomes the world point our pass shows at the same place.
+		auto point = at.from_pass ? screen_pass_position(camera, at.pass)
+		                          : screen_object_position(camera, at.screen);
 		for(int i = 0; i < 3; ++i)
 			a.m[i][3] = point[i];
 		return a;
