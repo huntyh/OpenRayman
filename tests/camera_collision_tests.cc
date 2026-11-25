@@ -11,7 +11,6 @@ using namespace openrayman;
 TEST_CASE("camera mechanics eases short slope corrections inside the speed cap")
 {
 	game::live_memory memory(memory_image{});
-	memory.allocate(16); // reserve the null address in this otherwise empty image
 	auto so = memory.allocate(0x80), transform = memory.allocate(0x58);
 	memory.write(so + 0x20, transform);
 	memory.write(so + 0x24, transform);

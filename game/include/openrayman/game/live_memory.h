@@ -21,6 +21,18 @@ namespace openrayman::game
 	{
 	public:
 		explicit live_memory(const memory_image& image);
+		// A copy reads through its own blocks: the read cache (m_last) points into the blocks it was
+		// made from, so it starts empty.
+		live_memory(const live_memory& other) : m_regions(other.m_regions), m_relocated(other.m_relocated), m_moved(other.m_moved),
+			m_heap(other.m_heap), m_heap_used(other.m_heap_used) {}
+		live_memory& operator=(const live_memory& other)
+		{
+			if(this != &other) { m_regions = other.m_regions; m_last = nullptr; m_relocated = other.m_relocated; m_moved = other.m_moved; m_heap = other.m_heap; m_heap_used = other.m_heap_used; }
+			return *this;
+		}
+		// A move keeps the map's nodes, so the cache stays valid.
+		live_memory(live_memory&&) = default;
+		live_memory& operator=(live_memory&&) = default;
 
 		// True if [address, address + size) lies inside one block.
 		bool contains(std::uint32_t address, std::size_t size = 1) const;

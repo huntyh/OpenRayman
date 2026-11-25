@@ -23,7 +23,6 @@ namespace
 		std::uint32_t so, actor, transform, base, report, set, sphere;
 		projectile()
 		{
-			m.allocate(16);
 			so = m.allocate(0x48); actor = m.allocate(0x38); transform = m.allocate(0x58);
 			auto dynamics = m.allocate(4);
 			base = m.allocate(0x1DC); report = m.allocate(0x16C); set = m.allocate(0x48);

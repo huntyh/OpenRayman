@@ -29,8 +29,9 @@ namespace openrayman::game
 				continue;
 			// Neither the block after it may start inside it, nor may it start inside the one before.
 			const auto next = m_regions.lower_bound(r.base);
-			const bool into_next = next != m_regions.end() && next->first < r.base + r.data.size();
-			const bool into_previous = next != m_regions.begin() && std::prev(next)->first + std::prev(next)->second.data.size() > r.base;
+			// In 64 bits: a 32-bit size_t (Android) could wrap near the top of the address space.
+			const bool into_next = next != m_regions.end() && next->first < std::uint64_t(r.base) + r.data.size();
+			const bool into_previous = next != m_regions.begin() && std::uint64_t(std::prev(next)->first) + std::prev(next)->second.data.size() > r.base;
 			if(into_next || into_previous)
 				throw format_error(std::format("block {} overlaps another block in memory", block->id.to_string()));
 			m_regions.emplace(r.base, std::move(r));
@@ -86,7 +87,9 @@ namespace openrayman::game
 	{
 		if(!m_heap)
 		{
-			std::uint64_t end = 0;
+			// Never below 1 MiB: with an empty image the heap started at address 0, so the first
+			// allocation was the null pointer and the next made a second heap (m_heap 0 = none yet).
+			std::uint64_t end = 0x100000;
 			for(const auto& [base, r] : m_regions)
 				end = std::max(end, std::uint64_t(base) + r.data.size());
 			end = (end + 0xFFFFF) & ~std::uint64_t(0xFFFFF);
