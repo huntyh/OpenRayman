@@ -54,7 +54,11 @@ namespace openrayman::game
 		active = page && ready;
 		const bool naming = active && menu_name_screen(vm, controller);
 		if(!naming && hint_visible) { vm.screen_text().set_field(6, 0, 0); hint_visible = false; }
-		if(!active) { selected = false; vm.screen_text().set_field(slot, 0, 0); return false; }
+		if(!active) { selected = false; hold_until_released = false; vm.screen_text().set_field(slot, 0, 0); return false; }
+		if(hold_until_released) {
+			if(up || down) return true;
+			hold_until_released = false;
+		}
 		const int row = vm.get_variable(controller, 17).as_int();
 		bool skip = false;
 		if(selected) {
@@ -75,7 +79,7 @@ namespace openrayman::game
 						if(script_menu_entry(vm, controller, i, false)) { target = i; if(down_pressed) break; }
 					if(target >= 0) select_script_menu_entry(vm, controller, target, false);
 				}
-				vm.play_sound(menu_move_sound, 0, 119, -1); skip = true;
+				vm.play_sound(menu_move_sound, 0, 119, -1); skip = true; hold_until_released = true;
 			} else skip = true;
 		} else if(up_pressed || down_pressed) {
 			bool last = true, first = true;
@@ -84,7 +88,7 @@ namespace openrayman::game
 			// On the name screen up/down cycle the letter, so they never move to Back there
 			// (Esc or the mouse still reach it).
 			if(!naming && ((down_pressed && last) || (up_pressed && first))) {
-				select(vm, controller, true); vm.play_sound(menu_move_sound, 0, 119, -1); skip = true;
+				select(vm, controller, true); vm.play_sound(menu_move_sound, 0, 119, -1); skip = true; hold_until_released = true;
 			}
 		}
 		vm.screen_text().set(slot, 500, naming ? 920.0f : 850.0f, "/C:" + ui_text(ui_key::back, vm.language), 255,

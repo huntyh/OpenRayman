@@ -18,6 +18,9 @@ namespace openrayman::game
 	private:
 		std::uint32_t behaviour = 0;
 		bool up_down = false, down_down = false;
+		// A move into or out of Back hides the press from the script until it is let go: the stick
+		// and d-pad (axis 5) read as held, so the script would take the next tick as its own press.
+		bool hold_until_released = false;
 		bool hint_visible = false;
 	};
 }
