@@ -1,6 +1,7 @@
 #include <openrayman/game/saves.h>
 #include <cstdio>
 #include <format>
+#include <charconv>
 #include <openrayman/input.h>
 #include <openrayman/game/dialog.h>
 #include <openrayman/game/ui_text.h>
@@ -207,6 +208,55 @@ namespace openrayman::game
 			in >> completion;
 			return {name, std::min(1000u, completion)};
 		}
+
+		// The slot at a list position (from 1), or 0 when the list is shorter.
+		unsigned slot_at(const std::filesystem::path& root, int position)
+		{
+			const auto order = save_order(root);
+			return position >= 1 && position <= int(order.size()) ? order[std::size_t(position - 1)] : 0;
+		}
+
+		// A slot's list position (from 1), or 0 when it holds no save.
+		int position_of(const std::filesystem::path& root, unsigned slot)
+		{
+			const auto order = save_order(root);
+			const auto it = std::find(order.begin(), order.end(), slot);
+			return it == order.end() ? 0 : int(it - order.begin()) + 1;
+		}
+
+		// The lowest slot number without a save, for a save written past the end of the list.
+		unsigned free_slot(const std::filesystem::path& root)
+		{
+			auto order = save_order(root);
+			std::sort(order.begin(), order.end());
+			unsigned slot = 1;
+			for(unsigned used : order) { if(used == slot) ++slot; else if(used > slot) break; }
+			return slot;
+		}
+	}
+
+	std::vector<unsigned> save_order(const std::filesystem::path& root)
+	{
+		namespace fs = std::filesystem;
+		std::vector<std::pair<fs::file_time_type, unsigned>> saves;
+		std::error_code error;
+		for(const auto& entry : fs::directory_iterator(root, error))
+		{
+			const auto name = entry.path().filename().string();
+			if(name.size() <= 4 || name.compare(0, 4, "Slot") != 0) continue;
+			unsigned slot = 0;
+			const auto [end, failure] = std::from_chars(name.data() + 4, name.data() + name.size(), slot);
+			if(failure != std::errc{} || end != name.data() + name.size() || slot < 1 || slot > max_save_slots) continue;
+			std::error_code time_error;
+			const auto written = fs::last_write_time(entry.path() / "General.sav", time_error);
+			if(!time_error) saves.emplace_back(written, slot);
+		}
+		std::stable_sort(saves.begin(), saves.end(), [](const auto& a, const auto& b) {
+			return a.first != b.first ? a.first > b.first : a.second < b.second;
+		});
+		std::vector<unsigned> order;
+		for(const auto& save : saves) order.push_back(save.second);
+		return order;
 	}
 
 	// Own implementation of the slot publication performed by 0x410870/0x4110E0.
@@ -538,8 +588,12 @@ namespace openrayman::game
 		for(unsigned index : {90u, 93u})
 			vm.on_function(index, [=](call& c, value& out) {
 				value arg; c.args = c.vm.eval(c.self, c.args, arg);
-				unsigned slot = unsigned(arg.as_int());
-				if(!slot) slot = session->slot ? session->slot : 1;
+				// A list position: one in the list rewrites that save, one past it (New Game passes
+				// count + 1) makes a new save, in the lowest free slot (0x410A00 pushes it at the head).
+				const int position = arg.as_int();
+				unsigned slot = position ? slot_at(root, position) : 0;
+				if(!position) slot = session->slot ? session->slot : 1;
+				else if(!slot) slot = free_slot(root);
 				out = value::integer(save_game(index, slot, c.self) ? 1 : 0);
 				return c.args;
 			});
@@ -549,7 +603,8 @@ namespace openrayman::game
 		vm.on_function(91, [=, tree = std::make_shared<scene>(tree)](call& c, value& out) {
 			value arg;
 			c.args = c.vm.eval(c.self, c.args, arg);
-			unsigned slot = unsigned(arg.as_int());
+			// A list position (0x410F20 maps it through 0x4081D0).
+			const unsigned slot = slot_at(root, arg.as_int());
 			out = value::integer(0);
 			if(slot < 1 || slot > max_save_slots) return c.args;
 			try
@@ -586,8 +641,10 @@ namespace openrayman::game
 			// The Menu computes the slot as (row + 1) + page * 5, which can arrive as a real: read the
 			// value, not the raw word (a real 1.0 read as bits named slot 1065353216, "does not exist",
 			// user 2026-11-25). 0 still means the first slot.
+			// A list position (0x410FF0 maps it through 0x4081D0; the Delete lists start at position 2,
+			// so the newest save is never offered). 0 means the first.
 			const int asked = arg.as_int();
-			unsigned slot = asked > 0 ? unsigned(asked) : 1;
+			const unsigned slot = slot_at(root, asked > 0 ? asked : 1);
 			out = value::integer(0);
 			if(slot < 1 || slot > max_save_slots) return c.args;
 			try
@@ -670,7 +727,11 @@ namespace openrayman::game
 			}
 			out = value::integer(occupied ? 1 : 0); return c.args;
 		});
-		vm.on_function(94, [=](call& c, value& out) { out = value::integer(session->slot); return c.args; });
+		// 94 (case 0x5E): the active save's list position (0x500244), 0 without one.
+		vm.on_function(94, [=](call& c, value& out) {
+			out = value::integer(session->slot ? position_of(root, session->slot) : 0);
+			return c.args;
+		});
 		// 95: 0x47D730 skips leading formatting, retains three bytes and returns a
 		// colliding slot (excluding the third argument), or zero. Argument two is evaluated.
 		vm.on_function(95, [=](call& c, value& out) {
@@ -680,9 +741,10 @@ namespace openrayman::game
 			c.args = c.vm.eval(c.self, c.args, excluded);
 			session->name = short_name(resolve_dialog_value(c.vm, text).value_or("RAY"));
 			out = value::integer(0);
-			for(unsigned slot = 1; slot <= max_save_slots; ++slot)
-				if(slot != unsigned(excluded.as_int()) && std::filesystem::exists(root / ("Slot" + std::to_string(slot)) / "General.sav")
-					&& slot_info(root, slot).first == session->name) out = value::integer(slot);
+			// Positions in, position out: the excluded one and the colliding one.
+			const auto order = save_order(root);
+			for(std::size_t i = 0; i < order.size(); ++i)
+				if(int(i) + 1 != excluded.as_int() && slot_info(root, order[i]).first == session->name) out = value::integer(int(i) + 1);
 			return c.args;
 		});
 		// 431: 0x4702A0. Slot label and completion count (0..1000).
@@ -700,10 +762,12 @@ namespace openrayman::game
 		for(unsigned index : {215u, 216u, 217u})
 			vm.on_function(index, [=](call& c, value& out) {
 				value arg; c.args = c.vm.eval(c.self, c.args, arg);
-				unsigned slot = unsigned(arg.as_int());
-				if(!slot) slot = session->slot ? session->slot : 1;
+				// A list position; 0 is the active save. Past the end of the list the text stays empty
+				// (it used to fall back to "RAY", a phantom save on the Delete list's extra page).
+				const int position = arg.as_int();
+				unsigned slot = position ? slot_at(root, position) : (session->slot ? session->slot : 1);
 				std::string text;
-				if(slot <= max_save_slots)
+				if(slot && slot <= max_save_slots)
 				{
 					auto [name, completion] = slot_info(root, slot);
 					if(index == 216) text = name;

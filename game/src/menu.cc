@@ -2,6 +2,7 @@
 #include <openrayman/game/dialog.h>
 #include <openrayman/game/input.h>
 #include <openrayman/game/interpreter.h>
+#include <openrayman/game/saves.h>
 #include <openrayman/game/ui_text.h>
 
 namespace openrayman::game
@@ -51,6 +52,15 @@ namespace openrayman::game
 		const bool up_pressed = up && !up_down, down_pressed = down && !down_down;
 		up_down = up; down_down = down;
 		if(current != behaviour) { selected = false; behaviour = current; }
+		// Ours: the Delete lists show positions 2.. five a page, but count their pages as (saves - 1) / 5
+		// like the Load list, so with 6, 11, ... saves the last page holds only a position past the end
+		// (the user's phantom "RAY", 2026-11-25). Keep the last page to (saves - 2) / 5.
+		if((current == list + 13 * 12 || current == list + 14 * 12) && vm.get_variable(controller, 55).as_int() == 4 && !vm.save_folder.empty())
+		{
+			const int saves = int(save_order(vm.save_folder).size());
+			const int last_page = saves >= 2 ? (saves - 2) / 5 : 0;
+			if(vm.get_variable(controller, 30).as_int() > last_page) vm.set_variable(controller, 30, value::integer(last_page));
+		}
 		active = page && ready;
 		const bool naming = active && menu_name_screen(vm, controller);
 		if(!naming && hint_visible) { vm.screen_text().set_field(6, 0, 0); hint_visible = false; }

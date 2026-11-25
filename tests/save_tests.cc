@@ -7,6 +7,7 @@
 #include <openrayman/game/saves.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/animation_player.h>
+#include <chrono>
 #include <random>
 
 #include <doctest/doctest.h>
@@ -271,21 +272,31 @@ TEST_CASE("real data: scripted new game saves successfully and registered fields
 	CHECK(restored.eval(learn_header.main_actor->address(), script, result) == script + 16);
 	CHECK(result.as_int() == 0); // an empty slot can't be loaded
 	restored_memory.write<std::uint32_t>(script, 90);
-	// An invalid slot consumes the argument and reports failure without publishing files (slot 4
-	// is valid now: the game has no limit of three, see max_save_slots).
-	restored_memory.write<std::uint32_t>(script + 8, game::max_save_slots + 1);
+	// The scripts' numbers are list positions (0x4081D0): one past the end makes a new save in the
+	// lowest free slot (New Game passes count + 1), which becomes position 1, the newest.
+	std::filesystem::last_write_time(root / "Slot1/General.sav", std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
+	restored_memory.write<std::uint32_t>(script + 8, 2);
 	CHECK(restored.eval(learn_header.main_actor->address(), script, result) == script + 16);
-	CHECK(result.as_int() == 0);
-	CHECK_FALSE(session->error.empty());
-	// 92 deletes the slot its argument names also when the Menu's (row + 1) + page * 5 arrives as
-	// a real (the user's "save slot does not exist", 2026-11-25).
-	REQUIRE(std::filesystem::exists(root / "Slot1/General.sav"));
+	CHECK(result.as_int() == 1);
+	CHECK(game::save_order(root) == std::vector<unsigned>{ 2, 1 });
+	// 91 position 2 is now Slot1, the older one.
+	restored_memory.write<std::uint32_t>(script, 91);
+	CHECK(restored.eval(learn_header.main_actor->address(), script, result) == script + 16);
+	CHECK(result.as_int() == 1);
+	CHECK(session->slot == 1);
+	// 92 deletes the position its argument names, also when the Menu's (row + 1) + page * 5 arrives
+	// as a real (the user's "save slot does not exist", 2026-11-25): real 1.0 is the newest, Slot2.
 	restored_memory.write<std::uint32_t>(script, 92);
 	restored_memory.write<float>(script + 8, 1.0f);
 	restored_memory.write<std::uint8_t>(script + 15, std::uint8_t(node_type::real));
 	CHECK(restored.eval(learn_header.main_actor->address(), script, result) == script + 16);
 	CHECK(result.as_int() == 1);
-	CHECK_FALSE(std::filesystem::exists(root / "Slot1/General.sav"));
+	CHECK_FALSE(std::filesystem::exists(root / "Slot2/General.sav"));
+	CHECK(std::filesystem::exists(root / "Slot1/General.sav"));
+	// A position past the end deletes nothing.
+	restored_memory.write<float>(script + 8, 2.0f);
+	CHECK(restored.eval(learn_header.main_actor->address(), script, result) == script + 16);
+	CHECK(result.as_int() == 0);
 	std::filesystem::remove_all(root);
 }
 
@@ -442,12 +453,14 @@ TEST_CASE("real data: slot occupancy and deletion use the selected save root")
  game::install_save_handlers(vm,files,header,tree,*dir,session);
  auto script=memory.allocate(24); memory.write<std::uint8_t>(script+7,std::uint8_t(node_type::function));
  memory.write<std::uint32_t>(script+8,2); memory.write<std::uint8_t>(script+14,1); memory.write<std::uint8_t>(script+15,std::uint8_t(node_type::integer));
- auto invoke=[&](unsigned id) { memory.write(script,id); game::value out; vm.eval(header.main_actor->address(),script,out); return out.as_int(); };
- CHECK(invoke(258)==1); CHECK(invoke(92)==1); CHECK(session->slot==0); CHECK(invoke(258)==0);
+ auto invoke=[&](unsigned id, std::uint32_t arg) { memory.write(script,id); memory.write<std::uint32_t>(script+8,arg); game::value out; vm.eval(header.main_actor->address(),script,out); return out.as_int(); };
+ // 258 takes a slot; 92 a list position (the newest save first, see save_order).
+ CHECK(invoke(258,2)==1); CHECK(invoke(92,1)==1); CHECK(session->slot==0); CHECK(invoke(258,2)==0);
  CHECK_FALSE(std::filesystem::exists(root/"Slot2"));
  game::write_save_slot(root,*dir,1,{}, {}, "ONE",0); game::write_save_slot(root,*dir,3,{}, {}, "THR",0);
- REQUIRE(game::write_autosave(root,3,true)); memory.write<std::uint32_t>(script+8,1);
- CHECK(invoke(92)==1); CHECK(invoke(258)==1); CHECK_FALSE(std::filesystem::exists(root/"Slot3"));
+ REQUIRE(game::write_autosave(root,3,true));
+ const auto order=game::save_order(root); const auto one=std::find(order.begin(),order.end(),1u); REQUIRE(one!=order.end());
+ CHECK(invoke(92,std::uint32_t(one-order.begin())+1)==1); CHECK(invoke(258,1)==1); CHECK_FALSE(std::filesystem::exists(root/"Slot3"));
  std::ifstream name(root/"Slot1"/"slot.txt"); std::string text; std::getline(name,text); name.close(); CHECK(text=="THR");
  CHECK(game::read_autosave(root,1)==true); CHECK_FALSE(game::read_autosave(root,3));
  std::filesystem::remove_all(root);
@@ -470,7 +483,8 @@ TEST_CASE("real data: erase packs saves and keeps the active slot")
   session->slot = 3; session->settings_slot = 3; session->autosave = true;
   game::install_save_handlers(vm, files, header, tree, *dir, session);
   auto script = memory.allocate(24); memory.write<std::uint8_t>(script + 7, std::uint8_t(node_type::function));
-  memory.write<std::uint32_t>(script, 92); memory.write<std::uint32_t>(script + 8, erased);
+  const auto order = game::save_order(root); const auto at = std::find(order.begin(), order.end(), erased); REQUIRE(at != order.end());
+  memory.write<std::uint32_t>(script, 92); memory.write<std::uint32_t>(script + 8, std::uint32_t(at - order.begin()) + 1); // a list position
   memory.write<std::uint8_t>(script + 14, 1); memory.write<std::uint8_t>(script + 15, std::uint8_t(node_type::integer));
   auto invoke = [&] { game::value out; vm.eval(header.main_actor->address(), script, out); return out.as_int(); };
   CHECK(invoke() == 1); CHECK_FALSE(std::filesystem::exists(root / "Slot3"));

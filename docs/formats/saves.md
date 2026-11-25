@@ -253,6 +253,37 @@ Ours: after a successful Load (function 91) the Menu shows text **0x184**, "the 
 successfully", and behaviour 15 waits for Enter before `procedure_87`. OpenRayman hides that text and
 answers the Enter test once behaviour 15 runs, so the game starts at once (user, 2026-11-25).
 
+## List positions, not slot numbers (card 199, 2026-11-25)
+
+The scripts never name a slot folder. Functions 90..95 and 215..217 take or return a **position**
+in the game's list of saves, counted from 1. The exe keeps that list at `0x4A706C` (nodes: slot
+number, next, name), with its count at `0x4A7064`. `0x4081D0` walks it from a position to a slot,
+for Load (case 0x5B → `0x410F20`), Delete (case 0x5C → `0x410FF0`, `0x4083D0`) and the slot texts
+(`0x478E10`). `0x410EC0` refuses a position past the count.
+
+- **Order:** `0x410A80` bubble-sorts the list with `0x410C50`, which compares the slots'
+  `General.sav` file times (`difftime`). Newest first, so a save just written is position 1.
+  `0x410A00` puts a new save at the head. `0x407E60` reorders the list from Current.cfg's records
+  at start.
+- **Which functions use positions:**
+  - **94** returns the active position (`0x500244`), which is 1 after a save.
+  - **90/93** with a position past the count make a new save. New Game passes count + 1.
+  - **95** returns the colliding save's position.
+- **The Delete lists start at position 2** (texts from `2 + 5 × page`, `function_92((row + 1) +
+  page × 5)`), while the Load lists start at 1. So the newest save, normally the one being played,
+  is never offered for deletion.
+- **Phantom page:** the Delete lists count their pages as `(count − 1) / 5`, like Load. With 6, 11,
+  … saves, their last page holds only a position past the end. In the exe, `0x4081D0` stops at the
+  list's end there (probably repeating the last save), and deleting it fails.
+- **Ours:**
+  - `save_order()` builds the same list: slots with a `General.sav`, newer file time first, then
+    lower slot number. Every handler above maps through it. A new save takes the lowest free slot
+    number. The folder names don't matter to the menu, and deleting still packs the slots.
+  - *Improvement:* texts for a position past the end are empty, not the default "RAY".
+  - *Improvement:* `menu_back_entry::update` keeps a Delete list's last page at `(count − 2) / 5`.
+  - Found from the user's log line `slot 7 … row 1, page 1`, and checked against the decompile of
+    the routines named above.
+
 ## Optional autosave (card 40, ours)
 
 Ours: the first new-game success text (0x183) is replaced by **Enable autosave?** (a replaced text takes its slot as an empty string, so the name screen's text doesn't stay behind). Yes then shows the saving Lum with a short explanation until Enter. Left/right selects Yes/No
