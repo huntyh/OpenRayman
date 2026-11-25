@@ -171,7 +171,11 @@ alongside it, the menu and the pirate ship's two intro levels first.
   uses (condition 54, function 313, procedure 135) and the checkpoints for the Learn_30 markers
   (procedures 140 and 365) (5ff02f9, b8b2969, b01e3ee, 22e0e07, 2c6843a, c8711d2); the carriers are
   procedures 301, 302 and 304 (card 141, a386249), and `ortool brain` with `ORTOOL_COVERAGE=1`
-  lists the handlers we still don't have (8e2f1b8).
+  lists the handlers we still don't have (8e2f1b8); procedure 410 places a screen object at a
+  point in the screen pass's own space, its arguments straight into the transform in the fixed
+  pass camera's space, and was the last handler missing on any level's first visit (5b785a6),
+  and first visits of Bast_22, Learn_60, Ski_10 and Ski_60 now run with no missing handlers,
+  guarded by a test (072f0f0)
 - ✅ **Handlers take their "actor:" target as the exe's flag tables say** (2026-11-22): checked
   case by case, 13 handlers read the target first and three stopped taking one their table refuses;
   procedures 232-234 take their target before the arguments, and function 273 (the script-run CD
@@ -194,7 +198,9 @@ alongside it, the menu and the pirate ship's two intro levels first.
   its region wakes (card 160, 3097f8c); generated actors start in their creator's sector when it
   holds the spawn point (card 127, 35d09a6); 0x432EE0's turning path turns about -Z from the actor's
   current axes (58ead2f); and the camera's view and movement rays are one-sided, as
-  0x45D8F0 -> 0x48EE70 (c41c8c2, card 137's ray test).
+  0x45D8F0 -> 0x48EE70 (c41c8c2, card 137's ray test); and standing on the Jail_20 chute lip,
+  the edge support sets the slip flag 0x40 and the horizontal outward direction as 0x43FF20
+  does, so Rayman's reflex 3 pushes him over the lip (3ab56f8, card 106)
 - ✅ **Learn_30 plays through** (#134, #150, #152, #153, #154, #155, #157; 36c9ab4, tested by
   huntyh): the overhead vines hold from the ceiling's 0x20 triangles with no floating shadow under
   Rayman, the oxygen Lum pickup gets its sparkles and sounds, the cage and Lum HUD counts come from
@@ -221,6 +227,13 @@ alongside it, the menu and the pirate ship's two intro levels first.
   and scales and the ladder's physical-part collision follows them, so the extended ladder is
   where it's drawn (b45ed25, card 172); and the Bast_20 barrel follows Rayman's channel every
   tick and launches on the throw (c79236e, card 141).
+- ✅ **Controller rumble** (card 102, our extra): hits, deaths, high landings (the landing
+  speed regained on solid ground above 22 u/s) and freed cages shake open pads, in one table
+  of moment to motors, length and precedence, scaled by the strength option, and pads with
+  impulse triggers (Xbox One and later) also get a short trigger kick on hits and deaths;
+  menus, pause, loading and a cutscene skip stop it; Options -> Game -> Rumble on/off and
+  strength, default on at 50%, five languages, saved in openrayman.cfg (fcfef0c, 6ecaa26,
+  by Codex).
 
 Dated details of everything above, and the user's look-by-look feedback, are in
 [ROADMAP_LOG.md](ROADMAP_LOG.md).
@@ -259,7 +272,12 @@ Everything the PC game has, working before we port it anywhere.
 - The intro: the sea pan without its jitter (#33), the logos (#65, #75), the counters (#76, #77),
   and the text colours (#80)
 - The cutscene bars, engine side and sliding in (#4, #16)
-- Optional cutscene skip (#159) runs the 60 Hz ticks in muted batches. The Jail_20 and Learn_10 opening hand-overs match normal playback in headless tests.
+- Optional cutscene skip (#159) runs the 60 Hz ticks in muted batches, on Pause twice or by
+  holding Enter or the pad's A for 1.5 seconds (a tap still reaches the game), and the scene's
+  music ends with the skip, moved on by the skipped time (13d92fc, b89c80a, 0bd6126); the
+  draw-time visibility pass runs in normal play again, not only fly mode, so in-view-only
+  actors wake (f64bea2). The Jail_20 and Learn_10 opening hand-overs match normal playback in
+  headless tests.
 - Reading the real saves (#19, #37)
 - Saves (#24, 2026-11-15): New Game writes the slot, the Hall and level exits save, Load from the
   menu and the name check work, and autosave is a per-slot choice asked on the first save, with
@@ -321,6 +339,13 @@ Everything the PC game has, working before we port it anywhere.
   tools/renderer_baseline.py, which renders and hashes 44 reference shots at two resolutions
   with Visual improvements off and on, so each step of the migration can be checked to render
   identically (51ecf83)
+- The renderer backend's steps 2 and 3 (cards 176, 177): gl_device owns the SDL window and GL
+  context, frames, presentation and capture, and textures, buffers and draws behind typed
+  handles, with the renderers no longer touching GL directly, each step byte-identical against
+  the 44 baseline shots (18bf9ec, b09d302, by Codex); antialiasing (cards 51, 52, our
+  improvement): the 3D scene renders into MSAA 2x/4x/8x targets resolved before the screen
+  objects and the HUD, cut-outs with alpha to coverage, Options -> Display -> Antialiasing,
+  default Off for now, and Off byte-identical (e966ee5, by Codex)
 
 **Open**, in the order the user set (2026-11-02):
 

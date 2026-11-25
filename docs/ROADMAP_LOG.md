@@ -3,6 +3,55 @@
 The dated investigation notes from `ROADMAP.md`, kept here so the roadmap stays short. Newest
 first. The format docs under `formats/` are the permanent home of the findings themselves.
 
+## 2026-11-25: hold-to-skip, the backend takes the window, rumble and MSAA
+
+- **Cutscene skip** (card 159): holding Enter or the pad's A for 1.5 seconds starts the skip
+  ("Hold to skip", the dots filling); a tap still reaches the game (the Jail_10 intro's own
+  skip, dialog pages), a fresh press stops a skip, and Pause twice still works (b89c80a). The
+  scene's music now ends with the skip: at its end the sound player advances the music by the
+  script time skipped minus the time that really passed, segments, repeats, transitions and
+  fades included, then starts a theme the scene asked for meanwhile (b89c80a, 0bd6126).
+- **Renderer backend 2 and 3** (cards 176, 177): gl_device now owns the SDL window and GL
+  context, the drawable viewport and clears, vsync and presentation, the GPU timing queries and
+  the top-down RGBA8 readback (18bf9ec), and behind typed texture, vertex buffer, index buffer
+  and vertex layout handles it does RGBA8 uploads, sampler state, static and streamed geometry,
+  morph subrange updates and array/indexed draws, so main.cc, level_renderer, dialog_renderer
+  and loading_screen no longer touch GL textures or buffers directly (b09d302), by Codex. Both
+  are pure refactors: the 44 baseline shots render byte-identical and Learn_10's draw counts
+  match (217 cached, 631 uncached).
+- **Antialiasing** (cards 51, 52, our improvement): the 3D scene renders into MSAA 2x/4x/8x
+  colour and depth targets owned by gl_device, resolved before screen objects and the HUD so
+  text stays crisp and screenshots read the composited window; opaque colour-keyed cut-outs
+  (foliage, Globox's eyes) use alpha to coverage, blended surfaces keep their blending and
+  order; Options -> Display -> Antialiasing, default Off for now, `--antialiasing <n>` for
+  captures, and Off is byte-identical (e966ee5, by Codex).
+- **Controller rumble** (card 102, our extra): hits, deaths, high landings (the landing speed
+  regained on solid ground above 22 u/s) and freed cages shake open pads, in one table of
+  moment to motors, length and precedence, scaled by the strength option, and pads with
+  impulse triggers (Xbox One and later) also get a short trigger kick on hits and deaths;
+  menus, pause, loading and a cutscene skip stop it; Options -> Game -> Rumble on/off and
+  strength, default on at 50%, five languages, saved in openrayman.cfg (fcfef0c, 6ecaa26,
+  by Codex).
+- **Jail_20 chute** (card 106): standing on the chute lip, the edge support now sets the
+  dynamics slip flag 0x40 and the horizontal outward direction when the ground support is an
+  edge or vertex tilted more than 10 degrees, as the exe's 0x43FF20 does, so Rayman's reflex 3
+  pushes him over the lip and into the fall instead of stopping and turning back into the
+  corner; the tests run both the user's F10 approach and the real game's (run4) line (3ab56f8,
+  found and written by Gemini 4 Neon, reviewed by Claude).
+- **Script handlers and visibility**: the draw-time visibility pass (0x45C450) runs in normal
+  play again, not only fly mode — the cutscene skip commit had limited it, so actors that think
+  only in view (0x1000) stayed asleep and the Jail_20 chute's Lum cluster kept its placeholder
+  look; the pass now runs on every drawn frame except during a skip, whose ticks refresh
+  visibility themselves (f64bea2, found by Codex). Procedure 410 (0x4710C0 case 0x19A) places
+  a screen object at a point in the screen pass's own space: like 409 it registers the actor
+  in the pass, but its three arguments go straight into the transform in the fixed pass
+  camera's space (0x4052C0 at (0,0,5) looking along -Z), mapped to the same place on screen
+  with the same 1.5 pass distance; it was the last handler missing on any level's first visit
+  (Ly_10, Ly_20, Raycap, Seat_11), and only Fix's always-actor id 7 calls it, the picture
+  before a dialog (5b785a6, by the office box's Qwen). A sweep plus first-visit runs of
+  Bast_22, Learn_60, Ski_10 and Ski_60 found no missing handlers, now guarded by a test
+  (072f0f0, by Codex).
+
 ## 2026-11-24: part handlers off the part table, cloud skies as distant skies
 
 - **Script part handlers**: the exe builds part super objects at 3D data +0x90; ours has none,
@@ -37,7 +86,8 @@ first. The format docs under `formats/` are the permanent home of the findings t
   camera and level request end as if watched (headless Jail_20 and Learn_10 intro checks);
   detection is the procedure 174 locks and the procedure 314 letterbox; Learn_10's Murfy pages
   are confirmed automatically, save prompts and unknown dialogs hand control back; Options ->
-  Game -> Cutscene skip, on by default (ee1a41b).
+  Game -> Cutscene skip, on by default (ee1a41b); Enter opens it too and keeps its own effect,
+  so the Jail_10 intro the game skips itself still skips at the first press (13d92fc).
 - **Saves** (card 126): the Menu's Delete page works — erasing a slot moves the last occupied
   slot into the gap, as the exe, with its label, completion, file dates and autosave
   preference; the active slot is cleared if erased and follows the save if moved; missing or
