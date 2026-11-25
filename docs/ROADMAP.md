@@ -273,7 +273,7 @@ Everything the PC game has, working before we port it anywhere.
   and the text colours (#80)
 - The cutscene bars, engine side and sliding in (#4, #16)
 - Optional cutscene skip (#159) runs the 60 Hz ticks in muted batches, on Pause twice or by
-  holding Enter or the pad's A for 1.5 seconds (a tap still reaches the game), and the scene's
+  holding Enter or the pad's Y for 1.5 seconds (a tap still reaches the game), and the scene's
   music ends with the skip, moved on by the skipped time (13d92fc, b89c80a, 0bd6126); the
   draw-time visibility pass runs in normal play again, not only fly mode, so in-view-only
   actors wake (f64bea2). The Jail_20 and Learn_10 opening hand-overs match normal playback in

@@ -104,22 +104,26 @@ standard gamepad onto them (`pad_map`):
 
 | SDL | Game | Why |
 | --- | --- | --- |
-| `SOUTH` (A / cross) | button 11 | jump (and back, menu right) |
-| `EAST` (B / circle) | button 10 | shoot (and confirm, menu left) |
+| `SOUTH` (A / cross) | button 11; 10 while a menu is open | jump; in menus confirm (ours: the data has B confirm) |
+| `EAST` (B / circle) | button 10; 11 while a menu is open | shoot; in menus back |
 | `WEST` (X / square) | button 14 | action 12: recentres the camera, as Ray2Fix maps X (user, 2026-11-15) |
 | `NORTH` (Y / triangle) | button 15 | the J action |
 | `LEFT_SHOULDER` / `RIGHT_SHOULDER` | buttons 12 / 13 | turn the camera (Q / W); both: action 18 |
 | right stick, past half way right / left | buttons 12 / 13 | turn the camera, as in most games (our choice): Q turns the view right |
 | `LEFT_STICK` / `RIGHT_STICK` (click) | button 14 | action 12 |
 | `LEFT_TRIGGER` / `RIGHT_TRIGGER` | axis 6, negative | action 12 (DirectInput's combined trigger axis) |
-| d-pad up / down | buttons 15 / 14 | the menus' up and down (actions 101, 102 test only these) |
-| left stick (d-pad left/right override axis 4) | axes 4 / 5 | movement (actions 0, 1); up is negative, as in DirectInput |
+| left stick, d-pad (the d-pad overrides it) | axes 4 / 5 | movement (actions 0, 1) and the menus' up/down/left/right; up is negative, as in DirectInput |
 | `START` | the Esc key | pause |
 
 `feed_pad` in `src/main.cc` reads the whole pad from SDL after any of its events. Sticks are
 -32768..32767 in SDL and the game scales them to -100..100; a 15% dead zone around the centre keeps
-a worn stick from walking Rayman. In play the d-pad's up/down are buttons 15/14 (the J action and
-action 12), because that is all the menus test; walk with the stick. Pads are opened
+a worn stick from walking Rayman. The data's actions 101/102 (menu up/down on buttons 15/14) are
+tested by no script in any level we checked (Menu, Learn_10): the menus read the stick's axis 5, so
+the d-pad feeds axes 4/5 like the stick (until 2026-11-25 it pressed 15/14 and did nothing in menus).
+While a menu is open (the main menu, the pause, our save prompts) A and B swap to confirm/back, and
+a button held when that changes counts as let go until released, so the A that picks Resume doesn't
+also jump. In a cutscene (whenever the skip is offered) A presses button 10 instead, turning a
+dialogue's page as B does; holding Y skips the cutscene. Our own pages (Options, the save prompts) read the pad the same way. Pads are opened
 with `SDL_OpenGamepad` on `SDL_EVENT_GAMEPAD_ADDED` (and the ones already plugged in at start-up),
 fed only while playing, like the keyboard; a lost window focus or a removed pad releases
 everything. The first pad open is the game's pad 0, the only one the data tests. The SDL hints

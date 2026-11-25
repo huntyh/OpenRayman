@@ -228,6 +228,8 @@ namespace
 			SDL_Gamepad* handle = nullptr;
 			std::size_t pad = 0; // the game's pad number: the first pad open is 0
 			mutable bool start = false; // Start, fed as the Esc key
+			mutable int layout = 0; // 0 play, 1 a menu (A confirms, B goes back), 2 a cutscene (A goes on)
+			mutable std::uint32_t masked = 0; // SDL buttons held when the layout changed, ignored until let go
 		};
 		std::vector<pad_slot> pads;
 		std::uint32_t rumble_rayman = 0, rumble_world = 0;
@@ -373,6 +375,24 @@ namespace
 	bool menu_open(const app& a)
 	{
 		return a.playing && a.vm && a.input && (a.menu_controller || a.vm->paused() || a.saves->confirmation || a.saves->question || a.saves->explaining);
+	}
+
+	// Our own pages (Options, the save prompts) read the keyboard and pad 0 alike: the arrows, or
+	// the stick or d-pad past half way, move; Enter or A confirms (button 10 while a menu is open,
+	// feed_pad); Esc or B (11) goes back.
+	struct menu_input { bool up, down, left, right, confirm, back; };
+	menu_input read_menu_input(const app& a)
+	{
+		const auto& in = *a.input;
+		const auto x = in.pad_axis(0, 4), y = in.pad_axis(0, 5);
+		return { in.key(0xC8) || y < -16384, in.key(0xD0) || y > 16384, in.key(0xCB) || x < -16384, in.key(0xCD) || x > 16384,
+			in.key(0x1C) || in.pad_button(0, 10), in.key(1) || in.pad_button(0, 11) };
+	}
+
+	std::array<bool, 6> options_keys_now(const app& a)
+	{
+		const auto m = read_menu_input(a);
+		return { m.up, m.down, m.left, m.right, m.confirm || a.input->key(0x39), m.back };
 	}
 
 	bool rumble_allowed(const app& a)
@@ -809,14 +829,19 @@ namespace
 		constexpr std::pair<SDL_GamepadButton, std::size_t> buttons[] = {
 			{ SDL_GAMEPAD_BUTTON_SOUTH, 11 },          // A: jump
 			{ SDL_GAMEPAD_BUTTON_WEST, 14 },           // X: recentre the camera (action 12), as with Ray2Fix
-			{ SDL_GAMEPAD_BUTTON_EAST, 10 },           // B: shoot (and confirm in menus)
+			{ SDL_GAMEPAD_BUTTON_EAST, 10 },           // B: shoot
 			{ SDL_GAMEPAD_BUTTON_NORTH, 15 },          // Y: the J action
 			{ SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 12 },  // camera left (Q)
 			{ SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 13 }, // camera right (W); both: action 18 (Num0)
 			{ SDL_GAMEPAD_BUTTON_LEFT_STICK, 14 },     // action 12
 			{ SDL_GAMEPAD_BUTTON_RIGHT_STICK, 14 },
-			{ SDL_GAMEPAD_BUTTON_DPAD_UP, 15 },        // the menus' up (action 101)
-			{ SDL_GAMEPAD_BUTTON_DPAD_DOWN, 14 },      // the menus' down (action 102)
+		};
+		// Ours, as modern games do (user, 2026-11-25): while a menu is open A confirms (button 10)
+		// and B goes back (11); the game's data has it the other way round (B confirms, A backs).
+		// In a cutscene A presses 10 too, so it turns a dialogue's page (the blue arrow).
+		constexpr std::pair<SDL_GamepadButton, std::size_t> menu_buttons[] = {
+			{ SDL_GAMEPAD_BUTTON_SOUTH, 10 },
+			{ SDL_GAMEPAD_BUTTON_EAST, 11 },
 		};
 
 		// About 15% of the stick's travel counts as centred, so a worn stick doesn't walk Rayman.
@@ -833,18 +858,37 @@ namespace
 		}
 	}
 
-	// Feeds one open pad's whole state into the game's pad, read from SDL after any of its events:
-	// the buttons above (the d-pad's up/down are the menus' buttons 15/14, as the data has them);
-	// the left stick as axes 4/5 (up is negative, as in DirectInput), the d-pad's left/right
-	// overriding axis 4; either trigger as axis 6 pushed negative; Start as the Esc key (pause).
+	bool menu_open(const app& a);
+
+	// Feeds one open pad's whole state into the game's pad, read from SDL after any of its events
+	// and every tick (so a menu opening or closing switches the layout): the buttons above, A and B
+	// swapped while a menu is open; the left stick as axes 4/5 (up is negative, as in DirectInput),
+	// the d-pad overriding them (the menus read the stick's axes; buttons 15/14, which the data's
+	// actions 101/102 name, reach no script); either trigger as axis 6 pushed negative; Start as
+	// the Esc key (pause). A button held while the layout changes counts as let go until it is, so
+	// the A that confirmed Resume doesn't also jump.
 	void feed_pad(app& a, const app::pad_slot& p)
 	{
 		if(!a.input || !a.playing)
 			return;
-		auto pressed = [&](SDL_GamepadButton b) { return SDL_GetGamepadButton(p.handle, b); };
+		const bool menu = menu_open(a);
+		const bool cutscene = !menu && a.vm && a.cutscene_skip.available(*a.vm);
+		const int layout = menu ? 1 : cutscene ? 2 : 0;
+		std::uint32_t held = 0;
+		for(int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && b < 32; b++)
+			if(SDL_GetGamepadButton(p.handle, SDL_GamepadButton(b))) held |= 1u << b;
+		if(layout != p.layout) { p.layout = layout; p.masked = held; }
+		p.masked &= held;
+		auto pressed = [&](SDL_GamepadButton b) { return int(b) >= 0 && int(b) < 32 && (held & ~p.masked & (1u << int(b))) != 0; };
 		std::array<bool, openrayman::game::input::pad_button_count> down{};
 		for(const auto& [sdl, game] : pad_map::buttons)
-			down[game] = down[game] || pressed(sdl);
+			if(!(menu && sdl == SDL_GAMEPAD_BUTTON_EAST) && !((menu || cutscene) && sdl == SDL_GAMEPAD_BUTTON_SOUTH))
+				down[game] = down[game] || pressed(sdl);
+		if(menu)
+			for(const auto& [sdl, game] : pad_map::menu_buttons)
+				down[game] = down[game] || pressed(sdl);
+		if(cutscene)
+			down[10] = down[10] || pressed(SDL_GAMEPAD_BUTTON_SOUTH);
 		auto axis = [&](SDL_GamepadAxis sdl) { return std::int32_t(SDL_GetGamepadAxis(p.handle, sdl)); };
 		// Our choice, as in most games: the right stick pushed past half way left or right turns
 		// the camera like Q / W, within what the level's camera allows. Pushed right it presses button
@@ -858,12 +902,14 @@ namespace
 		std::int32_t y = pad_map::with_dead_zone(axis(SDL_GAMEPAD_AXIS_LEFTY));
 		if(pressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT)) x = -32768;
 		if(pressed(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) x = 32767;
+		if(pressed(SDL_GAMEPAD_BUTTON_DPAD_UP)) y = -32768;
+		if(pressed(SDL_GAMEPAD_BUTTON_DPAD_DOWN)) y = 32767;
 		a.input->set_pad_axis(p.pad, 4, x);
 		a.input->set_pad_axis(p.pad, 5, y);
 		// SDL's triggers read 0..32767; the game wants the combined trigger axis below -50%.
 		std::int32_t trigger = std::max(axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
 		a.input->set_pad_axis(p.pad, 6, -trigger);
-		if(p.pad == 0 && pressed(SDL_GAMEPAD_BUTTON_START) != p.start)
+		if(p.pad == 0 && SDL_GetGamepadButton(p.handle, SDL_GAMEPAD_BUTTON_START) != p.start)
 		{
 			p.start = !p.start;
 			a.input->set_key(0x01, p.start); // Esc: only on a change, so the keyboard's Esc still works
@@ -1259,12 +1305,15 @@ namespace
 					for(const app::held_key& h : a.held_keys)
 						a.input->set_key(h.key, down[h.key]);
 				}
+				for(const app::pad_slot& p : a.pads)
+					feed_pad(a, p);
 				a.input->step();
 				const bool was_choice = a.saves->confirmation ? a.saves->confirmation_choice : a.saves->choice;
 				const bool prompt = a.saves->confirmation || a.saves->question || a.saves->explaining;
-				const bool answered = prompt && ((a.input->key(0x1C) && !a.saves->enter_down) || (a.input->key(1) && !a.saves->escape_down));
-				openrayman::game::update_save_ui(*a.saves, openrayman::game::save_root(), a.input->key(0xCB) || ((a.saves->confirmation || a.saves->question) && a.input->key(0xC8)),
-					a.input->key(0xCD) || ((a.saves->confirmation || a.saves->question) && a.input->key(0xD0)), a.input->key(0x1C), a.input->key(1));
+				const auto menu = read_menu_input(a);
+				const bool answered = prompt && ((menu.confirm && !a.saves->enter_down) || (menu.back && !a.saves->escape_down));
+				openrayman::game::update_save_ui(*a.saves, openrayman::game::save_root(), menu.left || ((a.saves->confirmation || a.saves->question) && menu.up),
+					menu.right || ((a.saves->confirmation || a.saves->question) && menu.down), menu.confirm, menu.back);
 				if(prompt && was_choice != (a.saves->confirmation ? a.saves->confirmation_choice : a.saves->choice)) a.vm->play_sound(game::menu_move_sound, 0, 119, -1);
 				if(answered && !a.saves->confirmation) a.vm->play_sound(game::menu_confirm_sound, 0, 119, -1);
 			}
@@ -2356,8 +2405,7 @@ namespace
 					const auto behaviour = m.u32(normal + 8);
 					// Node 6 behaviours 2 and 11 are the two main-menu variants. Catch
 					// confirmation before either script modifies slots or opens behaviour 3.
-					std::array<bool, 6> keys{a.input->key(0xC8), a.input->key(0xD0), a.input->key(0xCB),
-						a.input->key(0xCD), a.input->key(0x1C) || a.input->key(0x39) || a.input->pad_button(0, 10), a.input->key(1)};
+					std::array<bool, 6> keys = options_keys_now(a);
 					const auto before = a.options_keys;
 					a.options_keys = keys;
 					if(!a.options_ui.active && !a.saves->confirmation && a.menu_back.update(vm, *a.input, controller)) return true;
@@ -2420,8 +2468,7 @@ namespace
 						const auto normal = m.u32(mind + 4), model = m.u32(mind);
 						const auto list = m.u32(m.u32(model));
 						const auto behaviour = m.u32(normal + 8);
-						std::array<bool, 6> keys{a.input->key(0xC8), a.input->key(0xD0), a.input->key(0xCB),
-							a.input->key(0xCD), a.input->key(0x1C) || a.input->key(0x39) || a.input->pad_button(0, 10), a.input->key(1)};
+						std::array<bool, 6> keys = options_keys_now(a);
 						const auto before = a.options_keys;
 						a.options_keys = keys;
 						if(a.options_releasing)
@@ -3915,13 +3962,14 @@ try
 		a.fast_forward = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F12] && !menu_open(a) ? 8 : 1;
 		if(a.vm)
 		{
-			// Holding Enter or the pad's A skips (few keyboards still have Pause; user 2026-11-24/25).
-			// Both still reach the game, so a tap does what it always did: the Jail_10 intro's own
-			// skip, a dialog's next page.
+			// Holding Enter or the pad's Y skips (few keyboards still have Pause; user 2026-11-24/25;
+			// Y rather than A, which turns a dialogue's page, user 2026-11-25). Enter still reaches
+			// the game, so a tap does what it always did: the Jail_10 intro's own skip, a dialog's
+			// next page.
 			const bool* keys_down = SDL_GetKeyboardState(nullptr);
 			bool held = keys_down[SDL_SCANCODE_RETURN] || keys_down[SDL_SCANCODE_KP_ENTER];
 			for(const auto& p : a.pads)
-				held = held || (p.handle && SDL_GetGamepadButton(p.handle, SDL_GAMEPAD_BUTTON_SOUTH));
+				held = held || (p.handle && SDL_GetGamepadButton(p.handle, SDL_GAMEPAD_BUTTON_NORTH));
 			const bool can_skip = !cutscene_skip_blocked(a) && a.cutscene_skip.available(*a.vm);
 			a.cutscene_skip.hold(held && can_skip, SDL_GetTicks());
 			a.cutscene_skip.update(*a.vm, cutscene_skip_blocked(a));
