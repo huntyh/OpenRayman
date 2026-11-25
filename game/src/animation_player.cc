@@ -542,6 +542,7 @@ namespace openrayman::game
 			std::uint32_t standard = actor ? m.u32(actor + 4) : 0;
 			if(standard)
 				m.write(standard + 0x18, vm.frame_number());
+			profiler::working_on.store(self, std::memory_order_relaxed);
 			profiler::scope timed(profiler::zone::brains);
 			profiler::add(profiler::counter::actors);
 			struct cost
@@ -626,6 +627,7 @@ namespace openrayman::game
 			}
 			if(actor && !vm.removed(self) && vm.mechanics_runs(self))
 			{
+				profiler::working_on.store(self, std::memory_order_relaxed);
 				// The game camera is moved by its own mechanics (0x4359D0), not the actors' physics.
 				camera_state& camera = vm.camera_motion();
 				if(camera.valid && self == camera.super_object)

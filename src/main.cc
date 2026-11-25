@@ -67,6 +67,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <set>
 #include <string>
@@ -74,6 +75,73 @@
 
 namespace fs = std::filesystem;
 using namespace openrayman;
+
+// A watchdog for hangs that don't come on demand (user, 2026-11-25: F10 once froze Learn_31 for
+// good, once not). When no frame has finished for 3 s it appends to hangs.txt beside the exe where
+// the main loop is (the innermost profiler zone), the actor it was working on, the level and tick;
+// and how long the stall lasted if the loop comes back. A cutscene skip's batches show up too.
+namespace hang_watch
+{
+	std::atomic<std::uint64_t> beats{ 0 }, tick{ 0 };
+	std::atomic<bool> recording{ false }, stop{ false };
+	std::mutex level_mutex;
+	std::string level;
+	std::thread watcher;
+
+	void set_level(const std::string& name)
+	{
+		std::lock_guard lock(level_mutex);
+		level = name;
+	}
+
+	void write(const std::string& line)
+	{
+		SDL_Log("%s", line.c_str());
+		const char* base = SDL_GetBasePath();
+		std::ofstream(fs::path(base ? base : ".") / "hangs.txt", std::ios::app) << line << std::endl;
+	}
+
+	void start()
+	{
+		watcher = std::thread([] {
+			using clock = std::chrono::steady_clock;
+			std::uint64_t seen = beats.load();
+			auto changed = clock::now();
+			bool reported = false;
+			while(!stop.load())
+			{
+				std::this_thread::sleep_for(std::chrono::milliseconds(250));
+				const std::uint64_t now_beats = beats.load();
+				const auto now = clock::now();
+				const double stalled = std::chrono::duration<double>(now - changed).count();
+				if(now_beats != seen)
+				{
+					if(reported) write(std::format("hang: the main loop came back after {:.1f} s", stalled));
+					seen = now_beats; changed = now; reported = false;
+				}
+				else if(!reported && stalled > 3.0)
+				{
+					std::string name;
+					{
+						std::lock_guard lock(level_mutex);
+						name = level;
+					}
+					const auto stamp = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+					write(std::format("hang {:%Y-%m-%d %H:%M:%S}: no frame for {:.1f} s in zone '{}', actor {:#x}, level {}, tick {}, recording {}",
+						stamp, stalled, game::profiler::name(game::profiler::zone(game::profiler::innermost.load())),
+						game::profiler::working_on.load(), name, tick.load(), recording.load()));
+					reported = true;
+				}
+			}
+		});
+	}
+
+	void finish()
+	{
+		stop = true;
+		if(watcher.joinable()) watcher.join();
+	}
+}
 
 namespace
 {
@@ -2065,6 +2133,7 @@ namespace
 		if(levels.empty())
 			return;
 		a.level_index = index;
+		hang_watch::set_level(levels[index]);
 		a.level_error.clear();
 		a.level_stats = {};
 		a.actor_note.clear();
@@ -3246,6 +3315,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	// (docs/TESTING.md has the note about Steam Input).
 	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");
 	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
+	hang_watch::start();
 	if(!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD))
 	{
 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenRayman", SDL_GetError(), nullptr);
@@ -3895,6 +3965,9 @@ try
 #endif
 {
 	app& a = *static_cast<app*>(appstate);
+	hang_watch::beats.fetch_add(1);
+	hang_watch::tick.store(a.tick);
+	hang_watch::recording.store(a.recording.active());
 
 	std::optional<fs::path> picked;
 	{
@@ -4098,6 +4171,7 @@ catch(const render_device_error& error)
 
 void SDL_AppQuit(void* appstate, SDL_AppResult)
 {
+	hang_watch::finish();
 	std::unique_ptr<app> a(static_cast<app*>(appstate));
 	if(!a)
 		return;

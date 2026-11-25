@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -64,17 +65,23 @@ namespace openrayman::game::profiler
 	// The last full second, once per second (nullopt in between).
 	std::optional<report> take_report();
 
+	// For the hang watchdog (src/main.cc): where the main loop is, always kept (an atomic store
+	// per zone), and the super object an actor zone is working on. Read from the watchdog thread.
+	inline std::atomic<std::uint8_t> innermost{ std::uint8_t(zone::frame) };
+	inline std::atomic<std::uint32_t> working_on{ 0 };
+
 	// Times its own lifetime into a zone.
 	class scope
 	{
 	public:
-		explicit scope(zone z) : m_zone(z), m_on(enabled())
+		explicit scope(zone z) : m_zone(z), m_on(enabled()), m_outer(innermost.exchange(std::uint8_t(z), std::memory_order_relaxed))
 		{
 			if(m_on)
 				m_start = std::chrono::steady_clock::now();
 		}
 		~scope()
 		{
+			innermost.store(m_outer, std::memory_order_relaxed);
 			if(m_on)
 				add(m_zone, std::chrono::steady_clock::now() - m_start);
 		}
@@ -84,6 +91,7 @@ namespace openrayman::game::profiler
 	private:
 		zone m_zone;
 		bool m_on;
+		std::uint8_t m_outer;
 		std::chrono::steady_clock::time_point m_start;
 	};
 }
