@@ -7,8 +7,11 @@ namespace openrayman::gl
 {
 	static std::string header(api api)
 	{
+		// highp: mediump is 16-bit on mobile GPUs, too coarse for world positions (steps of half a
+		// unit around 500), light ranges squared (past 65504) and the shaders' hash constants.
+		// OpenGL ES 3.0 requires highp in both stages.
 		if(api == api::gles30)
-			return "#version 300 es\nprecision mediump float;\n";
+			return "#version 300 es\nprecision highp float;\nprecision highp int;\n";
 		return "#version 330 core\n";
 	}
 

@@ -1855,6 +1855,10 @@ namespace openrayman
 
 	SDL_Surface* vulkan_device::read_rgba8(drawable_extent size) const
 	{
+		// The copy reads the whole image, so the buffer and the surface take the image's size whatever
+		// the caller passed (main.cc passes begin_frame's, which is the same).
+		size.width = decltype(size.width)(m->extent.width);
+		size.height = decltype(size.height)(m->extent.height);
 		auto staging = m->make_buffer(VkDeviceSize(size.width) * size.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
 		SDL_Surface* pixels = nullptr;
 		try

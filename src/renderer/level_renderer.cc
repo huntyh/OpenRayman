@@ -281,7 +281,7 @@ namespace openrayman
 		m_see_through.clear();
 		m_see_through_triangles.clear();
 		m_camera_sector.reset();
-		m_pause_background_frame = 0;
+		m_pause_background_start.reset();
 		m_backdrop_sectors.clear();
 		m_backdrop_skies.clear();
 		m_background.reset();
@@ -699,16 +699,19 @@ namespace openrayman
 						glm::vec3 position(p[0], p[1], p[2]);
 						stats.min = glm::min(stats.min, position);
 						stats.max = glm::max(stats.max, position);
+						// The normal turns with the object, without moving. Scenery is drawn in world space
+						// (model = identity), so the vertex keeps the turned normal too. A zero normal stays
+						// zero (no N.L light), as in the shaders, instead of becoming NaN.
+						vec3 origin = world.apply({ 0, 0, 0 }), tip = world.apply(n);
+						glm::vec3 turned(tip[0] - origin[0], tip[1] - origin[1], tip[2] - origin[2]);
+						turned = glm::dot(turned, turned) > 1e-12f ? glm::normalize(turned) : glm::vec3(0.0f);
 						glm::vec4 color(0.0f, 0.0f, 0.0f, 0.0f);
 						if(!lit.empty())
 						{
-							// The normal turns with the object, without moving.
-							vec3 origin = world.apply({ 0, 0, 0 }), tip = world.apply(n);
-							glm::vec3 turned = glm::normalize(glm::vec3(tip[0] - origin[0], tip[1] - origin[1], tip[2] - origin[2]));
 							rgba sum = light_at(lit, light_target::scenery, p, { turned.x, turned.y, turned.z });
 							color = glm::vec4(sum[0], sum[1], sum[2], sum[3]);
 						}
-						out.push_back({ position, uvs[k], glm::vec3(n[0], n[1], n[2]), bounds, color, index, cull_centre });
+						out.push_back({ position, uvs[k], turned, bounds, color, index, cull_centre });
 					}
 					stats.triangles++;
 				}
@@ -931,6 +934,7 @@ namespace openrayman
 	level_light_parameters level_renderer::lights_for(const part& p) const
 	{
 		level_light_parameters out;
+		out.sharpen = p.screen; // screen objects keep their sharp cut-outs with lights off too
 		if(p.no_lights) return out; // 0x426BD0 switches sector lights off; saved colours still apply
 		if(p.screen)
 		{
@@ -969,7 +973,10 @@ namespace openrayman
 				float d = glm::length(glm::vec3(c[0], c[1], c[2]) - at);
 				reach = d <= l.near ? 1.0f : d >= l.far ? 0.0f : (l.far * l.far - d * d) / (l.far * l.far - l.near * l.near);
 			}
-			float size = std::abs(l.color[0]) + std::abs(l.color[1]) + std::abs(l.color[2]);
+			// An alpha-only light ranks by its alpha: its colour is dropped on upload, and one with no
+			// colour would otherwise never be kept.
+			float size = l.channels == light::affects::alpha ? std::abs(l.color[3])
+				: std::abs(l.color[0]) + std::abs(l.color[1]) + std::abs(l.color[2]);
 			if(reach > 0 && size > 0)
 				candidates.push_back({ reach * size, &l });
 		}
@@ -1204,7 +1211,9 @@ namespace openrayman
 			// 0x40B003 -> 0x424440: the pause draws a 6-by-5 colour grid before flushing
 			// translucent triangles. Its dark colours replace the level's fog-clear background.
 			// 0x4241C0 supplies separable sine waves and a cool/dark/warm palette, in byte RGB.
-			const float frame = float(m_pause_background_frame++);
+			const auto now = std::chrono::steady_clock::now();
+			if(!m_pause_background_start) m_pause_background_start = now;
+			const float frame = float(std::chrono::duration<double>(now - *m_pause_background_start).count() * 60.0);
 			std::array<vertex, 30> grid;
 			for(int y = 0; y < 5; ++y)
 				for(int x = 0; x < 6; ++x)
@@ -1508,8 +1517,9 @@ namespace openrayman
 			m_device.override_vertex_range(std::size_t(source.first) * sizeof(vertex), std::as_bytes(std::span(blended)), false);
 		};
 		// Sky was drawn above. These static-only recipes keep the same materials,
-		// fog, lighting and cut-out cores as normal scenery, with their own depth.
-		if(!m_backdrop_sectors.empty())
+		// fog, lighting and cut-out cores as normal scenery, with their own depth. Nothing of the
+		// world draws while it is hidden (the pause grid), so neither do they.
+		if(!m_backdrop_sectors.empty() && !m_world_hidden)
 		{
 			auto draw_static_pass = [&](const glm::vec3& pass_eye, const glm::mat4& model) {
 				submission::stage(submission::pass::sky);
@@ -1648,6 +1658,9 @@ namespace openrayman
 		}
 		m_device.set_level_sharpen(0.0f);
 		m_device.set_level_part_alpha(1.0f);
+		// Back to the solid settings (cut 0.5, no light alpha): `current` is still blend::none, so a
+		// colour-keyed sprite drawn before anything else changes the blend would keep the cores' 0.9.
+		set_blend(current);
 
 		use_fog(m_camera_sector);
 		use_cull(cull::none);
@@ -2017,11 +2030,9 @@ namespace openrayman
 						}
 						continue;
 					}
-					// Corner texture coordinates, by (across, along) sign: the whole texture, or for
-					// a rim quad a thin band of the ring's edge with u running along the quad.
+					// Corner texture coordinates, by (across, along) sign: the whole texture (rims drew
+					// above).
 					auto uv = [&](float across, float along) {
-						if(p->rim)
-							return glm::vec2(0.5f + 0.2f * along, 0.06f + 0.06f * across);
 						return glm::vec2(across < 0 ? 0.0f : 1.0f, along < 0 ? 1.0f : 0.0f);
 					};
 					const vertex bl{ p->center - p->axis_x - p->axis_y, uv(-1, -1), lit, bounds },

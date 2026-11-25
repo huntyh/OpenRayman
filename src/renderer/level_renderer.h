@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <array>
+#include <chrono>
 #include <map>
 #include <set>
 #include <memory>
@@ -326,7 +327,9 @@ namespace openrayman
 		mutable std::vector<bool> m_drawn_sectors;
 		mutable std::optional<glm::vec3> m_background; // the last screen clear colour a fog gave
 		bool m_world_hidden = false;
-		mutable std::uint32_t m_pause_background_frame = 0;
+		// When the pause background first drew in this level: its waves move at 60 frames a second
+		// of real time, as at the game's frame rate, not one step per drawn frame (faster at 144 Hz).
+		mutable std::optional<std::chrono::steady_clock::time_point> m_pause_background_start;
 		bool drawn(std::size_t sector) const
 		{
 			// Actors' meshes have no sector and stay; the pause hides the level's sectors only.

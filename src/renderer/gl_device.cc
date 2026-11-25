@@ -17,6 +17,13 @@ namespace openrayman
 		// GL 4.6 and EXT/ARB_texture_filter_anisotropic use the same enums.
 		constexpr GLenum max_anisotropy = 0x84FF, texture_max_anisotropy = 0x84FE;
 
+		// Clear errors left by earlier calls, so the next glGetError speaks only of what follows. A
+		// lost context can report one forever, so give up after a few.
+		void drain_gl_errors()
+		{
+			for(int i = 0; i < 16 && glGetError() != GL_NO_ERROR; i++) {}
+		}
+
 		GLint wrap_mode(texture_wrap wrap)
 		{
 			switch(wrap)
@@ -173,6 +180,7 @@ namespace openrayman
 			auto attach = [&](GLenum attachment, GLenum format, GLuint& buffer) {
 				glGenRenderbuffers(1, &buffer);
 				glBindRenderbuffer(GL_RENDERBUFFER, buffer);
+				drain_gl_errors(); // an older error must not read as this allocation failing
 				glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, format, size.width, size.height);
 				if(glGetError() != GL_NO_ERROR)
 					return 0;
@@ -201,6 +209,7 @@ namespace openrayman
 			glBindFramebuffer(GL_FRAMEBUFFER, m_resolve_fbo);
 			glGenRenderbuffers(1, &m_resolve_colour);
 			glBindRenderbuffer(GL_RENDERBUFFER, m_resolve_colour);
+			drain_gl_errors();
 			glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, size.width, size.height);
 			const bool stored = glGetError() == GL_NO_ERROR;
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_resolve_colour);

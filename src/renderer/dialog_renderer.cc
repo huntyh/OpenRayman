@@ -459,9 +459,7 @@ namespace openrayman
 			if(dialog.screen) { x = block(x); unit_x *= area; }
 			if(layout.centred) x = (dialog.screen ? 320 : x) - layout.width * unit_x * 0.5f;
 			auto& font = font_for(dialog.template_actor);
-			std::optional<SDL_FColor> tint;
-			if(dialog.tint)
-				tint = SDL_FColor{(*dialog.tint)[0], (*dialog.tint)[1], (*dialog.tint)[2], (*dialog.tint)[3]};
+			// Tinted slots drew above and continued: these glyphs keep their own colours.
 			for(const auto& item : layout.glyphs)
 			{
 				if(!item.revealed) continue;
@@ -471,14 +469,6 @@ namespace openrayman
 					!font.objects[std::size_t(item.index)].physical_object) continue;
 				const auto* g = glyph_for(font, item.index);
 				if(!g) continue; // missing glyph data: nothing to draw
-				auto glyph_tint = tint;
-				if(glyph_tint && item.screen_colour >= 0)
-				{
-					float alpha = glyph_tint->a;
-					if(item.screen_colour == 0 || item.screen_colour == 600) glyph_tint = SDL_FColor{110 / 255.0f, 190 / 255.0f, 1, alpha};
-					else if(item.screen_colour == 200) glyph_tint = SDL_FColor{250 / 255.0f, 70 / 255.0f, 70 / 255.0f, alpha};
-					else if(item.screen_colour == 400) glyph_tint = SDL_FColor{1, 1, 120 / 255.0f, alpha};
-				}
 				for(const auto& element : g->object.elements)
 				{
 					std::vector<SDL_Vertex> vertices;
@@ -487,7 +477,7 @@ namespace openrayman
 						{
 							const auto& p = g->object.vertices[element.triangles[t][c]];
 							const auto& uv = element.uvs[element.uv_triangles[t][c]];
-							SDL_FColor colour = glyph_tint ? *glyph_tint : g->colours[element.triangles[t][c]];
+							SDL_FColor colour = g->colours[element.triangles[t][c]];
 							colour.a *= dialog.alpha; // the text actor's own fade
 							vertices.push_back({{x + (item.x + item.advance * 0.5f + p[0] * item.scale) * unit_x,
 								y + (item.y - p[2] * item.scale) * unit_y}, colour, {uv[0], 1 - uv[1]}});
