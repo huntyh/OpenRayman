@@ -2509,10 +2509,8 @@ namespace openrayman::game
 		// the first two stages of the solve (0x483F90 the wanted position, 0x4840A0 the offset
 		// point) and returns that point (context +0xA0, a world position). Nothing is committed. Here the
 		// offset-only solve stops after those stages, before obstacle transitions or mechanics
-		// parameters change. Its transient camera_state is restored afterwards. The existing
-		// target-history sampling approximation is retained. Bit 0 of +0x72 means nothing to
-		// our solve; 0x1000 (the
-		// script's fixed offset point) is cleared in the block the solve reads, as the exe does.
+		// parameters change. 0x488CB0 reads the stored target history, and the handler restores
+		// the transient camera_state. The temporary 0x1000 clear lets the solve compute the offset.
 		std::uint32_t camera_move_vector(call& c, value& out)
 		{
 			std::uint32_t self = c.vm.target(c.self, true);
@@ -2527,13 +2525,9 @@ namespace openrayman::game
 			if(block)
 				m.write<std::uint16_t>(block + 0x72, std::uint16_t((saved | 1) & ~0x1000u));
 			camera_state before = c.vm.camera_motion();
-			std::uint8_t saved_swing = m.u8(cam + 0x76);
-			float saved_gap = m.f32(cam + 0x5C);
 			solve_camera(c.vm, self, true);
 			out = value_of(c.vm.camera_motion().off);
 			c.vm.camera_motion() = before;
-			m.write<std::uint8_t>(cam + 0x76, saved_swing);
-			m.write<float>(cam + 0x5C, saved_gap);
 			if(block)
 				m.write<std::uint16_t>(block + 0x72, saved);
 			return c.args;

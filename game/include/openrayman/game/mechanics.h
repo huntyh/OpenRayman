@@ -108,7 +108,7 @@ namespace openrayman::game
 		// (0x434390 skips collide flags 0xC000). Returns where it ends.
 		// first_normal, when supplied, receives the first contact's outward normal (zero without contact).
 		std::array<float, 3> slide_sphere(const std::array<float, 3>& start, const std::array<float, 3>& end, float radius,
-			std::array<float, 3>* first_normal = nullptr) const;
+			std::array<float, 3>* first_normal = nullptr, bool* wedged = nullptr) const;
 
 		// The nearest surface carrying all of `flags` that a sphere at `centre` touches: the point on
 		// it closest to the centre, within `radius`, its normal and material. What a ledge probe of

@@ -521,9 +521,10 @@ namespace openrayman::game
 	}
 
 	std::array<float, 3> world_collision::slide_sphere(const std::array<float, 3>& start, const std::array<float, 3>& end, float radius,
-		std::array<float, 3>* first_normal) const
+		std::array<float, 3>* first_normal, bool* wedged) const
 	{
 		if(first_normal) *first_normal = {};
+		if(wedged) *wedged = false;
 		if(m_geometry->triangles.empty() || radius <= 0)
 			return end;
 		// The solid triangles near the whole movement.
@@ -576,7 +577,7 @@ namespace openrayman::game
 		vec target = end;
 		const vec first = vsub(end, start);
 		const float first_length = vlen(first);
-		vec previous_normal{};
+		std::array<vec, 5> normals{};
 		for(int hit = 0; hit < 5; hit++)
 		{
 			vec move = vsub(target, pos);
@@ -619,7 +620,17 @@ namespace openrayman::game
 			// The rest of the movement along the surface, or along the crease with the last one.
 			vec rest = vsub(target, pos);
 			vec slide;
-			vec crease = vcross(previous_normal, normal);
+			vec last_normal = hit > 0 ? normals[hit - 1] : vec{};
+			vec crease = vcross(last_normal, normal);
+			// 0x434600 checks for an exact repeated normal. 0x435388 reports
+			// a wedge when the repeat cannot continue along a new crease.
+			if(std::find(normals.begin(), normals.begin() + hit, normal) != normals.begin() + hit &&
+				vlen(crease) <= 1e-3f)
+			{
+				if(wedged) *wedged = true;
+				break;
+			}
+			normals[hit] = normal;
 			if(hit > 0 && vlen(crease) > 1e-3f)
 			{
 				crease = vmul(crease, 1.0f / vlen(crease));
@@ -627,7 +638,6 @@ namespace openrayman::game
 			}
 			else
 				slide = vsub(rest, vmul(normal, vdot(rest, normal)));
-			previous_normal = normal;
 			// A slide turned more than 150 degrees from the movement goes nowhere (0x49C720).
 			float slide_length = vlen(slide);
 			if(slide_length < epsilon || (first_length > epsilon && vdot(slide, first) / (slide_length * first_length) < std::cos(2.6179938f)))

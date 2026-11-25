@@ -316,7 +316,10 @@ queries, not scenery. The stationary timer at camera +0x70 uses movement thresho
 caps at 60 frame durations. `0x486FA0` also searches when the camera is within settle distance
 and stopped or colliding. `0x4873B0` searches when collision report +0x168 has both bits 0 and 1.
 `0x434660` sets the second bit for a first head-on contact (movement dot outward normal < -0.7)
-while travelling towards the mechanics aim (dot > 0.7).
+while travelling towards the look-at point (dot > 0.7). The look-at comes from mechanics
++0x260, which 0x474420 fills from the context +0x50. The same bit is set at 0x435388 if a
+repeated normal blocks further sliding and the crease path cannot continue. OpenRayman
+reports this for repeated contacts with no usable crease within each sphere-slide pass.
 
 `0x486880` starts with the ordinary follow block (the spare block while a transition has saved
 one), holds its angle centres, and walks yaw in pi/4 steps. At each yaw it samples the saved
@@ -341,14 +344,37 @@ block, clears the swing direction and stores the start and destination at camera
 Camera +0x75 bit 2 marks fitted follow parameters; bit 3 holds an obstruction waypoint.
 `0x485180` keeps that waypoint, projecting the ordinary follow point onto its line towards the
 tracked target while the target moves (unless global bit 8 disables projection). `0x4875D0`
-releases the hold once the ordinary follow point makes more progress from the start than the
-waypoint, or the stationary timeout expires. There is **no special transition speed constant**:
+releases the hold when the candidate is more than 0.5 units farther from the start than the
+stored waypoint, or the stationary timeout expires. The x87 instruction at 0x4876BC subtracts
+the double -0.5 at 0x49CDD0 from the waypoint distance before comparing. There is **no special
+transition speed constant**:
 `0x484B50` still supplies the usual position/turn gains and caps, and mechanics still slides its
-sphere. Mode 1 can restore the spare and return to mode 0 when a moving target's fitted follow
-point is within tolerance and global bit 0x10 is enabled (`0x485810`). `0x487730` also checks
-every 20 frame durations when camera +0x17C is requested (procedure 491 index 44): an improving
-search with mask 11 restores ordinary follow when the first sorted candidate is accepted,
-otherwise starts another transition. Global bit 0x20 disables this improvement pass.
+sphere.
+
+At 0x4859F6, arriving within tolerance or using a fixed eye or offset clears the centre hold
+when camera +0x75 has mask 4 or the active block +0x72 has mask 0x40. The routine clears 0x40 in
+current and override, clears mask 4 in camera +0x75, and zeroes the swing latch (+0x76).
+The swing routine (0x4855D0) reads that latch and its chosen gap (+0x5C) from the camera object.
+
+When a moving target's fitted follow point is within tolerance and global mask 0x10 is enabled,
+the mode-1 arrival at 0x485A91 restores the spare to current if camera +0x75 has mask 2.
+It clears the obstruction hold and override-active masks, enters mode 0 and solves again.
+The already-built context retains its parameter-block pointer on the second pass (0x474270).
+The improving search in 0x487730 uses a separate restore path (0x4876E0) when it accepts the
+first sorted candidate. This copies the spare into both blocks and sets mask 4 in camera +0x75.
+The improving search runs with mask 11 every 20 frame durations while camera +0x17C is requested
+(procedure 491 index 44). Global mask 0x20 disables it.
+
+When both target pointers are set, 0x485943 clears the obstruction hold, sets mask 8 in the
+active block +0x72 and selects mode 5. The framing uses the instantaneous positions of both
+targets (0x483F90 sets mask 2). The three
+obstacle handlers and swing are skipped, then mode 5 resets to mode 0 at 0x485B21. The
+cleanup at 0x485B30 clears the waypoint start and end (+0x10..+0x24), the improve and blocked
+timers (+0x64/+0x6C), and the obstruction hold whenever the solve ends in mode 0 or uses a
+fixed camera (block +0x72 mask 0x3000 or camera +0x74 mask 2).
+
+This comes from our analysis of Rayman2.exe at 0x485810, 0x474270, 0x414100, 0x4855D0,
+0x4875D0 and 0x4876E0, checked against the decompilation and x86 disassembly.
 
 If no reachable candidate passes, `0x486EA0` searches with mask 5 (13 with global bit 4): it
 checks the extended view but does not require movement from the old eye. **Mode 2** then relocates
@@ -513,8 +539,8 @@ it visually and on other teleports. The executable clears samples when the targe
 - **Complete camera collision queries**: sector selection, actor sphere/box occluders and collision-set
   filtering are still approximated in the obstacle search. Camera mechanics resolves static and actor
   triangles in separate passes; it does not reproduce every combined contact manifold.
-- **The cutscene modes** (cam+0x60: mode 4 snap, mode 5 target switch)
-  and the global tuning block 0x4FF62C.. beyond what procedures 491..493 store.
+- **The mode-4 cutscene startup snap** (cam+0x60) and the global tuning block 0x4FF62C..
+  beyond what procedures 491..493 store.
 
 The portal startup exposed a limitation of our teleport cut: its destination is calculated from
 the old camera direction, and may lie beyond a wall even though it is near the target. When that
@@ -531,8 +557,17 @@ along what it meets: it stops 0.02 short of the surface and carries the rest of 
 it, along the crease when it meets a second surface, at most five times, and stops when the slide
 turns more than 150 degrees (0x49C720) from the movement. A camera that starts inside a surface is
 pushed out first. Block +0x70 bit 0x40 turns this off. Afterwards the per-tick turn carry is the
-angle the camera really swung round the look-at point. The Fix camera's sphere is the first zone
-of its kind-1 list (actor +0x14 → +8): radius 0.35 round its origin.
+angle the camera really swung round the look-at point, including on a clear path (0x43538F).
+The Fix camera's sphere is the first zone of its kind-1 list (actor +0x14 → +8) and has radius
+0.35 round its origin.
+
+For opposite orbit directions, 0x4407A0 returns pi with the original, near-zero cross product
+as its axis. The rate limiter still runs (0x434047). The rotation uses the old direction
+(0x434070 → 0x440990). With an exactly zero axis the result scales by the cosine of the limited
+step, so a small step keeps the camera on its original side.
+
+This comes from our analysis of the Rayman2.exe decompilation and disassembly at 0x434660,
+0x434600, 0x474420, 0x433D70, 0x4407A0 and 0x440990.
 
 Ours (`world_collision::slide_sphere`) finds the first touch by stepping a quarter of the radius at
 a time and halving, rather than casting, and skips the collision for a snap (the level-start cut),
@@ -641,4 +676,11 @@ It currently stores only view 1 and draws the top and bottom boundaries.
 Provenance: own reading of the Learn_10 actor 6 scripts, Rayman2.exe at 0x46BD40 and
 0x404E70, and the user's live intro and Globox recordings of the world view at 0x500458.
 
-Function 313 (0x488E20) returns the camera placement when its request byte is clear. With a request it searches for a recovery position, using 0x486EA0, clears the request on success and resets the search mode when a target exists. OpenRayman reuses its existing approximate obstacle search without relocating the camera; the collision limitations above apply. Own reading of those executable routines.
+Function 313 (0x488E20) returns the camera placement when its request byte is clear. With a
+request it searches for a recovery position using 0x486EA0, clears the request on success and
+resets the search mode when a target exists. OpenRayman reuses its approximate obstacle search
+without relocating the camera. Both 310 (0x488CB0) and 313 use the existing target history.
+The original averaging helper can seed an entirely empty history through 0x414300.
+OpenRayman's queries use the current target position while the history is empty. Procedure 444
+shifts samples at 0x47DB54–0x47DB9B and updates the still timer through 0x485810. This comes from our analysis of the Rayman2.exe decompilation and call
+sites at 0x488CB0, 0x488E20 and 0x47DA40.
