@@ -1,4 +1,5 @@
 #include <cwctype>
+#include <charconv>
 #include <openrayman/game/saves.h>
 #include <openrayman/save_file.h>
 #include <openrayman/binary_reader.h>
@@ -2550,14 +2551,24 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	return EXIT_SUCCESS;
 }
 
+// A save slot number, 1 to game::max_save_slots (our save folder keeps more than the game's three).
+static unsigned parse_save_slot(const std::string& text)
+{
+	unsigned slot = 0;
+	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), slot);
+	if(error != std::errc{} || end != text.data() + text.size() || slot < 1 || slot > game::max_save_slots)
+		throw std::runtime_error(std::format("save slot must be 1 to {}", game::max_save_slots));
+	return slot;
+}
+
 static int cmd_mksave(const std::string& name, const std::string& slot_text, const std::string& extra)
 {
-	if(slot_text != "1" && slot_text != "2" && slot_text != "3") throw std::runtime_error("save slot must be 1, 2 or 3");
+	const unsigned slot_number = parse_save_slot(slot_text);
 	const char* root = std::getenv("OPENRAYMAN_GAME_DIR");
 	if(!root || !*root) throw std::runtime_error("set OPENRAYMAN_GAME_DIR");
 	if(name.empty() || !std::ranges::all_of(name, [](unsigned char c) { return std::isalnum(c) || c == '_'; })) throw std::runtime_error("invalid level name");
 	auto game = require_game(root);
-	auto dest = fs::weakly_canonical(game::save_root() / ("Slot" + slot_text));
+	auto dest = fs::weakly_canonical(game::save_root() / ("Slot" + std::to_string(slot_number)));
 	auto game_root = fs::weakly_canonical(game.data_dir());
 	if(game_root.filename() == "Data" || game_root.filename() == "data") game_root = game_root.parent_path();
 	auto inside_game = [&](const fs::path& path) {
@@ -2601,10 +2612,9 @@ static int cmd_mksave(const std::string& name, const std::string& slot_text, con
 
 static int cmd_save(const fs::path& folder, const std::string& slot_text)
 {
-	if(slot_text != "1" && slot_text != "2" && slot_text != "3")
-		throw std::runtime_error("save slot must be 1, 2 or 3");
+	const unsigned slot_number = parse_save_slot(slot_text);
 	auto game = require_game(folder);
-	auto slot = save_slot_folder(game::save_root(), unsigned(slot_text[0] - '0'));
+	auto slot = save_slot_folder(game::save_root(), slot_number);
 	auto files = load_level_files(game, "Learn_10");
 	auto header = read_level_header(files);
 	scene tree(files.memory, header);

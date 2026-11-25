@@ -224,7 +224,8 @@ namespace openrayman
 
 	std::filesystem::path save_slot_folder(const std::filesystem::path& saves, unsigned slot)
 	{
-		if(slot < 1 || slot > 3) throw format_error("save slot must be 1, 2 or 3");
+		// The game has three slots; OpenRayman keeps more (game::max_save_slots), each a SlotN folder.
+		if(slot < 1) throw format_error("save slot must be 1 or more");
 		auto path = find_case_insensitive(saves, "Slot" + std::to_string(slot));
 		if(!path) throw format_error("save slot folder is missing: " + (saves / ("Slot" + std::to_string(slot))).string());
 		return *path;

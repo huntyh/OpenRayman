@@ -51,6 +51,18 @@ static std::vector<std::byte> wrap(std::uint32_t length, const std::vector<unsig
 	return out.data;
 }
 
+TEST_CASE("save slot folders past the game's three are found")
+{
+	const auto root = std::filesystem::temp_directory_path() / ("openrayman_slots_" + std::to_string(std::random_device{}()));
+	std::filesystem::create_directories(root / "Slot4");
+	std::filesystem::create_directories(root / "Slot12");
+	CHECK(save_slot_folder(root, 4) == root / "Slot4");
+	CHECK(save_slot_folder(root, 12) == root / "Slot12");
+	CHECK_THROWS_AS(save_slot_folder(root, 0), format_error);
+	CHECK_THROWS_AS(save_slot_folder(root, 5), format_error); // missing folder
+	std::filesystem::remove_all(root);
+}
+
 TEST_CASE("save wrapping: dictionary reuse, patches, final block and validation")
 {
 	auto full = save_file::decode(wrap(8, { 17, 0 }));
