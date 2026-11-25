@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 
 using openrayman::game::particles;
@@ -204,4 +205,23 @@ TEST_CASE("barrel trail emits and moves eight fading sprites")
 	CHECK(p.all()[0].motion[0] == doctest::Approx(-0.16));
 	CHECK(p.all()[0].position[1] > first.position[1]);
 	CHECK(p.all()[0].alpha < first.alpha);
+}
+
+TEST_CASE("particles: landing in water while running rings first, the wake follows")
+{
+	particles p;
+	p.richer_water = true;
+	double now = 0;
+	auto count = [&](std::uint32_t flags) {
+		return std::ranges::count_if(p.all(), [&](const auto& particle) { return particle.flags == flags; });
+	};
+	particles::vec3 at{ 0, 0, 0 };
+	// Rayman runs into the water at 8 units a second; the scripts ask for a ripple every tick.
+	for(int tick = 0; tick < 18; tick++, now += 1.0 / 60, at[0] += 8.0f / 60)
+		p.start(7, at, { 200, 0, 1 }, 0x55, 0, now, 7);
+	CHECK(count(0x10003300) >= 1); // the round ring
+	CHECK(count(0x30002003) == 0); // no wake yet
+	for(int tick = 0; tick < 42; tick++, now += 1.0 / 60, at[0] += 8.0f / 60)
+		p.start(7, at, { 200, 0, 1 }, 0x55, 0, now, 7);
+	CHECK(count(0x30002003) > 0);  // swimming on: the V
 }

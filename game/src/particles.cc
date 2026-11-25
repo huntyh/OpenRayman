@@ -163,6 +163,7 @@ namespace openrayman::game
 			// Ours (card 53): how fast the caller moves through the water, from where its last
 			// ripple was (smoothed). Kept on every call, also those the clock below turns away.
 			vec3 speed{};
+			bool landing = false;
 			{
 				water_track& track = m_water_tracks[owner];
 				const double since = now - track.time;
@@ -170,17 +171,25 @@ namespace openrayman::game
 					for(int i = 0; i < 3; i++)
 						track.speed[i] = 0.5f * track.speed[i] + 0.5f * float((point[i] - track.position[i]) / since);
 				else
+				{
 					track.speed = {};
+					if(track.time < 0 || since >= 1.0) track.entered = now;
+				}
 				track.position = point;
 				track.time = now;
 				speed = track.speed;
+				// Ours: for its first 0.4 s in the water a landing makes the round ring, even while
+				// moving, and the V wake starts after (user, 2026-11-25: falling in while running
+				// showed only the wake).
+				landing = now - track.entered < 0.4;
+				if(landing && now - track.entered < 1e-9) m_ripple_clock = now; // its first ring is not held back
 			}
 			vec3 v = vector;
 			if(v[0] > 300)
 				v[0] = 250;
 			const bool richer = richer_water && !m_fewer;
 			const float pace = std::sqrt(speed[0] * speed[0] + speed[1] * speed[1]);
-			const bool moving = richer && pace > 1.5f;
+			const bool moving = richer && pace > 1.5f && !landing;
 			if(moving)
 			{
 				// Ours (docs/IMPROVEMENTS.md, card 53): something moving through water drags a V

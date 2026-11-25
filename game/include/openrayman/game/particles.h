@@ -149,6 +149,7 @@ namespace openrayman::game
 			vec3 speed{};
 			vec3 wake_at{};        // where its last pair of wake lines was laid
 			double wake_time = -1;
+			double entered = -1;   // when its ripples began after a pause: it landed in the water
 		};
 		std::unordered_map<std::uint32_t, water_track> m_water_tracks;
 		// 0x4B9AE0: set once a kind-163 beam has started. From then on 0x4607E0 never empties the
