@@ -311,6 +311,7 @@ namespace
 		int fast_forward = 1;                    // F12 held: the game runs this many times faster (testing)
 		game::cutscene_skip cutscene_skip;
 		bool music_skipping = false; // the sound player was told a skip began
+		long skip_started_tick = 0; std::uint64_t skip_started_ms = 0;
 		std::string actor_note;           // the state last picked with F4/F5, shown in the title
 		// F10 (Shift+F10 with small pictures): a debug recording of what happens, for the agent to
 		// read afterwards. A folder next to the program: every drawn frame (camera, every actor's
@@ -3746,7 +3747,20 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 		const auto follow_skip_music = [&a] {
 			if(!a.sounds || a.cutscene_skip.running() == a.music_skipping) return;
 			a.music_skipping = a.cutscene_skip.running();
-			if(a.music_skipping) a.sounds->begin_skip(); else a.sounds->end_skip();
+			if(a.music_skipping)
+			{
+				a.sounds->begin_skip();
+				a.skip_started_tick = a.tick; a.skip_started_ms = SDL_GetTicks();
+			}
+			else
+			{
+				// The music played on in real time while the skip ran minutes of scripts: move it on
+				// by the difference, so a scene's music ends with the scene as in the game (user,
+				// 2026-11-25: the Jail_20 cell scene's music kept playing after a skip).
+				const double skipped = double(a.tick - a.skip_started_tick) / 60.0 - double(SDL_GetTicks() - a.skip_started_ms) / 1000.0;
+				if(skipped > 0) a.sounds->advance_music(skipped);
+				a.sounds->end_skip();
+			}
 		};
 		follow_skip_music();
 		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out))

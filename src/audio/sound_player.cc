@@ -300,6 +300,37 @@ namespace openrayman
 		}
 	}
 
+	void sound_player::advance_music(double seconds)
+	{
+		std::lock_guard lock(m_mutex);
+		double frames = seconds * 22050.0;
+		// A theme whose segments are all missing would turn without using up time: bound the steps.
+		for(int steps = 0; frames >= 1 && m_music_index >= 0 && steps < 100000; ++steps)
+		{
+			const music_segment* segment = m_music_tail ? m_theme.tail.get() : m_theme.segments[m_music_index].get();
+			const double count = segment && segment->channels ? double(segment->samples.size() / segment->channels) : 0;
+			if(!segment || !segment->channels || m_music_position >= count)
+			{
+				next_music_segment();
+				continue;
+			}
+			const double step = double(segment->rate) / 22050.0;
+			double take = std::min(frames, std::ceil((count - m_music_position) / step));
+			if(m_fade_remaining) take = std::min(take, double(m_fade_remaining));
+			m_music_position += take * step;
+			m_music_frames += std::uint64_t(take);
+			frames -= take;
+			if(m_fade_remaining)
+			{
+				m_fade_remaining -= std::uint32_t(take);
+				if(!m_fade_remaining && m_pending_theme)
+				{
+					auto next = std::move(*m_pending_theme); m_pending_theme.reset(); start_theme(std::move(next));
+				}
+			}
+		}
+	}
+
 	void sound_player::install_theme(theme next)
 	{
 		if(m_music_index < 0 || std::exchange(m_cut_to_next, false)) start_theme(std::move(next));

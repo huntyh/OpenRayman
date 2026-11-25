@@ -42,6 +42,9 @@ namespace openrayman
 		// the scene's segment to run out.
 		void begin_skip();
 		void end_skip();
+		// Moves the music on by this much playing time without sounding it, segment transitions
+		// and fades included: what the skip jumped over beyond the time that really passed.
+		void advance_music(double seconds);
 		void set_volumes(float music, float effects, const std::map<std::uint32_t, std::int32_t>& sources);
 
 	private:
