@@ -132,7 +132,6 @@ namespace openrayman
 		if(width <= 0 || height <= 0 || alpha <= 0) return;
 		alpha = std::min(alpha, 1.0f);
 		const float W = float(width), H = float(height);
-		glViewport(0, 0, width, height);
 		glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glEnable(GL_BLEND);
 		glUseProgram(m_program);
 		glUniform2f(glGetUniformLocation(m_program, "size"), W, H);

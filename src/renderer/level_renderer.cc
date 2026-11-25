@@ -4,6 +4,7 @@
 #include <format>
 #include <renderer/level_renderer.h>
 #include <renderer/backdrop.h>
+#include <renderer/gl_device.h>
 #include <renderer/transparent_order.h>
 #include <openrayman/game/profiler.h>
 
@@ -2006,8 +2007,7 @@ namespace openrayman
 			draw_static_pass(sky_eye, sky_model);
 			submission::UniformMatrix4fv(m_u_fog_model, 1, GL_FALSE, glm::value_ptr(identity));
 			submission::Uniform1f(m_u_sky_haze, 0.0f);
-			glDepthMask(GL_TRUE);
-			glClear(GL_DEPTH_BUFFER_BIT);
+			gl_device::clear_depth();
 			sky_pass = false;
 			backdrop_pass = true;
 			const glm::vec3 far_eye = m_backdrop_anchor + (eye - m_backdrop_anchor) * m_backdrop_parallax;
@@ -2020,8 +2020,7 @@ namespace openrayman
 			submission::Uniform3fv(m_u_camera, 1, glm::value_ptr(fog_override ? eye : far_eye));
 			submission::Uniform3fv(m_u_sky_eye, 1, glm::value_ptr(far_eye));
 			draw_static_pass(far_eye, identity);
-			glDepthMask(GL_TRUE);
-			glClear(GL_DEPTH_BUFFER_BIT);
+			gl_device::clear_depth();
 			submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(view_projection));
 			submission::Uniform3fv(m_u_camera, 1, glm::value_ptr(eye));
 			submission::Uniform3fv(m_u_sky_eye, 1, glm::value_ptr(eye));
@@ -2506,8 +2505,7 @@ namespace openrayman
 		if(std::ranges::any_of(parts, [](const part& p) { return p.screen; }))
 		{
 			// 0x419A30 / 0x45CC80: a separate view. Keyed faces write depth before deferred glows.
-			glDepthMask(GL_TRUE);
-			glClear(GL_DEPTH_BUFFER_BIT);
+			gl_device::clear_depth();
 			submission::BindVertexArray(m_vao);
 			draw_order(1);
 			draw_order(2);

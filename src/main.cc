@@ -14,6 +14,7 @@
 #include <camera.h>
 #include <info.h>
 #include <renderer/gl.h>
+#include <renderer/gl_device.h>
 #include <renderer/dialog_renderer.h>
 #include <renderer/loading_screen.h>
 #include <openrayman/file.h>
@@ -114,7 +115,23 @@ namespace
 
 	struct app
 	{
-		SDL_Window* window = nullptr;
+		// Destroy the render resources below before the device tears down the current context.
+		gl_device device;
+		SDL_Window* window() const { return device.window(); }
+
+		~app()
+		{
+			if(program)
+			{
+				glUseProgram(0);
+				glDeleteProgram(program);
+				glDeleteProgram(text_program);
+				glDeleteVertexArrays(1, &vao);
+				glDeleteTextures(1, &texture);
+				glDeleteTextures(1, &profile_texture);
+			}
+		}
+
 		game::engine_options options;
 		game::options_page options_ui;
 		game::menu_back_entry menu_back;
@@ -128,8 +145,6 @@ namespace
 		std::optional<SDL_FingerID> menu_finger;
 		float finger_x = 0, finger_y = 0;
 		bool finger_moved = false;
-		SDL_GLContext context = nullptr;
-		gl::api api = gl::api::desktop_gl33;
 		GLuint program = 0;
 		GLuint text_program = 0;
 		GLuint vao = 0;
@@ -139,7 +154,6 @@ namespace
 		// whole refresh later (adaptive, where the driver offers it; plain vsync where not), strict
 		// always waits, off never does. --fps-limit caps the frame rate (0: no cap); with adaptive sync
 		// monitors a cap a little under the refresh rate keeps the monitor following every frame.
-		enum class vsync_mode { on, strict, off };
 		vsync_mode vsync = vsync_mode::on;
 		int fps_limit = 0;
 		Uint64 next_frame_ns = 0;
@@ -150,9 +164,6 @@ namespace
 		std::ofstream profile_log;
 		GLuint profile_texture = 0;
 		int profile_width = 0, profile_height = 0;
-		std::array<GLuint, 4> gpu_queries{};
-		int gpu_query_next = 0, gpu_queries_pending = 0;
-		bool gpu_timing = false;
 		Uint64 frame_started_ns = 0;
 
 		std::optional<game_data> game;
@@ -359,11 +370,11 @@ namespace
 #ifdef SDL_PLATFORM_ANDROID
 		return true;
 #else
-		if(a.options.fullscreen == 0) return SDL_SetWindowFullscreen(a.window, false);
+		if(a.options.fullscreen == 0) return SDL_SetWindowFullscreen(a.window(), false);
 		if(a.options.fullscreen == 1)
-			return SDL_SetWindowFullscreenMode(a.window, nullptr) && SDL_SetWindowFullscreen(a.window, true);
+			return SDL_SetWindowFullscreenMode(a.window(), nullptr) && SDL_SetWindowFullscreen(a.window(), true);
 		int count = 0;
-		auto modes = SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(a.window), &count);
+		auto modes = SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(a.window()), &count);
 		if(!modes || !count) { SDL_free(modes); return false; }
 		const SDL_DisplayMode* chosen = nullptr;
 		for(int i = 0; i < count; ++i)
@@ -373,7 +384,7 @@ namespace
 		if(!chosen) chosen = modes[0];
 		a.options.display_width = chosen->w; a.options.display_height = chosen->h;
 		a.options.refresh_millihz = int(std::lround(chosen->refresh_rate * 1000));
-		bool ok = SDL_SetWindowFullscreenMode(a.window, chosen) && SDL_SetWindowFullscreen(a.window, true);
+		bool ok = SDL_SetWindowFullscreenMode(a.window(), chosen) && SDL_SetWindowFullscreen(a.window(), true);
 		if(!ok) SDL_Log("Exclusive %dx%d @ %.3f Hz failed: %s", chosen->w, chosen->h, chosen->refresh_rate, SDL_GetError());
 		SDL_free(modes);
 		return ok;
@@ -395,7 +406,7 @@ namespace
 	{
 		std::vector<game::menu_target> targets;
 		if(!menu_open(a)) return targets;
-		int w = 0, h = 0; SDL_GetWindowSize(a.window, &w, &h);
+		int w = 0, h = 0; SDL_GetWindowSize(a.window(), &w, &h);
 		auto slots = a.saves->confirmation ? game::confirmation_slots(*a.saves, a.vm->language) : a.vm->screen_text();
 		if(a.saves->question || a.saves->explaining) {
 			slots.clear();
@@ -457,61 +468,7 @@ namespace
 	void show_error(app& a, const std::string& message)
 	{
 		SDL_Log("%s", message.c_str());
-		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenRayman", message.c_str(), a.window);
-	}
-
-	const char* vsync_name(app::vsync_mode mode)
-	{
-		return mode == app::vsync_mode::on ? "on" : mode == app::vsync_mode::strict ? "strict" : "off";
-	}
-
-	// Swap interval -1 is adaptive vsync; drivers without it refuse, and plain vsync stands in.
-	void apply_vsync(app& a)
-	{
-		bool set = a.vsync == app::vsync_mode::on && SDL_GL_SetSwapInterval(-1);
-		if(!set)
-			SDL_GL_SetSwapInterval(a.vsync == app::vsync_mode::off ? 0 : 1);
-		int interval = 0;
-		SDL_GL_GetSwapInterval(&interval);
-		SDL_Log("Vsync %s (swap interval %d%s)", vsync_name(a.vsync), interval,
-			a.vsync == app::vsync_mode::on && interval == 1 ? ", the driver has no adaptive vsync" : "");
-	}
-
-	// The GPU's time for the level: start a timer query on a free slot, after collecting the ones
-	// that have finished.
-	void begin_gpu_timer(app& a)
-	{
-		if(!game::profiler::enabled() || a.api != gl::api::desktop_gl33)
-			return;
-		if(!a.gpu_queries[0])
-			glGenQueries(GLsizei(a.gpu_queries.size()), a.gpu_queries.data());
-		const int slots = int(a.gpu_queries.size());
-		while(a.gpu_queries_pending > 0)
-		{
-			GLuint query = a.gpu_queries[std::size_t((a.gpu_query_next - a.gpu_queries_pending + slots) % slots)];
-			GLint ready = 0;
-			glGetQueryObjectiv(query, GL_QUERY_RESULT_AVAILABLE, &ready);
-			if(!ready)
-				break;
-			GLuint64 ns = 0;
-			glGetQueryObjectui64v(query, GL_QUERY_RESULT, &ns);
-			game::profiler::add(game::profiler::zone::gpu, std::chrono::nanoseconds(ns));
-			a.gpu_queries_pending--;
-		}
-		if(a.gpu_queries_pending == slots)
-			return; // all still running: this frame goes untimed
-		glBeginQuery(GL_TIME_ELAPSED, a.gpu_queries[std::size_t(a.gpu_query_next)]);
-		a.gpu_timing = true;
-	}
-
-	void end_gpu_timer(app& a)
-	{
-		if(!a.gpu_timing)
-			return;
-		glEndQuery(GL_TIME_ELAPSED);
-		a.gpu_query_next = (a.gpu_query_next + 1) % int(a.gpu_queries.size());
-		a.gpu_queries_pending++;
-		a.gpu_timing = false;
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenRayman", message.c_str(), a.window());
 	}
 
 	// A profiler report as lines of text: the frame, each zone's average and worst frame in
@@ -654,7 +611,7 @@ namespace
 				a.music_files[*a.music_index].stem().string(), format_time(a.music->position()),
 				format_time(a.music->length()), a.music->paused() ? " (paused)" : "");
 		}
-		SDL_SetWindowTitle(a.window, title.c_str());
+		SDL_SetWindowTitle(a.window(), title.c_str());
 	}
 
 	void show_texture(app& a, std::size_t index)
@@ -1193,13 +1150,12 @@ namespace
 	// (custom bit 0x1000: Learn_10's portal, node 77) stayed asleep.
 	void update_game_camera_visibility(app& a)
 	{
-		if(!a.live || !a.camera_super_object || !a.window)
+		if(!a.live || !a.camera_super_object || !a.window())
 			return;
 		auto placed = openrayman::game::global_placement(*a.live, a.camera_super_object);
 		if(!placed)
 			return;
-		int w = 0, h = 0;
-		SDL_GetWindowSizeInPixels(a.window, &w, &h);
+		const auto [w, h] = a.device.drawable_size();
 		glm::vec3 eye(placed->m[0][3], placed->m[1][3], placed->m[2][3]);
 		glm::vec3 back(-placed->m[0][1], -placed->m[1][1], -placed->m[2][1]);
 		glm::vec3 top(placed->m[0][2], placed->m[1][2], placed->m[2][2]);
@@ -2248,7 +2204,7 @@ namespace
 			}
 			openrayman::game::install_save_handlers(*a.vm, files, header, tree, a.game->data_dir().parent_path(), a.saves);
 			if(a.input) a.cutscene_skip.bind(*a.vm, *a.input, files);
-			if(a.name_input_active) SDL_StopTextInput(a.window);
+			if(a.name_input_active) SDL_StopTextInput(a.window());
 			a.name_input_active = false; a.menu_controller = 0;
 			a.options_ui = {};
 			a.menu_back = {};
@@ -2276,8 +2232,8 @@ namespace
 					bool naming = a.playing && !a.saves->confirmation && game::menu_name_screen(vm, controller);
 					if(naming != a.name_input_active) {
 						a.name_input_active = naming;
-						if(naming) { a.typed_name.clear(); a.name_input_started = false; SDL_StartTextInput(a.window); }
-						else SDL_StopTextInput(a.window);
+						if(naming) { a.typed_name.clear(); a.name_input_started = false; SDL_StartTextInput(a.window()); }
+						else SDL_StopTextInput(a.window());
 					}
 					auto& m = vm.memory();
 					const auto actor = m.u32(self + 4), brain = m.u32(actor + 0xC), mind = m.u32(brain);
@@ -2305,7 +2261,7 @@ namespace
 						a.options_ui.desktop_display = false;
 #else
 						int count = 0;
-						if(auto modes = SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(a.window), &count)) {
+						if(auto modes = SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(a.window()), &count)) {
 							for(int i = 0; i < count; ++i) {
 								game::options_page::display_mode mode{modes[i]->w, modes[i]->h, int(std::lround(modes[i]->refresh_rate * 1000))};
 								if(std::ranges::find(a.options_ui.modes, mode) == a.options_ui.modes.end()) a.options_ui.modes.push_back(mode);
@@ -2342,7 +2298,7 @@ namespace
 									if(previous.language != a.options.language && !game::write_language(game::save_root(), vm.language))
 										a.options_ui.error = game::ui_text(game::ui_key::save_error,vm.language);
 									if(!display_ok) a.options_ui.error = game::ui_text(game::ui_key::display_error,vm.language);
-									a.vsync = app::vsync_mode(a.options.vsync); apply_vsync(a);
+									a.vsync = vsync_mode(a.options.vsync); a.device.set_vsync(a.vsync);
 									a.fps_limit = a.options.fps; a.next_frame_ns = 0;
 									a.loading_screens = a.options.loading_screens;
 									if(previous.visual_improvements != a.options.visual_improvements)
@@ -2549,7 +2505,7 @@ namespace
 			update_actors(a);
 			a.screen_font_actor = game::screen_slot_font_actor(files);
 			a.dialog_memory = std::make_unique<memory_image>(std::move(files.memory));
-			a.dialog_overlay = std::make_unique<dialog_renderer>(*a.dialog_memory, a.archives, a.api);
+			a.dialog_overlay = std::make_unique<dialog_renderer>(*a.dialog_memory, a.archives, a.device.shader_api());
 			SDL_Log("%s: %zu meshes, %zu triangles, %zu textures (%zu missing), %llu ms", levels[index].c_str(),
 				a.level_stats.meshes, a.level_stats.triangles, a.level_stats.textures, a.level_stats.missing_textures,
 				static_cast<unsigned long long>(SDL_GetTicks() - start));
@@ -2601,7 +2557,7 @@ namespace
 			a.sound_gain = 1;
 			a.sound_held = false;
 			a.archives = std::move(archives);
-			a.loading = std::make_unique<loading_screen>(a.archives, a.api);
+			a.loading = std::make_unique<loading_screen>(a.archives, a.device.shader_api());
 			a.loading_at = app::loading_phase::none;
 			a.textures = std::move(textures);
 			a.music_files = a.game->music_files();
@@ -2643,49 +2599,15 @@ namespace
 		if(a.picking)
 			return;
 		a.picking = true;
-		SDL_ShowOpenFolderDialog(&folder_picked, &a, a.window, nullptr, false);
+		SDL_ShowOpenFolderDialog(&folder_picked, &a, a.window(), nullptr, false);
 	}
 
-	bool create_context(app& a)
+	void make_capture_opaque(SDL_Surface& surface)
 	{
-		// Desktop GL 3.3 core everywhere except mobile, which gets OpenGL ES 3.0.
-#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
-		const gl::api attempts[] = { gl::api::gles30 };
-#else
-		const gl::api attempts[] = { gl::api::desktop_gl33, gl::api::gles30 };
-#endif
-		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-		for(gl::api api : attempts)
-		{
-			if(api == gl::api::desktop_gl33)
-			{
-				SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-				SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-				SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-			}
-			else
-			{
-				SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-				SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-				SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-			}
-
-			a.context = SDL_GL_CreateContext(a.window);
-			if(!a.context)
-				continue;
-
-			int loaded = api == gl::api::desktop_gl33
-				? gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress))
-				: gladLoadGLES2(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress));
-			if(loaded)
-			{
-				a.api = api;
-				return true;
-			}
-			SDL_GL_DestroyContext(a.context);
-			a.context = nullptr;
-		}
-		return false;
+		// The window shows colour only, regardless of the alpha that each pass wrote.
+		auto* bytes = static_cast<std::uint8_t*>(surface.pixels);
+		for(int i = 3; i < surface.h * surface.pitch; i += 4)
+			bytes[i] = 255;
 	}
 
 	void draw(app& a)
@@ -2708,9 +2630,8 @@ namespace
 			if(a.recording.active())
 				a.recording.frames << block;
 		}
-		int w = 0, h = 0;
-		SDL_GetWindowSizeInPixels(a.window, &w, &h);
-		glViewport(0, 0, w, h);
+		const auto size = a.device.begin_frame();
+		const auto [w, h] = size;
 		bool level_view = a.game && a.mode == app::view::level;
 		// What the level view shows: the fly camera normally, and while the scripts run the game's own
 		// camera, which move_camera publishes as its super object's global transform (eye at +4, its
@@ -2737,15 +2658,10 @@ namespace
 			glm::vec3 sky(0.43f, 0.59f, 0.78f);
 			if(auto background = a.level->background(eye))
 				sky = *background;
-			glClearColor(sky.r, sky.g, sky.b, 1.0f);
+			a.device.clear_frame(sky.r, sky.g, sky.b);
 		}
 		else
-			glClearColor(0.08f, 0.08f, 0.1f, 1.0f);
-		// The clear only touches what the masks allow: a pass that left depth writes off would keep
-		// last frame's depth.
-		glDepthMask(GL_TRUE);
-		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+			a.device.clear_frame(0.08f, 0.08f, 0.1f);
 
 		if(level_view && w > 0 && h > 0)
 		{
@@ -2757,7 +2673,8 @@ namespace
 			glm::mat4 view = glm::lookAt(eye, eye + forward, up);
 			{
 				game::profiler::scope timed(game::profiler::zone::draw);
-				begin_gpu_timer(a);
+				if(game::profiler::enabled())
+					game::profiler::add(game::profiler::zone::gpu, a.device.begin_gpu_timer());
 				light override_light;
 				const light* override_fog = nullptr;
 				if(a.vm && a.vm->fog_override().enabled)
@@ -2771,7 +2688,7 @@ namespace
 					override_fog = &override_light;
 				}
 				a.level->draw(view, projection, override_fog, override_fog ? std::max(a.vm->fog_override().infinite, override_light.far) : 0.0f);
-				end_gpu_timer(a);
+				a.device.end_gpu_timer();
 			}
 			if(a.scripts && !a.playing)
 			{
@@ -2974,16 +2891,10 @@ namespace
 			}
 		if(screenshot && a.benchmark_frames <= 1)
 		{
-			SDL_Surface* surface = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ABGR8888);
-			glPixelStorei(GL_PACK_ALIGNMENT, 1);
-			glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, surface->pixels);
-			SDL_FlipSurface(surface, SDL_FLIP_VERTICAL); // GL reads bottom-up
-			// The window shows colour only; the framebuffer's alpha is whatever the passes wrote
-			// (solid surfaces leave it at their own alpha), so make the saved picture opaque.
-			auto* bytes = static_cast<std::uint8_t*>(surface->pixels);
-			for(int i = 3; i < w * h * 4; i += 4)
-				bytes[i] = 255;
-			if(!SDL_SaveBMP(surface, screenshot->string().c_str()))
+			SDL_Surface* surface = a.device.read_rgba8(size);
+			if(surface)
+				make_capture_opaque(*surface);
+			if(!surface || !SDL_SaveBMP(surface, screenshot->string().c_str()))
 				SDL_Log("Could not save screenshot: %s", SDL_GetError());
 			SDL_DestroySurface(surface);
 		}
@@ -2992,34 +2903,23 @@ namespace
 		{
 			// A quarter-size picture every 4 ticks, named by tick, to line up with frames.txt.
 			a.recording.last_picture = a.tick;
-			SDL_Surface* full = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ABGR8888);
-			SDL_Surface* small = SDL_CreateSurface(w / 4, h / 4, SDL_PIXELFORMAT_ABGR8888);
+			SDL_Surface* full = a.device.read_rgba8(size);
+			SDL_Surface* small = SDL_CreateSurface(w / 4, h / 4, SDL_PIXELFORMAT_RGBA32);
 			if(full && small)
 			{
-				glPixelStorei(GL_PACK_ALIGNMENT, 1);
-				glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, full->pixels);
-				SDL_FlipSurface(full, SDL_FLIP_VERTICAL);
 				SDL_BlitSurfaceScaled(full, nullptr, small, nullptr, SDL_SCALEMODE_LINEAR);
-				auto* bytes = static_cast<std::uint8_t*>(small->pixels);
-				for(int i = 3; i < small->h * small->pitch; i += 4)
-					bytes[i] = 255;
+				make_capture_opaque(*small);
 				SDL_SaveBMP(small, (a.recording.folder / std::format("tick{}.bmp", a.tick)).string().c_str());
 			}
 			SDL_DestroySurface(full);
 			SDL_DestroySurface(small);
 		}
 		if(a.recording.active())
-		{
 			// A small red square in the top right corner while recording (not in the pictures).
-			glEnable(GL_SCISSOR_TEST);
-			glScissor(w - 28, h - 28, 16, 16);
-			glClearColor(0.9f, 0.1f, 0.1f, 1.0f);
-			glClear(GL_COLOR_BUFFER_BIT);
-			glDisable(GL_SCISSOR_TEST);
-		}
+			a.device.clear_colour_rect(w - 28, h - 28, 16, 16, 0.9f, 0.1f, 0.1f);
 		draw_profile(a, w, h);
 		game::profiler::scope timed(game::profiler::zone::swap);
-		SDL_GL_SwapWindow(a.window);
+		a.device.present();
 	}
 
 	// F10: start or stop a debug recording (see app::debug_recording; docs/TESTING.md).
@@ -3108,20 +3008,18 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			if(std::sscanf(argv[n + 1], "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
 			{ window_width = w; window_height = h; }
 		}
-	a->window = SDL_CreateWindow("OpenRayman", window_width, window_height, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-	if(!a->window || !create_context(*a))
+	if(!a->device.open("OpenRayman", window_width, window_height))
 	{
 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenRayman",
 			("Could not create an OpenGL 3.3 or OpenGL ES 3.0 window. Make sure your graphics drivers are up to date.\n\n"
 				+ std::string(SDL_GetError())).c_str(), nullptr);
 		return SDL_APP_FAILURE;
 	}
-	SDL_Log("OpenGL: %s / %s", glGetString(GL_VERSION), glGetString(GL_RENDERER));
 
 	try
 	{
-		a->program = gl::create_program(a->api, vertex_shader, fragment_shader);
-		a->text_program = gl::create_program(a->api, vertex_shader, text_fragment_shader);
+		a->program = gl::create_program(a->device.shader_api(), vertex_shader, fragment_shader);
+		a->text_program = gl::create_program(a->device.shader_api(), vertex_shader, text_fragment_shader);
 	}
 	catch(const std::exception& e)
 	{
@@ -3134,7 +3032,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	glGenVertexArrays(1, &a->vao);
 	try
 	{
-		a->level = std::make_unique<level_renderer>(a->api);
+		a->level = std::make_unique<level_renderer>(a->device.shader_api());
 	}
 	catch(const std::exception& e)
 	{
@@ -3150,7 +3048,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 		if(value == "0" || value == "1")
 			a->options.visual_improvements = value == "1";
 	}
-	a->vsync = app::vsync_mode(a->options.vsync);
+	a->vsync = vsync_mode(a->options.vsync);
 	a->fps_limit = a->options.fps;
 	a->loading_screens = a->options.loading_screens;
 
@@ -3191,7 +3089,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 		else if(arg == "--vsync") // on (default: adaptive where offered), strict or off; F9 cycles
 		{
 			std::string mode = argv[n + 1];
-			a->vsync = mode == "off" ? app::vsync_mode::off : mode == "strict" ? app::vsync_mode::strict : app::vsync_mode::on;
+			a->vsync = mode == "off" ? vsync_mode::off : mode == "strict" ? vsync_mode::strict : vsync_mode::on;
 		}
 		else if(arg == "--fps-limit") // frames per second, 0 for none
 			a->fps_limit = std::max(0, int(std::strtol(argv[n + 1], nullptr, 10)));
@@ -3336,9 +3234,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	a->options.loading_screens = a->loading_screens;
 	if(!apply_display(*a)) {
 		SDL_Log("Saved display mode unavailable; using a window");
-		a->options.fullscreen = 0; SDL_SetWindowFullscreen(a->window, false);
+		a->options.fullscreen = 0; SDL_SetWindowFullscreen(a->window(), false);
 	}
-	apply_vsync(*a);
+	a->device.set_vsync(a->vsync);
 	if(const char* log = std::getenv("OPENRAYMAN_PROFILE"))
 	{
 		a->profile_log.open(fs::path(reinterpret_cast<const char8_t*>(log)));
@@ -3467,16 +3365,16 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 			}
 			if(event->key.key == SDLK_F9 && !event->key.repeat)
 			{
-				a.vsync = a.vsync == app::vsync_mode::on ? app::vsync_mode::strict : a.vsync == app::vsync_mode::strict ? app::vsync_mode::off : app::vsync_mode::on;
+				a.vsync = a.vsync == vsync_mode::on ? vsync_mode::strict : a.vsync == vsync_mode::strict ? vsync_mode::off : vsync_mode::on;
 				a.options.vsync = int(a.vsync);
 				if(!game::write_options(game::save_root(), a.options)) SDL_Log("Could not save engine settings");
-				apply_vsync(a);
+				a.device.set_vsync(a.vsync);
 				return SDL_APP_CONTINUE;
 			}
 			if(a.mode == app::view::level && event->key.key == SDLK_TAB && !event->key.repeat)
 			{
 				a.playing = !a.playing && a.input;
-				if(!a.playing && a.name_input_active) { SDL_StopTextInput(a.window); a.name_input_active = false; }
+				if(!a.playing && a.name_input_active) { SDL_StopTextInput(a.window()); a.name_input_active = false; }
 				if(a.input)
 					a.input->release_all();
 				a.actor_note = a.playing ? "playing: keys go to the game, Tab to fly" : "flying";
@@ -3588,7 +3486,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 				case SDLK_SPACE: if(a.mode == app::view::textures && a.music && a.music_index) { a.music->set_paused(!a.music->paused()); update_title(a); } break;
 				case SDLK_O: pick_folder(a); break;
 				case SDLK_F11:
-					SDL_SetWindowFullscreen(a.window, !(SDL_GetWindowFlags(a.window) & SDL_WINDOW_FULLSCREEN));
+					SDL_SetWindowFullscreen(a.window(), !(SDL_GetWindowFlags(a.window()) & SDL_WINDOW_FULLSCREEN));
 					break;
 			}
 			break;
@@ -3605,7 +3503,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 			if(a.mode == app::view::level && event->button.button == SDL_BUTTON_RIGHT)
 			{
 				a.looking = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-				SDL_SetWindowRelativeMouseMode(a.window, a.looking);
+				SDL_SetWindowRelativeMouseMode(a.window(), a.looking);
 			}
 			break;
 
@@ -3637,7 +3535,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 			break;
 		case SDL_EVENT_FINGER_MOTION:
 			if(a.menu_finger == event->tfinger.fingerID) {
-				int w=0,h=0; SDL_GetWindowSize(a.window,&w,&h);
+				int w=0,h=0; SDL_GetWindowSize(a.window(),&w,&h);
 				if(std::hypot((event->tfinger.x-a.finger_x)*w,(event->tfinger.y-a.finger_y)*h)>12) a.finger_moved = true;
 			}
 			break;
@@ -3647,7 +3545,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 		case SDL_EVENT_FINGER_UP:
 			if(menu_open(a)) {
 				if(a.menu_finger == event->tfinger.fingerID && !a.finger_moved) {
-					int w=0,h=0; SDL_GetWindowSize(a.window,&w,&h);
+					int w=0,h=0; SDL_GetWindowSize(a.window(),&w,&h);
 					point_menu(a,event->tfinger.x*w,event->tfinger.y*h,true);
 				}
 				a.menu_finger.reset(); break;
@@ -3857,8 +3755,4 @@ void SDL_AppQuit(void* appstate, SDL_AppResult)
 		return;
 	close_pads(*a);
 	a->music.reset();
-	if(a->context)
-		SDL_GL_DestroyContext(a->context);
-	if(a->window)
-		SDL_DestroyWindow(a->window);
 }

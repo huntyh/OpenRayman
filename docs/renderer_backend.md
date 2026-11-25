@@ -197,6 +197,14 @@ The counts below are existing client expressions. Estimates are proposed enginee
 
 Use the #170 method (commit `b4ed10f` records a matching frame hash with Visual improvements off). Build with `OPENRAYMAN_GAME_DIR` set to the installed game. Record the effective default depth and colour formats during the frame/context migration. SDL's actual attributes can differ from the requests, and a format change can affect shadow and blend results. [SDL GL window attributes](https://wiki.libsdl.org/SDL3/SDL_GL_SetAttribute)
 
+Renderer backend step 2 (card #176, frame and context ownership in migration row 1) is implemented in
+[`gl_device`](../src/renderer/gl_device.h). It owns the SDL window and GL context, drawable viewport
+and clears, swap interval, presentation, GPU timer queries and top-down RGBA8 readback. The app
+releases its renderer resources before the device and handles BMP encoding and recording scale.
+All 44 release BMPs matched byte for byte on desktop GL (RTX 3090, driver 621.35). The drawable
+reported 8 bits per RGBA channel and 24 depth bits. Interactive resize, fullscreen, vsync and
+capture checks are pending.
+
 ### Baseline
 
 After a release build, run the following with Python 3 and Pillow installed:

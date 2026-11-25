@@ -36,7 +36,16 @@ namespace openrayman::gl
 	GLuint create_program(api api, const std::string& vertex_source, const std::string& fragment_source)
 	{
 		GLuint vs = compile(GL_VERTEX_SHADER, header(api) + vertex_source);
-		GLuint fs = compile(GL_FRAGMENT_SHADER, header(api) + fragment_source);
+		GLuint fs;
+		try
+		{
+			fs = compile(GL_FRAGMENT_SHADER, header(api) + fragment_source);
+		}
+		catch(...)
+		{
+			glDeleteShader(vs);
+			throw;
+		}
 		GLuint program = glCreateProgram();
 		glAttachShader(program, vs);
 		glAttachShader(program, fs);
