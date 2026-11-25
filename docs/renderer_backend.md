@@ -411,10 +411,64 @@ Learn_10 collision-overlay capture at 5 s differed at 5,018 pixels. With 4x
 MSAA and Visual improvements on, Menu differed at 31,567 pixels, with 2,194 above
 16, concentrated on foliage cut-outs and geometry edges.
 
-GLES and Android remain to be tested on their intended hardware. This prototype
-still allocates separate images, uses host-visible memory for static geometry and
-waits for each texture upload batch. Load time, CPU and GPU frame times, Vulkan GPU
-timers and swapchain lifecycle testing on other drivers remain open.
+GLES and Android remain to be tested on their intended hardware. The prototype
+still allocates separate images and uses host-visible memory for static geometry.
+
+### Stage 3: GPU timing and texture uploads
+
+F8 and `OPENRAYMAN_PROFILE` use the existing `gpu` zone for level draws. Vulkan
+brackets those draws with two timestamps in each frame slot's query pool. When
+reusing the slot, it reads the results after the existing frame fence wait,
+without a query wait. The tick difference wraps at the selected graphics queue's
+`timestampValidBits` and is converted to nanoseconds with `timestampPeriod`.
+A queue with zero valid bits yields no GPU samples.
+[Vulkan timestamp queries](https://docs.vulkan.org/spec/latest/chapters/queries.html#queries-timestamps)
+
+Texture creation packs mip data into mapped 8 MiB staging chunks, with bigger
+chunks for individual textures as needed. Before the first draw that can sample
+the textures, one command buffer transitions the pending images to transfer
+destinations, copies their mip levels and transitions them to shader-read
+layout. The copies and draws share one graphics submission and frame fence,
+which protects the staging and retired textures. This covers level loads,
+the loading screen, the texture browser and lazy HUD textures.
+
+#### Release measurements on Windows (GeForce RTX 3090)
+
+Each entry is the median of seven launches after one warm-up per level and
+backend. The same 1600x1200 `--time 0 --screenshot` run was used for both stages,
+with fresh save directories and Visual improvements off. The level log ends at
+the end of level preparation, before the final texture transfers and first
+draw. The first BMP time starts at process launch and includes device setup,
+the first draw, and screenshot readback.
+
+| Level | Backend | Level log before (ms) | Level log after (ms) | First BMP before (ms) | First BMP after (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Learn_10 | OpenGL | 383 | 415 | 1,383 | 1,455 |
+| Learn_10 | Vulkan | 416 | 358 | 1,798 | 1,783 |
+| Jail_20 | OpenGL | 349 | 394 | 1,302 | 1,428 |
+| Jail_20 | Vulkan | 382 | 338 | 1,632 | 1,686 |
+
+Vulkan's logged preparation fell by 58 ms in Learn_10 and 44 ms in Jail_20.
+The first BMP was 15 ms earlier in Learn_10 and 54 ms later in Jail_20. OpenGL
+startup varied between runs as well.
+
+For the Learn_10 GPU zone, `--time 1 --vsync strict --screenshot` with
+`OPENRAYMAN_BENCHMARK_FRAMES=900` and `OPENRAYMAN_PROFILE` repeats the frozen
+frame and exits automatically. After omitting the first CSV reporting window,
+the frame-weighted averages were 0.186 ms on OpenGL (561 frames) and 0.124 ms on
+Vulkan (821 frames). The worst samples were 3.138 ms and 0.152 ms respectively.
+
+The 1600x1200 release captures with Visual improvements off were byte-identical
+before and after on each backend for Learn_10 at 1 s, its fixed waterfall view at
+2 s, and Menu at 3 s. The OpenGL captures also matched the Stage 2 reference BMPs.
+The Vulkan browser and loading preview also matched their Stage 2 captures. A
+300-frame Vulkan debug capture at 4x MSAA produced GPU samples. The Khronos
+validation layer was unavailable on this machine. Stage 3 captures and CSVs
+are in `%TEMP%\openrayman-vulkan180c`.
+
+Each pending or in-flight batch holds its full mip data until its frame fence
+signals, with some unused space at the end of staging chunks. Devices with
+less host-visible memory and drivers on other platforms still need validation.
 
 ### Vulkan design notes
 

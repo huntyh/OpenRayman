@@ -86,8 +86,8 @@ namespace openrayman
 		void set_level_view_projection(const glm::mat4& value) const override;
 		void set_level_well(const glm::vec4& value) const override;
 		void set_level_lights(const level_light_parameters& lights) const override;
-		std::chrono::nanoseconds begin_gpu_timer() override { return {}; }
-		void end_gpu_timer() override {}
+		std::chrono::nanoseconds begin_gpu_timer() override;
+		void end_gpu_timer() override;
 
 	private:
 		struct state;

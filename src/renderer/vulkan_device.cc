@@ -61,7 +61,8 @@ namespace openrayman
 		X(CmdPipelineBarrier) X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdClearAttachments) \
 		X(CmdSetViewport) X(CmdSetScissor) X(CmdBindPipeline) X(CmdBindDescriptorSets) \
 		X(CmdPushConstants) X(CmdBindVertexBuffers) X(CmdBindIndexBuffer) X(CmdDrawIndexed) X(CmdDraw) X(CmdCopyBufferToImage) \
-		X(CmdCopyImageToBuffer) X(CmdCopyImage)
+		X(CmdCopyImageToBuffer) X(CmdCopyImage) \
+		X(CreateQueryPool) X(DestroyQueryPool) X(GetQueryPoolResults) X(CmdResetQueryPool) X(CmdWriteTimestamp)
 		template<class T>
 		T vk_info(VkStructureType type)
 		{
@@ -198,6 +199,17 @@ namespace openrayman
 			std::uint32_t levels{};
 			std::uint64_t upload_batch{};
 		};
+		struct texture_upload
+		{
+			VkImage image{};
+			VkBuffer staging{};
+			std::vector<VkBufferImageCopy> copies;
+		};
+		struct upload_storage
+		{
+			std::vector<buffer> staging;
+			std::vector<texture> retired;
+		};
 		struct slice
 		{
 			VkBuffer handle{};
@@ -214,6 +226,10 @@ namespace openrayman
 			VkCommandBuffer command{};
 			VkSemaphore acquired{};
 			VkFence complete{};
+			VkCommandBuffer prepare{};
+			VkQueryPool timestamps{};
+			bool timestamps_written{}, timestamps_pending{};
+			upload_storage uploads;
 			std::vector<buffer> arena;
 			std::size_t chunk{};
 			VkDeviceSize offset{};
@@ -263,13 +279,14 @@ namespace openrayman
 		std::array<frame, 2> frames;
 		std::size_t next_frame{};
 		frame* current{};
-		VkCommandPool upload_pool{};
-		VkCommandBuffer upload_command{};
-		VkFence upload_complete{};
-		std::vector<buffer> upload_staging;
-		std::vector<texture> upload_retired;
+		std::uint32_t timestamp_bits{};
+		float timestamp_period{};
+		std::chrono::nanoseconds gpu_time{};
+		bool timing{};
+		upload_storage pending_uploads;
+		std::vector<texture_upload> texture_uploads;
 		std::uint64_t upload_batch = 1;
-		VkDeviceSize upload_bytes{};
+		VkDeviceSize upload_offset{};
 
 		VkSwapchainKHR swapchain{};
 		VkExtent2D extent{};
@@ -320,9 +337,9 @@ namespace openrayman
 		void begin_commands(VkCommandBuffer command);
 		void submit(bool present);
 		void wait(VkFence fence);
-		void command_pool(VkCommandPool& pool, VkCommandBuffer& command);
+		void create_frame_commands(frame& frame);
 		VkSemaphore semaphore();
-		VkFence fence(VkFenceCreateFlags flags = 0);
+		VkFence fence(VkFenceCreateFlags flags);
 		void transition(VkCommandBuffer command, VkImage pixels, VkImageLayout old_layout, VkImageLayout new_layout,
 			VkPipelineStageFlags from, VkPipelineStageFlags to, VkAccessFlags previous, VkAccessFlags next,
 			std::uint32_t levels = 1);
@@ -341,7 +358,9 @@ namespace openrayman
 		void retire(texture& tex);
 		void retire(buffer& data);
 		void create_sampling(texture& tex, VkImageView view);
-		void flush_texture_uploads();
+		void record_texture_uploads(VkCommandBuffer command);
+		void release(upload_storage& uploads);
+		std::chrono::nanoseconds read_gpu_time(frame& frame);
 		slice arena_slice(VkDeviceSize size, VkDeviceSize alignment);
 		slice stream(std::span<const std::byte> bytes);
 		void bind_uniforms();
@@ -365,14 +384,13 @@ namespace openrayman
 				for(auto& chunk : frame.arena) release(chunk);
 				for(auto& data : frame.retired_buffers) release(data);
 				for(const auto pipeline : frame.retired_pipelines) vk.DestroyPipeline(device, pipeline, nullptr);
+				release(frame.uploads);
+				if(frame.timestamps) vk.DestroyQueryPool(device, frame.timestamps, nullptr);
 				if(frame.complete) vk.DestroyFence(device, frame.complete, nullptr);
 				if(frame.acquired) vk.DestroySemaphore(device, frame.acquired, nullptr);
 				if(frame.pool) vk.DestroyCommandPool(device, frame.pool, nullptr);
 			}
-			if(upload_complete) vk.DestroyFence(device, upload_complete, nullptr);
-			if(upload_pool) vk.DestroyCommandPool(device, upload_pool, nullptr);
-			for(auto& staging : upload_staging) release(staging);
-			for(auto& tex : upload_retired) release(tex);
+			release(pending_uploads);
 			for(const auto module : modules)
 				if(module) vk.DestroyShaderModule(device, module, nullptr);
 			for(const auto pool : descriptor_pools)
@@ -543,6 +561,8 @@ namespace openrayman
 				selected = properties;
 				depth_format = candidate_depth;
 				graphics_family = draw_family;
+				timestamp_bits = families[draw_family].timestampValidBits;
+				timestamp_period = properties.limits.timestampPeriod;
 				present_family = show_family;
 			}
 		}
@@ -585,12 +605,17 @@ namespace openrayman
 	{
 		for(auto& frame : frames)
 		{
-			command_pool(frame.pool, frame.command);
+			create_frame_commands(frame);
 			frame.acquired = semaphore();
 			frame.complete = fence(VK_FENCE_CREATE_SIGNALED_BIT);
+			if(timestamp_bits)
+			{
+				auto query = vk_info<VkQueryPoolCreateInfo>(VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO);
+				query.queryType = VK_QUERY_TYPE_TIMESTAMP;
+				query.queryCount = 2;
+				check(vk.CreateQueryPool(device, &query, nullptr, &frame.timestamps), "create Vulkan timestamp queries");
+			}
 		}
-		command_pool(upload_pool, upload_command);
-		upload_complete = fence();
 		const VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
 			VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
 		auto layout = vk_info<VkDescriptorSetLayoutCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
@@ -1015,8 +1040,18 @@ namespace openrayman
 
 	void vulkan_device::state::submit(bool present)
 	{
-		flush_texture_uploads();
 		auto& frame = *current;
+		const bool upload = !texture_uploads.empty();
+		const bool prepare = upload || frame.timestamps_written;
+		if(prepare)
+		{
+			begin_commands(frame.prepare);
+			if(frame.timestamps_written)
+				vk.CmdResetQueryPool(frame.prepare, frame.timestamps, 0, 2);
+			if(upload)
+				record_texture_uploads(frame.prepare);
+			check(vk.EndCommandBuffer(frame.prepare), "end Vulkan frame preparation commands");
+		}
 		check(vk.EndCommandBuffer(frame.command), "end Vulkan frame commands");
 		if(frame.offset)
 			for(std::size_t i = 0; i <= frame.chunk; ++i) flush(frame.arena[i]);
@@ -1027,12 +1062,24 @@ namespace openrayman
 		info.waitSemaphoreCount = acquire_pending ? 1 : 0;
 		info.pWaitSemaphores = &frame.acquired;
 		info.pWaitDstStageMask = &wait_stage;
-		info.commandBufferCount = 1;
-		info.pCommandBuffers = &frame.command;
+		const VkCommandBuffer commands[] = {frame.prepare, frame.command};
+		info.commandBufferCount = prepare ? 2 : 1;
+		info.pCommandBuffers = prepare ? commands : &frame.command;
 		info.signalSemaphoreCount = present ? 1 : 0;
 		info.pSignalSemaphores = &images[image_index].rendered;
 		check(vk.QueueSubmit(graphics, 1, &info, frame.complete), "submit Vulkan frame");
 		acquire_pending = false;
+		if(std::exchange(frame.timestamps_written, false))
+			frame.timestamps_pending = true;
+		if(upload)
+		{
+			// The draw and its texture copies share one submission and one completion fence.
+			assert(frame.uploads.staging.empty() && frame.uploads.retired.empty());
+			std::swap(pending_uploads, frame.uploads);
+			texture_uploads.clear();
+			upload_offset = 0;
+			++upload_batch;
+		}
 	}
 
 	void vulkan_device::state::wait(VkFence fence)
@@ -1040,17 +1087,20 @@ namespace openrayman
 		check(vk.WaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "wait for Vulkan fence");
 	}
 
-	void vulkan_device::state::command_pool(VkCommandPool& pool, VkCommandBuffer& command)
+	void vulkan_device::state::create_frame_commands(frame& frame)
 	{
 		auto info = vk_info<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
 		info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
 		info.queueFamilyIndex = graphics_family;
-		check(vk.CreateCommandPool(device, &info, nullptr, &pool), "create Vulkan command pool");
+		check(vk.CreateCommandPool(device, &info, nullptr, &frame.pool), "create Vulkan command pool");
 		auto allocate = vk_info<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
-		allocate.commandPool = pool;
-		allocate.commandBufferCount = 1;
+		allocate.commandPool = frame.pool;
 		allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-		check(vk.AllocateCommandBuffers(device, &allocate, &command), "allocate Vulkan command buffer");
+		allocate.commandBufferCount = 2;
+		VkCommandBuffer commands[2]{};
+		check(vk.AllocateCommandBuffers(device, &allocate, commands), "allocate Vulkan frame commands");
+		frame.prepare = commands[0];
+		frame.command = commands[1];
 	}
 
 	VkSemaphore vulkan_device::state::semaphore()
@@ -1242,7 +1292,7 @@ namespace openrayman
 		}
 		else if(tex.pixels.handle && tex.upload_batch == upload_batch)
 		{
-			auto& retired = upload_retired.emplace_back();
+			auto& retired = pending_uploads.retired.emplace_back();
 			retired = std::exchange(tex, {});
 		}
 		else
@@ -1384,66 +1434,105 @@ namespace openrayman
 			total += level.pixels.size();
 		}
 
-		// Bound staging memory during level loads. Frames submit any remaining uploads first.
-		constexpr VkDeviceSize upload_budget = 32 * 1024 * 1024;
-		if(upload_staging.size() >= 64 || upload_bytes + total > upload_budget)
-			flush_texture_uploads();
-		auto staging = make_buffer(total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 		texture result{};
 		try
 		{
 			const auto count = std::uint32_t(levels.size());
 			result.pixels = make_image(VK_FORMAT_R8G8B8A8_UNORM, {base.width, base.height}, count,
 				VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
-			for(std::size_t i = 0; i < levels.size(); ++i)
-				std::memcpy(static_cast<std::byte*>(staging.mapped) + copies[i].bufferOffset,
-					levels[i].pixels.data(), levels[i].pixels.size());
-			flush(staging);
 			result.sampling = sampler;
 			result.levels = count;
 			create_sampling(result, result.pixels.view);
-			if(upload_staging.empty())
+
+			// RGBA8 mip sizes keep every copy offset aligned to the four-byte texel size.
+			auto& chunks = pending_uploads.staging;
+			if(chunks.empty() || upload_offset + total > chunks.back().size)
 			{
-				check(vk.ResetCommandPool(device, upload_pool, 0), "reset Vulkan texture upload pool");
-				begin_commands(upload_command);
+				constexpr VkDeviceSize chunk_size = 8 * 1024 * 1024;
+				auto& chunk = chunks.emplace_back();
+				try
+				{
+					chunk = make_buffer(std::max(chunk_size, total), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+				}
+				catch(...)
+				{
+					chunks.pop_back();
+					throw;
+				}
+				upload_offset = 0;
 			}
-			upload_staging.push_back(staging);
-			staging = {};
-			upload_bytes += total;
+			const auto& staging = chunks.back();
+			for(std::size_t i = 0; i < levels.size(); ++i)
+			{
+				copies[i].bufferOffset += upload_offset;
+				std::memcpy(static_cast<std::byte*>(staging.mapped) + copies[i].bufferOffset,
+					levels[i].pixels.data(), levels[i].pixels.size());
+			}
+			texture_uploads.push_back({result.pixels.handle, staging.handle, std::move(copies)});
+			upload_offset += total;
 			result.upload_batch = upload_batch;
-			transition(upload_command, result.pixels.handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-				VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_ACCESS_TRANSFER_WRITE_BIT, count);
-			vk.CmdCopyBufferToImage(upload_command, upload_staging.back().handle, result.pixels.handle,
-				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, count, copies.data());
-			transition(upload_command, result.pixels.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-				VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, count);
 		}
 		catch(...)
 		{
-			release(staging);
 			release(result);
 			throw;
 		}
 		return result;
 	}
 
-
-	void vulkan_device::state::flush_texture_uploads()
+	void vulkan_device::state::record_texture_uploads(VkCommandBuffer command)
 	{
-		if(upload_staging.empty()) return;
-		check(vk.EndCommandBuffer(upload_command), "end Vulkan texture uploads");
-		check(vk.ResetFences(device, 1, &upload_complete), "reset Vulkan upload fence");
-		auto submit = vk_info<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
-		submit.commandBufferCount = 1;
-		submit.pCommandBuffers = &upload_command;
-		check(vk.QueueSubmit(graphics, 1, &submit, upload_complete), "submit Vulkan texture uploads");
-		wait(upload_complete);
-		for(auto& staging : upload_staging) release(staging);
-		upload_staging.clear();
-		for(auto& tex : upload_retired) release(tex);
-		upload_retired.clear();
-		upload_bytes = 0;
-		++upload_batch;
+		for(const auto& staging : pending_uploads.staging) flush(staging);
+		std::vector<VkImageMemoryBarrier> barriers;
+		barriers.reserve(texture_uploads.size());
+		for(const auto& upload : texture_uploads)
+		{
+			auto barrier = vk_info<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
+			barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+			barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+			barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+			barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			barrier.image = upload.image;
+			barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, std::uint32_t(upload.copies.size()), 0, 1};
+			barriers.push_back(barrier);
+		}
+		vk.CmdPipelineBarrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 0, nullptr, 0, nullptr, std::uint32_t(barriers.size()), barriers.data());
+		for(const auto& upload : texture_uploads)
+			vk.CmdCopyBufferToImage(command, upload.staging, upload.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+				std::uint32_t(upload.copies.size()), upload.copies.data());
+		for(auto& barrier : barriers)
+		{
+			barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+			barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+			barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+			barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		}
+		vk.CmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+			0, 0, nullptr, 0, nullptr, std::uint32_t(barriers.size()), barriers.data());
+	}
+
+	void vulkan_device::state::release(upload_storage& uploads)
+	{
+		for(auto& staging : uploads.staging) release(staging);
+		uploads.staging.clear();
+		for(auto& tex : uploads.retired) release(tex);
+		uploads.retired.clear();
+	}
+
+	std::chrono::nanoseconds vulkan_device::state::read_gpu_time(frame& frame)
+	{
+		if(!std::exchange(frame.timestamps_pending, false)) return {};
+		std::uint64_t ticks[2]{};
+		const auto status = vk.GetQueryPoolResults(device, frame.timestamps, 0, 2, sizeof(ticks), ticks,
+			sizeof(ticks[0]), VK_QUERY_RESULT_64_BIT);
+		if(status == VK_NOT_READY) return {};
+		check(status, "read Vulkan timestamps");
+		// Subtract modulo the counter width, including when the counter wraps.
+		const auto mask = UINT64_MAX >> (64 - timestamp_bits);
+		const auto elapsed = (ticks[1] - ticks[0]) & mask;
+		return std::chrono::duration_cast<std::chrono::nanoseconds>(
+			std::chrono::duration<double, std::nano>(double(elapsed) * timestamp_period));
 	}
 
 	void vulkan_device::state::create_sampling(texture& tex, VkImageView view)
@@ -1518,6 +1607,7 @@ namespace openrayman
 			if(!m->rebuild(size)) return {};
 		auto& frame = m->frames[m->next_frame];
 		m->wait(frame.complete);
+		m->release(frame.uploads);
 		for(auto& tex : frame.retired) m->release(tex);
 		frame.retired.clear();
 		frame.vertices.clear();
@@ -1542,6 +1632,8 @@ namespace openrayman
 		}
 		if(result == VK_SUBOPTIMAL_KHR) m->recreate = true;
 		else check(result, "acquire Vulkan swapchain image");
+		// The normal frame reuse wait already guarantees the previous samples are complete.
+		m->gpu_time = m->read_gpu_time(frame);
 		m->current = &frame;
 		m->acquire_pending = true;
 		m->target_ready = false;
@@ -1553,6 +1645,23 @@ namespace openrayman
 		m->params.extent = {float(m->extent.width), float(m->extent.height)};
 		m->begin_commands(frame.command);
 		return {int(m->extent.width), int(m->extent.height)};
+	}
+
+	std::chrono::nanoseconds vulkan_device::begin_gpu_timer()
+	{
+		auto& frame = *m->current;
+		if(!frame.timestamps) return {};
+		m->vk.CmdWriteTimestamp(frame.command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, frame.timestamps, 0);
+		m->timing = true;
+		return m->gpu_time;
+	}
+
+	void vulkan_device::end_gpu_timer()
+	{
+		if(!std::exchange(m->timing, false)) return;
+		auto& frame = *m->current;
+		m->vk.CmdWriteTimestamp(frame.command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, frame.timestamps, 1);
+		frame.timestamps_written = true;
 	}
 
 	void vulkan_device::clear_frame(float red, float green, float blue)
@@ -1611,6 +1720,7 @@ namespace openrayman
 				transfer, colour_stage, VK_ACCESS_TRANSFER_READ_BIT, colour_access);
 			m->submit(false);
 			m->wait(m->current->complete);
+			m->release(m->current->uploads);
 			if(!staging.coherent)
 			{
 				auto range = vk_info<VkMappedMemoryRange>(VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE);
