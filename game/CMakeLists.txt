@@ -16,6 +16,7 @@ add_library(openrayman_game STATIC
 	src/options.cc
 	src/particles.cc
 	src/profiler.cc
+	src/rumble.cc
 	src/saves.cc
 	src/screen_text.cc
 	src/ui_text.cc

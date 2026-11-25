@@ -9,6 +9,7 @@
 #include <openrayman/input.h>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/cutscene_skip.h>
+#include <openrayman/game/rumble.h>
 #include <openrayman/game/handlers.h>
 #include <openrayman/game/interpreter.h>
 #include <openrayman/game/input.h>
@@ -3827,6 +3828,92 @@ TEST_CASE("real data: Rayman's super object gets his family's bounding sphere (L
 	CHECK(m.f32(sphere + 12) == doctest::Approx(3.3f));
 }
 
+TEST_CASE("real data: Learn_10 rumble distinguishes a normal jump, high drop, hit and fatal hit")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Learn_10");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	const auto rayman = header.placements.at(0).super_object.address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree)));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	for(auto bit : game::first_visit_story_bits) REQUIRE(vm.set_story_bit(actors, bit));
+	REQUIRE(game::apply_first_visit_hand_over(m, vm, tree, "Learn_10", rayman));
+	game::input keys(m, read_input_actions(files));
+	for(int tick = 0; tick < 300; ++tick)
+	{
+		keys.step();
+		game::step(vm, actors);
+	}
+
+	int hold = 1, damage = 0;
+	bool drop = false;
+	SUBCASE("tap jump") {}
+	SUBCASE("hold jump") { hold = 70; }
+	SUBCASE("drop from 12 units up") { drop = true; }
+	SUBCASE("nonfatal hit") { damage = 2; }
+	SUBCASE("fatal hit") { damage = 30; }
+	const auto start = game::global_placement(m, rayman);
+	REQUIRE(start);
+	if(drop)
+	{
+		auto above = *start;
+		above.m[2][3] += 12;
+		game::set_global_placement(m, rayman, above);
+	}
+
+	const auto world = vm.super_object_of(header.fix_actors.at(2).address());
+	float impact = 0;
+	int landing_pulses = 0, hit_pulses = 0, death_pulses = 0;
+	if(damage)
+	{
+		// Seed the same collision mailbox as procedures 232..234 (0x469B30).
+		// The real Fix script reads the event and deducts HP itself.
+		const auto collision = m.u32(vm.actor_of(rayman) + 0x14);
+		REQUIRE(m.contains(collision + 0x65));
+		m.write<std::uint8_t>(collision + 0x64, 1);
+		m.write<std::uint8_t>(collision + 0x65, 10);
+		m.write<float>(collision + 0x5C, float(damage));
+	}
+	for(int tick = 0; tick < 180; ++tick)
+	{
+		keys.set_key(0x1E, !drop && !damage && tick < hold);
+		keys.step();
+		const auto before = game::sample_rumble(vm, rayman, world);
+		game::step(vm, actors);
+		impact = std::max(impact, vm.main_actor_landing_speed);
+		if(auto pulse = game::detect_rumble(before, game::sample_rumble(vm, rayman, world), vm.main_actor_landing_speed))
+		{
+			landing_pulses += pulse->moment == game::rumble_moment::landing;
+			hit_pulses += pulse->moment == game::rumble_moment::hit;
+			death_pulses += pulse->moment == game::rumble_moment::death;
+		}
+	}
+	if(!damage)
+	{
+		INFO("Downward impact speed: ", impact, " units/s");
+		CHECK(impact > 0);
+		CHECK((impact > game::landing_threshold) == drop);
+	}
+	CHECK(landing_pulses == int(drop));
+	CHECK(hit_pulses == int(damage == 2));
+	CHECK(death_pulses == int(damage == 30));
+}
+
 TEST_CASE("real data: Fairy Glade cage HUD uses chapter total and saved progress")
 {
 	auto dir = real_game_dir(); if(!dir) return;
@@ -3865,9 +3952,18 @@ TEST_CASE("real data: Fairy Glade cage HUD uses chapter total and saved progress
 		const auto normal = memory.u32(mind + 4);
 		vm.change_behaviour(normal, model.behaviours.at(behaviour).at.address(), false);
 	};
+	const auto rayman = vm.main_actor();
+	REQUIRE(vm.actor_of(rayman) == header.fix_actors.at(0).address());
+	REQUIRE(global == vm.super_object_of(header.fix_actors.at(2).address()));
+	const auto before = game::sample_rumble(vm, rayman, global);
 	vm.next_tick();
 	set_behaviour(13, 6);
 	vm.think(cage);
+	const auto after = game::sample_rumble(vm, rayman, global);
+	const auto pulse = game::detect_rumble(before, after, vm.main_actor_landing_speed);
+	REQUIRE(pulse);
+	CHECK(pulse->moment == game::rumble_moment::cage);
+	CHECK_FALSE(game::detect_rumble(after, after, 0));
 	CHECK(vm.get_variable(global, 5).as_int() == 1 + int(revisit));
 	set_behaviour(65, 1);
 	vm.think(hud);
@@ -4473,6 +4569,8 @@ TEST_CASE("real data: Fairy Glade deadly water returns Rayman to a playable stat
 	auto marker = tree.node(same_sector ? 25 : 35).at.address();
 	auto checkpoint_pose = game::global_placement(m, marker); REQUIRE(checkpoint_pose);
 	int health = 0; bool dying = false, returned = false;
+	int death_pulses = 0;
+	const auto world = vm.super_object_of(header.fix_actors.at(2).address());
 	const int final_tick = same_sector ? 700 : 550;
 	for(int tick = 0; tick < final_tick; ++tick)
 	{
@@ -4488,11 +4586,18 @@ TEST_CASE("real data: Fairy Glade deadly water returns Rayman to a playable stat
 			else
 				game::write_transform(m, rayman, {-19.467f, 194.857f, -5}, {0, 1, 0, -1, 0, 0, 0, 0, 1});
 		}
+		const auto before = game::sample_rumble(vm, rayman, world);
+		const bool restarting = vm.restart_requested;
 		keys.step(); game::step(vm, actors);
+		if(tick >= 400 && !restarting)
+			if(auto pulse = game::detect_rumble(before, game::sample_rumble(vm, rayman, world), vm.main_actor_landing_speed);
+				pulse && pulse->moment == game::rumble_moment::death)
+				++death_pulses;
 		if(tick >= 400 && vm.get_variable(rayman, 68).as_int() == 52) dying = true;
 		if(tick >= 400 && vm.restart_requested) returned = true;
 	}
 	CHECK(dying); CHECK(returned);
+	CHECK(death_pulses == 1);
 	CHECK(m.u8(standard + 0x21) == health - 2);
 	if(same_sector)
 	{

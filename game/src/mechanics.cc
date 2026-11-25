@@ -2219,6 +2219,11 @@ namespace openrayman::game
 			// bounces his push (var87) off it, which ends the portal hop against the tablet's wall.
 			std::uint32_t word = (landed || probe ? on_ground : 0) | (water ? in_water : 0) |
 				(on_wall ? against_wall : 0) | (ceiling ? against_ceiling : 0);
+			// Condition 27 (0x48A330) reads this ground bit. Take the downward speed from
+			// the move before floor resolution (0x43B337), which zeroes the reported speed.
+			if(vm && super_object == vm->main_actor() && landed && !stood_last_tick && !water &&
+				!external_placement && !lip_contact && asked[2] < 0.0f)
+				vm->main_actor_landing_speed = -asked[2] / dt;
 			// The same diagnostic at the point the contact is written, for every way of losing it:
 			// whether the floor search ran at all (collides flag, collision present, not climbing).
 			if(stood_last_tick && !(word & on_ground) && vm && super_object == vm->main_actor())

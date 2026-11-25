@@ -242,8 +242,10 @@ namespace openrayman::game
 		channel_draw& edit_channel_appearance(std::uint32_t actor, std::int16_t id) { return m_channel_draws[actor].parts[id]; }
 		void set_channels_hidden(std::uint32_t actor, bool hidden);
 		// Call once per tick (1/60 s), before the actors think.
+		float main_actor_landing_speed = 0.0f; // downward speed at new solid ground contact, this tick
 		void next_tick()
 		{
+			main_actor_landing_speed = 0.0f;
 			expire_channel_edits();
 			m_oxygen_refill_source = 0;
 			std::uint32_t before = m_clock;

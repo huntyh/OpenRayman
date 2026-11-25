@@ -254,6 +254,24 @@ If nothing happens when Steam is running, Steam Input has taken the controller: 
 disable Steam Input for this game, and start again. Our log (`SDL_Log`) prints "Gamepad 0: <name>"
 when a pad opens.
 
+## Controller rumble (card #102)
+
+Use a pad with vibration motors and the release build in `build/windows-release/bin`. Start
+`openrayman.exe --game "F:\Games\Rayman 2" --level Learn_10 --start new` and switch to playing
+with Tab if needed. In **Options → Game**, leave Rumble On at 50% for the first pass.
+
+- [ ] In the Woods of Light, jump in place with a tap and with the button held. Both landings
+      should be quiet. Drop from a tall ledge onto solid ground for a light tap that gets stronger
+      with a faster fall.
+- [ ] Shoot a cage that is still intact. Feel one medium pulse as it breaks.
+- [ ] Load into or start Bast_20 for the pirate fight. A nonfatal hit should feel like a sharp
+      jolt (150 ms). Dying, including in the Fairy Glade's deadly water, should give one
+      longer, stronger buzz (600 ms).
+- [ ] Press Start or Esc as a long buzz begins. It should stop immediately and stay quiet in
+      the menu. Check that loading screens and skipping a cutscene with held Enter or A are quiet.
+- [ ] Repeat a hit or high drop at 10% and 100%, then turn Rumble Off. Check that Off is quiet
+      and that both settings persist after relaunch.
+
 ## The main menu (Phase 4)
 
 Start `openrayman --game "F:\Games\Rayman 2" --level Menu` (release build), press Tab so the

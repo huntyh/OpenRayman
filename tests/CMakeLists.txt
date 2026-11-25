@@ -1,4 +1,5 @@
 add_executable(openrayman_tests
+	rumble_tests.cc
 	save_tests.cc
 	options_tests.cc
 	menu_tests.cc

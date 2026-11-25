@@ -78,6 +78,12 @@ save is active. Escape on the main menu still leaves it as before (user request,
 Not changed yet, candidates for later: the every-2/4/8/16-frames checks in scripts (keywords 2 to 5)
 are kept as the game has them, since changing their timing could change gameplay.
 
+## Controller
+
+| What | The game | OpenRayman | Since |
+| --- | --- | --- | --- |
+| Gamepad rumble | The PC game has no rumble. | Pads pulse when Rayman takes damage, dies, lands after a high fall, or breaks a cage. **Options → Game** has a rumble toggle and strength slider, saved in `openrayman.cfg` (default On at 50%). Menus, pause, loading screens and cutscene skips silence the motors. See [TESTING.md](TESTING.md) for the pad check (#102). | 4 |
+
 ## Sound
 
 | What | The game | OpenRayman | Since |

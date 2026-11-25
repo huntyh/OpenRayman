@@ -26,6 +26,7 @@
 #include <openrayman/game/options.h>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/cutscene_skip.h>
+#include <openrayman/game/rumble.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/handlers.h>
 #include <openrayman/game/dialog.h>
@@ -255,6 +256,9 @@ namespace
 			mutable bool start = false; // Start, fed as the Esc key
 		};
 		std::vector<pad_slot> pads;
+		std::uint32_t rumble_rayman = 0, rumble_world = 0;
+		Uint64 rumble_until = 0;
+		int rumble_priority = 0;
 		// --keys Up:60-200,A:100-110: keys held over script ticks, to replay input for screenshots.
 		struct held_key { std::uint8_t key; long from, to; };
 		std::vector<held_key> held_keys;
@@ -394,6 +398,42 @@ namespace
 	bool menu_open(const app& a)
 	{
 		return a.playing && a.vm && a.input && (a.menu_controller || a.vm->paused() || a.saves->confirmation || a.saves->question || a.saves->explaining);
+	}
+
+	bool rumble_allowed(const app& a)
+	{
+		return a.vm && a.rumble_rayman && a.vm->main_actor() == a.rumble_rayman &&
+			a.playing && a.animating && a.scripts && !a.screenshot && !a.silent_run &&
+			a.options.rumble && a.options.rumble_strength > 0 && !a.pads.empty() &&
+			!a.vm->paused() && !menu_open(a) && !a.options_ui.active &&
+			!a.cutscene_skip.running() && a.loading_at == app::loading_phase::none &&
+			(SDL_GetWindowFlags(a.window()) & SDL_WINDOW_INPUT_FOCUS);
+	}
+
+	void stop_rumble(app& a)
+	{
+		if(!a.rumble_until) return;
+		for(const auto& pad : a.pads)
+			if(pad.handle) SDL_RumbleGamepad(pad.handle, 0, 0, 0);
+		a.rumble_until = 0;
+	}
+
+	void play_rumble(app& a, game::rumble_event event)
+	{
+		const Uint64 now = SDL_GetTicks();
+		const int priority = game::rumble_priority(event.moment);
+		if(now < a.rumble_until && priority < a.rumble_priority) return;
+		const auto effect = game::scaled_rumble(event.moment, a.options.rumble_strength, event.intensity);
+		if(!effect.low && !effect.high) return;
+		bool started = false;
+		for(const auto& pad : a.pads)
+			if(pad.handle && SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad.handle), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false))
+				started |= SDL_RumbleGamepad(pad.handle, effect.low, effect.high, effect.milliseconds);
+		if(started)
+		{
+			a.rumble_until = now + effect.milliseconds;
+			a.rumble_priority = priority;
+		}
 	}
 
 	bool cutscene_skip_blocked(const app& a)
@@ -757,12 +797,16 @@ namespace
 		if(a.input)
 			a.input->release_pad(found->pad);
 		if(found->handle)
+		{
+			if(a.rumble_until) SDL_RumbleGamepad(found->handle, 0, 0, 0);
 			SDL_CloseGamepad(found->handle);
+		}
 		a.pads.erase(found);
 	}
 
 	void close_pads(app& a)
 	{
+		stop_rumble(a);
 		for(const app::pad_slot& p : a.pads)
 			if(p.handle)
 				SDL_CloseGamepad(p.handle);
@@ -1244,9 +1288,19 @@ namespace
 			if(skipping) a.animation_time += tick;
 			if(a.start_place && a.start_place_tick > 0 && a.tick == a.start_place_tick)
 				place_main_actor(a);
+			const bool check_rumble = rumble_allowed(a) && !a.vm->restart_requested;
+			const auto before = check_rumble ? game::sample_rumble(*a.vm, a.rumble_rayman, a.rumble_world) : game::rumble_sample{};
 			openrayman::game::step(*a.vm, a.thinkers, [](std::uint32_t self, const std::exception& e) {
 				SDL_Log("Script error, actor 0x%08X: %s", self, e.what());
 			});
+			if(!rumble_allowed(a))
+				stop_rumble(a);
+			else if(check_rumble)
+			{
+				const auto after = game::sample_rumble(*a.vm, a.rumble_rayman, a.rumble_world);
+				if(auto event = game::detect_rumble(before, after, a.vm->main_actor_landing_speed))
+					play_rumble(a, *event);
+			}
 			// Our choice (docs/IMPROVEMENTS.md): a level that opens with a cutscene starts with its bars already
 			// in. The bars' actor (the one calling procedure 314; Fix's world actor) grows its var60 by 0.4
 			// a millisecond towards 195 (var58, small bars) or 325.417 (var57, large) and clears the request
@@ -1909,6 +1963,8 @@ namespace
 		a.level_error.clear();
 		a.level_stats = {};
 		a.actor_note.clear();
+		stop_rumble(a);
+		a.rumble_rayman = a.rumble_world = 0;
 		a.cutscene_skip.reset();
 		try
 		{
@@ -2092,6 +2148,11 @@ namespace
 			a.live = std::make_unique<openrayman::game::live_memory>(files.memory);
 			std::uint32_t main_actor = header.main_actor ? header.main_actor->address() : 0;
 			a.vm = std::make_unique<openrayman::game::interpreter>(*a.live, main_actor);
+			// Fix's first actor is Rayman. The level-selected player can also be a menu actor.
+			if(!header.fix_actors.empty() && main_actor && a.vm->actor_of(main_actor) == header.fix_actors.front().address())
+				a.rumble_rayman = main_actor;
+			if(header.fix_actors.size() > 2)
+				a.rumble_world = a.vm->super_object_of(header.fix_actors[2].address());
 			a.vm->visual_improvements = a.options.visual_improvements;
 			a.vm->particles().richer_water = a.options.visual_improvements;
 			a.vm->set_oxygen_pickup_material(files.memory);
@@ -3292,6 +3353,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 			return SDL_APP_SUCCESS;
 
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
+			stop_rumble(a);
 			a.menu_finger.reset();
 			a.cutscene_skip.reset();
 			if(a.input)
@@ -3667,6 +3729,7 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 			}
 		};
 		follow_skip_music();
+		if(!rumble_allowed(a)) stop_rumble(a);
 		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out))
 		{
 			game::profiler::scope timed(game::profiler::zone::scripts);
@@ -3702,6 +3765,7 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 				a.loading_time = 0;
 			}
 		}
+		if(!rumble_allowed(a)) stop_rumble(a);
 		if(a.loading_at != app::loading_phase::in)
 			change_requested_level(a);
 		// The sound follows the picture: the old level fades to silence as it comes in, stays quiet

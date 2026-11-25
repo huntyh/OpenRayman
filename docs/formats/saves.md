@@ -58,6 +58,12 @@ Types 0 and 2 are signed/unsigned bytes; type 5 is signed 32-bit integer.
 | 191 | 1 | Global controller var20, type 0 |
 | 192 | 4 | Global controller var6, type 5 |
 
+The global controller's var46 is the overall freed-cage count. Its var5 is the chapter's
+freed-cage count. In our survey of the 70 GOG levels' scripts, 37 levels increment both in
+the same rule that sets the cage's story bit with procedure 351 (0x46FC60). The Learn_10
+cage at node 53 and Learn_30 cage at node 13 are examples. Rumble watches both increases
+so a chapter HUD count being initialized does not look like a cage break (#102).
+
 There are 55 registrations: three standard bytes, seven scalar variables, 45 story words.
 Story word `i` starts at `11 + 4*(44-i)`; bit numbers are one-based (`i*32 + bit-in-word + 1`).
 The requested seven scalar variables account for only eight bytes before and five after the
