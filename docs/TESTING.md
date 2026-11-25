@@ -221,10 +221,12 @@ Fixes that landed since the last look, each at its own spot:
 
 ## Finished-level revisit and dialog colours
 
-- [ ] Start `--game "F:\Games\Rayman 2" --level Learn_10` without `--start new`. Walk to the
-      Globox kids' cave: the scene should not start. Check the Lum locations and the final cage:
-      the collected Lums, freed Teensies and final cage should be absent; the HUD should show
-      5/5 Lums and 2/2 cages.
+- [ ] Start `--game "F:\Games\Rayman 2" --level Learn_10` with no start or save option. After
+      the opening, check for 0/5 Lums and 0/2 cages. Collect all five Lums, free both cages, and
+      finish the Teensie's exit sequence. In the Hall, the Woods door should show 5/5 and 2/2.
+      Press Down to select the Fairy Glade, advance Murfy's pages with Space, then press A to
+      enter. On a separate run, re-enter the Woods from the Hall and check that Rayman appears
+      through the portal without a flash of his first-visit position.
 - [ ] Start again with `--start new` and reach the kids' scene. Compare it with the real game:
       Rayman's letters should look white-ish, the kids' letters yellow with red highlights, and
       Murfy's yellow and red should match. Check the colour across both top and bottom of letters.

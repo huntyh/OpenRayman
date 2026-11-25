@@ -235,7 +235,8 @@ namespace
 		std::vector<held_key> held_keys;
 		std::shared_ptr<openrayman::game::save_session> saves = std::make_shared<openrayman::game::save_session>();
 		unsigned save_slot = 0; // --save 1..999: restore the installed slot at level load
-		bool new_game = false; // --start new: levels start as on a new game, not as reached from the hub
+		std::optional<std::string_view> start_mode; // --start, if supplied
+		bool new_game = false; // first-visit startup or a script-requested transition
 		bool from_hub = false; // this level was asked for from the Hall of Doors: its portal takes Rayman before the first frame
 		bool intro_start = false; // run the level's opening scene
 		int bars_in_place = 0; // ticks left in which a new game's first cutscene bars start fully in (our choice)
@@ -2618,7 +2619,10 @@ namespace
 			auto start = std::ranges::find_if(levels, [&](const std::string& name) {
 				return std::ranges::equal(name, a.start_level, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
 			});
-			load_level(a, start == levels.end() ? 0 : static_cast<std::size_t>(start - levels.begin()));
+			const auto index = start == levels.end() ? 0 : static_cast<std::size_t>(start - levels.begin());
+			a.new_game = (a.start_mode || !a.save_slot) && openrayman::game::start_as_new_game(levels[index], a.start_mode);
+			a.from_hub = false;
+			load_level(a, index);
 			// A screenshot follows a level change the --time run asked for (the new level runs its
 			// own --time from the start), so the menu's New Game can be checked in one shot.
 			if(a.screenshot)
@@ -3261,10 +3265,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			}
 			a->save_slot = number;
 		}
-		else if(arg == "--start") // portal (default): as reached from the hub; new: as on a new game; intro: a new game that plays the level's opening scene (Learn_10, work in progress)
+		else if(arg == "--start")
 		{
-			a->intro_start = std::string_view(argv[n + 1]) == "intro";
-			a->new_game = a->intro_start || std::string_view(argv[n + 1]) == "new";
+			a->start_mode = argv[n + 1];
+			a->intro_start = a->start_mode == "intro";
 		}
 		else if(arg == "--entry") // procedure 343's level/reason bytes for a diagnostic arrival
 		{

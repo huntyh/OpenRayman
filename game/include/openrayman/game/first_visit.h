@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -91,6 +92,11 @@ namespace openrayman::game
 			return std::ranges::equal(level, name, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
 		};
 		return is("Jail_10") || is("Jail_20");
+	}
+
+	inline bool start_as_new_game(std::string_view level, std::optional<std::string_view> mode = std::nullopt)
+	{
+		return only_new_game(level) || (mode ? *mode == "new" || *mode == "intro" : learn_10_opening(level));
 	}
 
 	inline std::span<const std::uint32_t> start_story_bits(std::string_view level, bool new_game)

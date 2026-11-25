@@ -1,7 +1,8 @@
 # Saves
 
 OpenRayman saves can be restored in game mode with `--save <slot>` (1 to 999, like the menu's slots).
-Without that option the interim revisit snapshot remains the default. Scripted writing
+Without a save, a plain Learn_10 launch is a first visit. Explicit `--start portal` still uses
+the interim revisit snapshot. Scripted writing
 (functions 90/93/95, card #24) now drives the original success and failure screens.
 
 ## Files and loading
@@ -158,15 +159,43 @@ skips the Lums it has already given.
 ## The revisit snapshot (ours, interim)
 
 Story bits alone don't give a finished level: some actors only leave through their own scenes.
-When no `--save` is supplied, `apply_revisit_state` (game/include/openrayman/game/first_visit.h) takes
+When a launch uses the revisit mode without `--save`, `apply_revisit_state` (game/include/openrayman/game/first_visit.h) takes
 nodes 11, 12, 13, 36, 53, 56..61, 70 and 71 out of the world (bit 0 set; type 5 also loses bit
 1), which matches the finished level the user sees in the game. It is a stand-in for the requested
 end state, not a decoded save. Node 3, the kids' director, was on this list until 2026-11-14
 (card 78): that hid the kids' scene on the default revisit start, although the game replays it
 when only Learn_10 is cleared (recording run10) and a `--save` start of ours did too. The level
 removes the director itself (node 4, story bits 1133 and 1095), so `--story-bits 1095` gives the
-revisit without the scene. `ortool run` takes `ORTOOL_SAVE=1..3` to start from a slot of our save
+revisit without the scene. `ortool run` takes `ORTOOL_SAVE=1..999` to start from a slot of our save
 folder, as the viewer's `--save` does.
+
+## Direct Woods of Light start and the Hall of Doors (card 122)
+
+The plain Learn_10 launch now uses the same first-visit setup as `--start new`. The initial
+bits are 1027, 1028, 1059, 1060 and 1089. The opening scene sets 1091 at the hand-over.
+Learn_10 node 4 sets the chapter totals to 5 Lums and 2 cages and counts bits 1396..1400 and
+840..841. A first visit therefore starts at 0/5 and 0/2. The previous default used the revisit
+bits, including all seven collectible bits and completion bit 1133. Those bits give the
+Woods HUD 5/5 and 2/2. The snapshot removes the collectible actors, and node 62 sees
+1133 and retires the first-clear sequence, including actor 2. The already-open revisit
+portal can return to the Hall without the Fairy Glade unlock pair.
+
+On the first clear, the gate cutscene's mailbox command 99 reaches the stand-in Rayman
+(node 45). That rule sets 1133, supplies entry pair (3,1) through procedure 343 and
+requests Mapmonde. The general registry carries the story array across the transition.
+The Hall's Woods door (node 7) counts the same collectible ranges into vars 12 and 13.
+The Fairy Glade door (node 8) matches the entry pair and sets bit 961. There are no
+separate saved per-door counters. A synthetic revisit save with all seven bits intact
+shows 5/5 and 2/2 in the Hall for both entry pairs, so the reported 0/5 and 0/2 display
+was not reproduced in this headless comparison.
+
+Provenance for card 122 is own analysis of OpenRayman's startup/transition code and
+installed GOG level scripts using `ortool brain`, `ortool run`, and `ortool save` with a
+synthetic slot. Relevant rules are Learn_10 node 4 at `0d/01 +0x6750` and `+0x6754`,
+node 62 at `+0x3B418`, node 45 at `+0x26D88`, and the Mapmonde door model's first
+rule at `0d/01 +0x197C`. The scripted exit and Hall arrival are covered by a headless
+test that carries the general registry in memory. The executable was not re-examined
+for this change.
 
 ## Where this came from
 

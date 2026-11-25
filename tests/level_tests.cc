@@ -15,6 +15,7 @@
 #include <openrayman/game/input.h>
 #include <openrayman/game/live_memory.h>
 #include <openrayman/game/sound_slots.h>
+#include <openrayman/game/saves.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/cnt_archive.h>
 #include <openrayman/error.h>
@@ -5770,10 +5771,63 @@ TEST_CASE("real data: Jail_20 angled chute approaches slip over the lip instead 
 	}
 }
 
-TEST_CASE("real data: Hall arrival, Murfy, locked links and Fairy Glade exit")
+TEST_CASE("real data: direct Woods start carries its first clear to the Hall and unlocks Fairy Glade")
 {
 	auto dir = real_game_dir(); if(!dir) return;
 	auto data = game_data::locate(*dir); REQUIRE(data);
+	std::vector<std::byte> general;
+	std::array<std::uint8_t, 4> entry{};
+	{
+		auto woods = load_level_files(*data, "Learn_10");
+		auto header = read_level_header(woods);
+		scene tree(woods.memory, header);
+		game::live_memory memory(woods.memory);
+		REQUIRE(header.main_actor);
+		game::interpreter vm(memory, header.main_actor->address());
+		game::register_handlers(vm);
+		std::vector<std::uint32_t> fix;
+		for(const auto& p : header.placements) fix.push_back(p.super_object.address());
+		const bool first_visit = game::start_as_new_game(woods.name);
+		const auto bits = first_visit ? std::span<const std::uint32_t>(game::intro_story_bits)
+			: game::start_story_bits(woods.name, false);
+		for(auto bit : bits) REQUIRE(vm.set_story_bit(fix, bit));
+		if(!first_visit) game::apply_revisit_state(vm, tree, woods.name);
+
+		const auto controller = tree.node(6).at.address();
+		const auto level_start = tree.node(4).at.address();
+		const auto exit_director = tree.node(62).at.address();
+		const auto scene_rayman = tree.node(45).at.address();
+		vm.next_tick();
+		vm.think(level_start);
+		vm.think(exit_director);
+		CHECK_FALSE(game::story_has(vm.story_words(fix), 1133));
+		CHECK_FALSE(game::story_has(vm.story_words(fix), 961));
+		CHECK(vm.get_variable(controller, 5).as_int() == 0);
+		CHECK(vm.get_variable(controller, 43).as_int() == 5);
+		REQUIRE_FALSE(vm.removed(exit_director));
+		CHECK_FALSE(vm.removed(tree.node(53).at.address()));
+		CHECK_FALSE(vm.removed(tree.node(70).at.address()));
+
+		// Stand in for the player's collecting the five Lums and freeing both cages.
+		for(auto bit : {840, 841, 1396, 1397, 1398, 1399, 1400})
+			REQUIRE(vm.set_story_bit(fix, bit));
+
+		// The gate scene sends mailbox 99. Run the installed script that commits the clear.
+		for(int tick = 0; tick < 4; ++tick) { vm.next_tick(); vm.think(scene_rayman); }
+		const auto standard = memory.u32(vm.actor_of(scene_rayman) + 4);
+		memory.write<std::uint8_t>(standard + 0x22, 99);
+		vm.next_tick();
+		vm.think(scene_rayman);
+		REQUIRE(vm.level_request == "mapmonde");
+		CHECK(game::story_has(vm.story_words(fix), 1133));
+		CHECK_FALSE(game::story_has(vm.story_words(fix), 961));
+		entry = vm.menu_request;
+		CHECK(entry[0] == 3);
+		CHECK(entry[1] == 1);
+		CHECK(vm.missing.empty());
+		auto registry = read_save_registry(woods.memory, header, tree);
+		general = game::capture_save_entries(memory, registry.general, registry.general_size);
+	}
 	auto files = load_level_files(*data, "Mapmonde");
 	auto header = read_level_header(files);
 	scene tree(files.memory, header);
@@ -5794,8 +5848,9 @@ TEST_CASE("real data: Hall arrival, Murfy, locked links and Fairy Glade exit")
 	vm.set_actors(actors);
 	for(const auto& e : read_actors(files.memory, tree, bank).actors)
 		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
-	for(auto bit : game::revisit_story_bits) REQUIRE(vm.set_story_bit(fix, bit));
-	vm.menu_request = {3, 1, 0, 0}; // Learn_10's completed exit unlocks door 1.
+	auto registry = read_save_registry(files.memory, header, tree);
+	game::apply_save_entries(vm, tree, registry.general, general, registry.general_size);
+	vm.menu_request = entry;
 	vm.save_folder.clear(); // isolated new session: no save prompt
 	game::input keys(m, read_input_actions(files));
 	auto selected = [&] { return vm.get_variable(vm.main_actor(), 5).word(); };
@@ -5817,6 +5872,12 @@ TEST_CASE("real data: Hall arrival, Murfy, locked links and Fairy Glade exit")
 			}
 		if(tick == 500)
 		{
+			const auto woods_door = tree.node(7).at.address();
+			auto door_var = [&](int index) { return vm.get_variable(woods_door, index).as_int(); };
+			CHECK(door_var(12) == 5);
+			CHECK(door_var(4) - door_var(3) + 1 == 5);
+			CHECK(door_var(13) == 2);
+			CHECK(door_var(6) - door_var(5) + 1 == 2);
 			CHECK(selected() == fairy);
 			CHECK(vm.get_variable(tree.node(77).at.address(), 22).as_int() == 1);
 			CHECK(vm.get_variable(vm.main_actor(), 7).as_int() == 0); // tutorial holds input
@@ -5834,32 +5895,6 @@ TEST_CASE("real data: Hall arrival, Murfy, locked links and Fairy Glade exit")
 		}
 	}
 	CHECK(vm.level_request == "Learn_30");
-	CHECK(vm.missing.empty());
-}
-
-TEST_CASE("real data: Learn_10 exit scene hands its completed story and entry pair to the Hall")
-{
-	auto dir = real_game_dir(); if(!dir) return;
-	auto data = game_data::locate(*dir); REQUIRE(data);
-	auto files = load_level_files(*data, "Learn_10");
-	auto header = read_level_header(files);
-	scene tree(files.memory, header);
-	game::live_memory m(files.memory);
-	game::interpreter vm(m, header.main_actor->address());
-	game::register_handlers(vm);
-	auto scene_rayman = tree.node(45).at.address();
-	// The gate cutscene's final command is mailbox 99, consumed by this placed actor.
-	// Exercise the installed ending script rather than manufacturing a level request.
-	for(int tick = 0; tick < 4; ++tick) { vm.next_tick(); vm.think(scene_rayman); }
-	auto standard = m.u32(vm.actor_of(scene_rayman) + 4);
-	m.write<std::uint8_t>(standard + 0x22, 99);
-	vm.next_tick(); vm.think(scene_rayman);
-	CHECK(vm.level_request == "mapmonde");
-	CHECK(vm.menu_request[0] == 3);
-	CHECK(vm.menu_request[1] == 1);
-	std::vector<std::uint32_t> fix;
-	for(const auto& p : header.placements) fix.push_back(p.super_object.address());
-	CHECK(game::story_has(vm.story_words(fix), 1133));
 	CHECK(vm.missing.empty());
 }
 

@@ -1682,17 +1682,14 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	game::install_save_handlers(vm, files, header, tree, folder, saves);
 	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), memory));
 	vm.set_animations(&bank);
-	// As the viewer does (first_visit.h): a revisit, unless ORTOOL_START=new asks for a first visit
-	// (the viewer's --start new).
+	// Use the viewer's initial start policy. "handover" is an ortool-only shortcut.
 	std::vector<std::uint32_t> fix_actors;
 	for(const auto& placed : header.placements)
 		fix_actors.push_back(placed.super_object.address());
 	const char* start = std::getenv("ORTOOL_START");
-	bool intro = start && (std::string_view(start) == "intro" ||
-		(std::string_view(start) == "new" && game::learn_10_opening(name)));
-	// "handover" starts a first visit after the intro, retaining tutorial actors
-	// such as Learn_10's moving trapdoor (a completed revisit removes it).
-	bool first_visit = intro || (start && (std::string_view(start) == "new" || std::string_view(start) == "handover")) || game::only_new_game(name);
+	const auto mode = start ? std::optional<std::string_view>(start) : std::nullopt;
+	bool first_visit = game::start_as_new_game(name, mode) || mode == "handover";
+	bool intro = mode == "intro" || (first_visit && game::learn_10_opening(name) && mode != "handover");
 	// ORTOOL_SAVE=1..999: start from that slot of our save folder (the viewer's --save), instead of
 	// the start's story bits and the interim revisit snapshot.
 	const unsigned save_slot = std::getenv("ORTOOL_SAVE") ? unsigned(std::atoi(std::getenv("ORTOOL_SAVE"))) : 0;
