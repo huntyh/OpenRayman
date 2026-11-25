@@ -1,7 +1,7 @@
 // OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #include <renderer/dialog_renderer.h>
-#include <renderer/gl_device.h>
+#include <renderer/render_device.h>
 #include <renderer/submission_state.h>
 #include <openrayman/gf_texture.h>
 #include <openrayman/game/screen_text.h>
@@ -14,7 +14,7 @@
 
 namespace openrayman
 {
-	dialog_renderer::dialog_renderer(const memory_image& memory, std::span<const std::unique_ptr<cnt_archive>> archives, gl_device& device)
+	dialog_renderer::dialog_renderer(const memory_image& memory, std::span<const std::unique_ptr<cnt_archive>> archives, render_device& device)
 		: m_memory(memory), m_archives(archives), m_device(device)
 	{
 		m_device.prepare_shader(shader_id::dialog);

@@ -14,6 +14,9 @@
 #include <camera.h>
 #include <info.h>
 #include <renderer/gl_device.h>
+#if OPENRAYMAN_VULKAN
+#include <renderer/vulkan_device.h>
+#endif
 #include <renderer/dialog_renderer.h>
 #include <renderer/loading_screen.h>
 #include <openrayman/file.h>
@@ -83,17 +86,24 @@ namespace
 	struct app
 	{
 		// Destroy the render resources below before the device tears down the current context.
-		gl_device device;
-		SDL_Window* window() const { return device.window(); }
+		std::unique_ptr<render_device> device;
+		SDL_Window* window() const { return device->window(); }
 
-		~app()
+		~app() { release_renderer(); }
+
+		void release_renderer()
 		{
-			if(vao)
-				device.destroy_vertex_layout(vao);
-			if(texture)
-				device.destroy_texture(texture);
-			if(profile_texture)
-				device.destroy_texture(profile_texture);
+			if(!device) return;
+			dialog_overlay.reset();
+			loading.reset();
+			level.reset();
+			if(vao) device->destroy_vertex_layout(vao);
+			if(texture) device->destroy_texture(texture);
+			if(profile_texture) device->destroy_texture(profile_texture);
+			vao = {};
+			texture = {};
+			profile_texture = {};
+			device.reset();
 		}
 
 		game::engine_options options;
@@ -524,9 +534,12 @@ namespace
 		for(const std::string& line : lines)
 			longest = std::max(longest, line.size());
 		const int w = int(longest) * 8 + 8, h = int(lines.size()) * 10 + 6;
-		SDL_Surface* surface = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ABGR8888);
-		SDL_Renderer* text = surface ? SDL_CreateSoftwareRenderer(surface) : nullptr;
-		if(text)
+		const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
+			SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ABGR8888), SDL_DestroySurface);
+		if(!surface) return;
+		const std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(
+			SDL_CreateSoftwareRenderer(surface.get()), SDL_DestroyRenderer);
+		if(auto* text = renderer.get())
 		{
 			SDL_SetRenderDrawColor(text, 0, 0, 0, 170);
 			SDL_RenderClear(text);
@@ -534,16 +547,14 @@ namespace
 			for(std::size_t i = 0; i < lines.size(); i++)
 				SDL_RenderDebugText(text, 4, 4 + float(i) * 10, lines[i].c_str());
 			SDL_RenderPresent(text);
-			if(a.profile_texture)
-				a.device.destroy_texture(a.profile_texture);
-			a.profile_texture = a.device.create_texture({std::uint32_t(w), std::uint32_t(h),
+			const auto new_texture = a.device->create_texture({std::uint32_t(w), std::uint32_t(h),
 				std::span(static_cast<const std::uint8_t*>(surface->pixels), std::size_t(w) * std::size_t(h) * 4)});
+			if(a.profile_texture)
+				a.device->destroy_texture(a.profile_texture);
+			a.profile_texture = new_texture;
 			a.profile_width = w;
 			a.profile_height = h;
-			SDL_DestroyRenderer(text);
 		}
-		if(surface)
-			SDL_DestroySurface(surface);
 	}
 
 	void draw_profile(app& a, int w, int h)
@@ -553,11 +564,11 @@ namespace
 		// Whole pixels, twice the size on big windows; top left.
 		const float scale = h >= 1000 ? 2.0f : 1.0f;
 		const float right = -1 + 2 * a.profile_width * scale / w, bottom = 1 - 2 * a.profile_height * scale / h;
-		a.device.bind_pipeline(a.profiler_pipeline);
-		a.device.set_quad_rect({-1, bottom, right, 1});
-		a.device.use_texture_unit_zero();
-		a.device.bind_texture(a.profile_texture);
-		a.device.draw(0, 4);
+		a.device->bind_pipeline(a.profiler_pipeline);
+		a.device->set_quad_rect({-1, bottom, right, 1});
+		a.device->use_texture_unit_zero();
+		a.device->bind_texture(a.profile_texture);
+		a.device->draw(0, 4);
 	}
 
 	// Once a second: the overlay's text and the log's row.
@@ -632,7 +643,7 @@ namespace
 		a.texture_index = index;
 		if(a.texture)
 		{
-			a.device.destroy_texture(a.texture);
+			a.device->destroy_texture(a.texture);
 			a.texture = {};
 		}
 
@@ -640,11 +651,12 @@ namespace
 		try
 		{
 			gf_texture gf = decode_gf(ref.archive->read(*ref.entry));
-			a.texture = a.device.create_texture({gf.width, gf.height, gf.rgba});
+			a.texture = a.device->create_texture({gf.width, gf.height, gf.rgba});
 			a.texture_width = gf.width;
 			a.texture_height = gf.height;
 			a.texture_error.clear();
 		}
+		catch(const render_device_error&) { throw; }
 		catch(const std::exception& e)
 		{
 			a.texture_error = e.what();
@@ -1170,7 +1182,7 @@ namespace
 		auto placed = openrayman::game::global_placement(*a.live, a.camera_super_object);
 		if(!placed)
 			return;
-		const auto [w, h] = a.device.drawable_size();
+		const auto [w, h] = a.device->drawable_size();
 		glm::vec3 eye(placed->m[0][3], placed->m[1][3], placed->m[2][3]);
 		glm::vec3 back(-placed->m[0][1], -placed->m[1][1], -placed->m[2][1]);
 		glm::vec3 top(placed->m[0][2], placed->m[1][2], placed->m[2][2]);
@@ -2330,7 +2342,7 @@ namespace
 									if(previous.language != a.options.language && !game::write_language(game::save_root(), vm.language))
 										a.options_ui.error = game::ui_text(game::ui_key::save_error,vm.language);
 									if(!display_ok) a.options_ui.error = game::ui_text(game::ui_key::display_error,vm.language);
-									a.vsync = vsync_mode(a.options.vsync); a.device.set_vsync(a.vsync);
+									a.vsync = vsync_mode(a.options.vsync); a.device->set_vsync(a.vsync);
 									a.fps_limit = a.options.fps; a.next_frame_ns = 0;
 									a.loading_screens = a.options.loading_screens;
 									if(previous.visual_improvements != a.options.visual_improvements)
@@ -2537,7 +2549,7 @@ namespace
 			update_actors(a);
 			a.screen_font_actor = game::screen_slot_font_actor(files);
 			a.dialog_memory = std::make_unique<memory_image>(std::move(files.memory));
-			a.dialog_overlay = std::make_unique<dialog_renderer>(*a.dialog_memory, a.archives, a.device);
+			a.dialog_overlay = std::make_unique<dialog_renderer>(*a.dialog_memory, a.archives, *a.device);
 			SDL_Log("%s: %zu meshes, %zu triangles, %zu textures (%zu missing), %llu ms", levels[index].c_str(),
 				a.level_stats.meshes, a.level_stats.triangles, a.level_stats.textures, a.level_stats.missing_textures,
 				static_cast<unsigned long long>(SDL_GetTicks() - start));
@@ -2589,7 +2601,7 @@ namespace
 			a.sound_gain = 1;
 			a.sound_held = false;
 			a.archives = std::move(archives);
-			a.loading = std::make_unique<loading_screen>(a.archives, a.device);
+			a.loading = std::make_unique<loading_screen>(a.archives, *a.device);
 			a.loading_at = app::loading_phase::none;
 			a.textures = std::move(textures);
 			a.music_files = a.game->music_files();
@@ -2598,6 +2610,9 @@ namespace
 				a.music->stop();
 			if(!a.screenshot) save_folder(folder);
 			show_texture(a, 0);
+
+			if(!a.level)
+				return true;
 
 			const auto& levels = a.game->game_dsb().levels;
 			auto start = std::ranges::find_if(levels, [&](const std::string& name) {
@@ -2610,6 +2625,7 @@ namespace
 				change_requested_level(a);
 			return true;
 		}
+		catch(const render_device_error&) { throw; }
 		catch(const std::exception& e)
 		{
 			show_error(a, "Could not read the Rayman 2 data in " + folder.string() + ":\n" + e.what());
@@ -2642,7 +2658,7 @@ namespace
 			bytes[i] = 255;
 	}
 
-	void draw(app& a)
+	bool draw(app& a)
 	{
 		const char* draw_trace_path = std::getenv("OPENRAYMAN_DRAW_TRACE");
 		if(draw_trace_path || a.recording.active())
@@ -2663,8 +2679,9 @@ namespace
 				a.recording.frames << block;
 		}
 		const bool level_view = a.game && a.mode == app::view::level;
-		const auto size = a.device.begin_frame(level_view ? a.options.antialiasing : 0);
+		const auto size = a.device->begin_frame(level_view ? a.options.antialiasing : 0);
 		const auto [w, h] = size;
+		if(w <= 0 || h <= 0) return false;
 		// What the level view shows: the fly camera normally, and while the scripts run the game's own
 		// camera, which move_camera publishes as its super object's global transform (eye at +4, its
 		// -Y axis forward, Z up). The fly camera takes that position and direction too, so Tab back
@@ -2690,10 +2707,10 @@ namespace
 			glm::vec3 sky(0.43f, 0.59f, 0.78f);
 			if(auto background = a.level->background(eye))
 				sky = *background;
-			a.device.clear_frame(sky.r, sky.g, sky.b);
+			a.device->clear_frame(sky.r, sky.g, sky.b);
 		}
 		else
-			a.device.clear_frame(0.08f, 0.08f, 0.1f);
+			a.device->clear_frame(0.08f, 0.08f, 0.1f);
 
 		if(level_view && w > 0 && h > 0)
 		{
@@ -2706,7 +2723,7 @@ namespace
 			{
 				game::profiler::scope timed(game::profiler::zone::draw);
 				if(game::profiler::enabled())
-					game::profiler::add(game::profiler::zone::gpu, a.device.begin_gpu_timer());
+					game::profiler::add(game::profiler::zone::gpu, a.device->begin_gpu_timer());
 				light override_light;
 				const light* override_fog = nullptr;
 				if(a.vm && a.vm->fog_override().enabled)
@@ -2720,9 +2737,9 @@ namespace
 					override_fog = &override_light;
 				}
 				a.level->draw(view, projection, override_fog, override_fog ? std::max(a.vm->fog_override().infinite, override_light.far) : 0.0f);
-				a.device.end_gpu_timer();
+				a.device->end_gpu_timer();
 			}
-			a.device.resolve_scene();
+			a.device->resolve_scene();
 			// Not while a cutscene skip runs: the drawn view is held, and the skip's ticks refresh
 			// visibility from the game camera themselves (update_game_camera_visibility).
 			if(a.scripts && !a.cutscene_skip.running())
@@ -2881,11 +2898,11 @@ namespace
 			float half_w = a.texture_width * scale / w;
 			float half_h = a.texture_height * scale / h;
 
-			a.device.bind_pipeline(a.browser_pipeline);
-			a.device.set_quad_rect({-half_w, -half_h, half_w, half_h});
-			a.device.use_texture_unit_zero();
-			a.device.bind_texture(a.texture);
-			a.device.draw(0, 4);
+			a.device->bind_pipeline(a.browser_pipeline);
+			a.device->set_quad_rect({-half_w, -half_h, half_w, half_h});
+			a.device->use_texture_unit_zero();
+			a.device->bind_texture(a.texture);
+			a.device->draw(0, 4);
 		}
 
 		if(a.loading)
@@ -2893,7 +2910,14 @@ namespace
 			// OPENRAYMAN_LOADING_PREVIEW=<picture> shows a loading screen fully (screenshots).
 			static const char* preview = std::getenv("OPENRAYMAN_LOADING_PREVIEW");
 			if(preview)
-				a.loading->draw(preview, 1, 1, float(SDL_GetTicks()) / 1000.0f, w, h);
+			{
+				static const char* time = std::getenv("OPENRAYMAN_LOADING_PREVIEW_TIME");
+				static const char* fade = std::getenv("OPENRAYMAN_LOADING_PREVIEW_ALPHA");
+				const float seconds = time ? std::strtof(time, nullptr) : float(SDL_GetTicks()) / 1000.0f;
+				const float alpha = fade ? std::strtof(fade, nullptr) : 1.0f;
+				a.loading->draw(preview, std::isfinite(alpha) ? alpha : 1.0f, 1,
+					std::isfinite(seconds) ? std::clamp(seconds, 0.0f, 3600.0f) : 0.0f, w, h);
+			}
 			else if(a.loading_at != app::loading_phase::none)
 			{
 				const float alpha = a.loading_at == app::loading_phase::in ? a.loading_time / loading_fade
@@ -2929,7 +2953,7 @@ namespace
 			}
 		if(screenshot && a.benchmark_frames <= 1)
 		{
-			SDL_Surface* surface = a.device.read_rgba8(size);
+			SDL_Surface* surface = a.device->read_rgba8(size);
 			if(surface)
 				make_capture_opaque(*surface);
 			if(!surface || !SDL_SaveBMP(surface, screenshot->string().c_str()))
@@ -2941,7 +2965,7 @@ namespace
 		{
 			// A quarter-size picture every 4 ticks, named by tick, to line up with frames.txt.
 			a.recording.last_picture = a.tick;
-			SDL_Surface* full = a.device.read_rgba8(size);
+			SDL_Surface* full = a.device->read_rgba8(size);
 			SDL_Surface* small = SDL_CreateSurface(w / 4, h / 4, SDL_PIXELFORMAT_RGBA32);
 			if(full && small)
 			{
@@ -2954,10 +2978,11 @@ namespace
 		}
 		if(a.recording.active())
 			// A small red square in the top right corner while recording (not in the pictures).
-			a.device.clear_colour_rect(w - 28, h - 28, 16, 16, 0.9f, 0.1f, 0.1f);
+			a.device->clear_colour_rect(w - 28, h - 28, 16, 16, 0.9f, 0.1f, 0.1f);
 		draw_profile(a, w, h);
 		game::profiler::scope timed(game::profiler::zone::swap);
-		a.device.present();
+		a.device->present();
+		return true;
 	}
 
 	// F10: start or stop a debug recording (see app::debug_recording; docs/TESTING.md).
@@ -3022,6 +3047,63 @@ namespace
 		long current = a.music_index ? static_cast<long>(*a.music_index) : (delta > 0 ? -1 : 0);
 		play_music(a, static_cast<std::size_t>((current + delta % count + count) % count));
 	}
+	void prepare_2d(app& a)
+	{
+		a.device->prepare_shader(shader_id::browser);
+		a.device->prepare_shader(shader_id::profiler);
+		a.vao = a.device->create_vertex_layout();
+		a.browser_pipeline = a.device->create_pipeline({shader_id::browser, a.vao, primitive::triangle_strip});
+		a.profiler_pipeline = a.device->create_pipeline({shader_id::profiler, a.vao, primitive::triangle_strip,
+			{.blend = pipeline_blend::alpha}});
+	}
+
+	void open_gl(app& a, int width, int height)
+	{
+		auto device = std::make_unique<gl_device>();
+		if(!device->open("OpenRayman", width, height))
+			throw std::runtime_error("Could not create an OpenGL 3.3 or OpenGL ES 3.0 window. Make sure your graphics drivers are up to date.\n\n"
+				+ std::string(SDL_GetError()));
+		auto& gl = *device;
+		a.device = std::move(device);
+		prepare_2d(a);
+		a.level = std::make_unique<level_renderer>(gl);
+	}
+
+#if OPENRAYMAN_VULKAN
+	void restore_gl_display(app& a, const render_device_error& error)
+	{
+		SDL_Log("Vulkan failed; using OpenGL: %s", error.what());
+		int width = 1280, height = 720;
+		SDL_GetWindowSize(a.window(), &width, &height);
+		a.release_renderer();
+		open_gl(a, width, height);
+		apply_display(a);
+		a.device->set_vsync(a.vsync);
+	}
+
+	SDL_AppResult recover_renderer(void* state, const render_device_error& error)
+	{
+		auto& a = *static_cast<app*>(state);
+		try
+		{
+			restore_gl_display(a, error);
+			if(a.game)
+			{
+				const auto folder = a.game->data_dir();
+				const auto texture = a.texture_index;
+				if(!open_game(a, folder)) return SDL_APP_FAILURE;
+				show_texture(a, texture);
+			}
+			return SDL_APP_CONTINUE;
+		}
+		catch(const std::exception& fallback_error)
+		{
+			SDL_Log("OpenGL fallback failed: %s", fallback_error.what());
+			return SDL_APP_FAILURE;
+		}
+	}
+#endif
+
 }
 
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
@@ -3046,37 +3128,6 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			if(std::sscanf(argv[n + 1], "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
 			{ window_width = w; window_height = h; }
 		}
-	if(!a->device.open("OpenRayman", window_width, window_height))
-	{
-		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenRayman",
-			("Could not create an OpenGL 3.3 or OpenGL ES 3.0 window. Make sure your graphics drivers are up to date.\n\n"
-				+ std::string(SDL_GetError())).c_str(), nullptr);
-		return SDL_APP_FAILURE;
-	}
-
-	try
-	{
-		a->device.prepare_shader(shader_id::browser);
-		a->device.prepare_shader(shader_id::profiler);
-		a->vao = a->device.create_vertex_layout();
-		a->browser_pipeline = a->device.create_pipeline({shader_id::browser, a->vao, primitive::triangle_strip});
-		a->profiler_pipeline = a->device.create_pipeline({shader_id::profiler, a->vao, primitive::triangle_strip,
-			{.blend = pipeline_blend::alpha}});
-	}
-	catch(const std::exception& e)
-	{
-		show_error(*a, e.what());
-		return SDL_APP_FAILURE;
-	}
-	try
-	{
-		a->level = std::make_unique<level_renderer>(a->device);
-	}
-	catch(const std::exception& e)
-	{
-		show_error(*a, e.what());
-		return SDL_APP_FAILURE;
-	}
 
 	a->music = std::make_unique<music_player>();
 	a->options = game::read_options(game::save_root());
@@ -3105,8 +3156,18 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	// Game folder: --game <folder>, else the last one used, else ask.
 	std::optional<fs::path> folder;
 	std::optional<long> start_texture;
+	const char* renderer_env = std::getenv("OPENRAYMAN_RENDERER");
+	std::string_view renderer = renderer_env ? renderer_env : "gl";
+	bool explicit_level = false;
+	std::optional<bool> lighting, edge_clamp;
+	std::optional<float> luminosity;
 	for(int n = 1; n < argc; ++n)
-		if(std::string_view(argv[n]) == "--save" && n + 1 == argc)
+		if(std::string_view(argv[n]) == "--renderer" && n + 1 == argc)
+		{
+			SDL_Log("--renderer requires gl or vulkan");
+			return SDL_APP_FAILURE;
+		}
+		else if(std::string_view(argv[n]) == "--save" && n + 1 == argc)
 		{
 			SDL_Log("--save requires a slot number from 1 to 999");
 			return SDL_APP_FAILURE;
@@ -3114,7 +3175,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	for(int n = 1; n + 1 < argc; n++)
 	{
 		std::string arg = argv[n];
-		if(arg == "--game")
+		if(arg == "--renderer")
+			renderer = argv[n + 1];
+		else if(arg == "--game")
 			folder = fs::path(reinterpret_cast<const char8_t*>(argv[n + 1]));
 		else if(arg == "--camera-log")
 		{
@@ -3145,7 +3208,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			a->mode = app::view::textures;
 		}
 		else if(arg == "--level")
+		{
 			a->start_level = argv[n + 1];
+			explicit_level = true;
+		}
 		else if(arg == "--actor-state") // <node>:<state>, as F4/F5 show them; may be repeated
 		{
 			char* end = nullptr;
@@ -3245,11 +3311,11 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			a->autosave_option = option == "on"; // for the --save slot (default 1), stored once it's known
 		}
 		else if(arg == "--lighting") // on (default) or off: the game's lights and fog, or a plain light; L in the viewer
-			a->level->set_lighting(std::string(argv[n + 1]) != "off");
+			lighting = std::string(argv[n + 1]) != "off";
 		else if(arg == "--luminosity") // the game's luminosity setting (0.5 neutral); F6/F7 in the viewer
-			a->level->set_luminosity(std::strtof(argv[n + 1], nullptr));
+			luminosity = std::strtof(argv[n + 1], nullptr);
 		else if(arg == "--edge-clamp") // on (default) or off, to compare texture edges; F2 in the viewer
-			a->level->set_edge_clamp(std::string(argv[n + 1]) != "off");
+			edge_clamp = std::string(argv[n + 1]) != "off";
 		else if(arg == "--camera")
 		{
 			// x,y,z,yaw,pitch with angles in degrees, for reproducible screenshots.
@@ -3273,6 +3339,57 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			}
 		}
 	}
+	if(renderer != "gl" && renderer != "vulkan")
+	{
+		SDL_Log("Unknown renderer '%s' (choose gl or vulkan)", std::string(renderer).c_str());
+		return SDL_APP_FAILURE;
+	}
+
+	const bool preview = std::getenv("OPENRAYMAN_LOADING_PREVIEW") != nullptr;
+	if(renderer == "vulkan" && (explicit_level || a->save_slot || (!start_texture && !preview)))
+	{
+		SDL_Log("Vulkan level rendering is unavailable in this prototype; using OpenGL.");
+		renderer = "gl";
+	}
+#if OPENRAYMAN_VULKAN
+	if(renderer == "vulkan")
+	{
+		a->mode = app::view::textures;
+		try
+		{
+			auto device = std::make_unique<vulkan_device>();
+			device->open("OpenRayman", window_width, window_height, a->vsync);
+			a->device = std::move(device);
+			prepare_2d(*a);
+		}
+		catch(const std::exception& e)
+		{
+			SDL_Log("Vulkan setup failed; using OpenGL: %s", e.what());
+			a->release_renderer();
+		}
+	}
+#else
+	if(renderer == "vulkan")
+		SDL_Log("Vulkan support was disabled at build time; using OpenGL.");
+#endif
+	try
+	{
+		if(!a->device)
+			open_gl(*a, window_width, window_height);
+		if(a->level)
+		{
+			if(lighting) a->level->set_lighting(*lighting);
+			if(luminosity) a->level->set_luminosity(*luminosity);
+			if(edge_clamp) a->level->set_edge_clamp(*edge_clamp);
+		}
+	}
+	catch(const std::exception& e)
+	{
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenRayman", e.what(),
+			a->device ? a->window() : nullptr);
+		return SDL_APP_FAILURE;
+	}
+
 	a->options.vsync = int(a->vsync);
 	a->options.fps = a->fps_limit;
 	a->options.loading_screens = a->loading_screens;
@@ -3280,7 +3397,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 		SDL_Log("Saved display mode unavailable; using a window");
 		a->options.fullscreen = 0; SDL_SetWindowFullscreen(a->window(), false);
 	}
-	a->device.set_vsync(a->vsync);
+	a->device->set_vsync(a->vsync);
 	if(const char* log = std::getenv("OPENRAYMAN_PROFILE"))
 	{
 		a->profile_log.open(fs::path(reinterpret_cast<const char8_t*>(log)));
@@ -3309,19 +3426,46 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 
 	app& state = *a;
 	*appstate = a.release();
-	if(!folder || !open_game(state, *folder))
+	const auto load_start_view = [&]() {
+		if(!folder || !open_game(state, *folder))
+		{
+			if(state.screenshot)
+				return false;
+			pick_folder(state);
+		}
+		if(start_texture)
+			step_texture(state, *start_texture);
+		return true;
+	};
+#if OPENRAYMAN_VULKAN
+	try
 	{
-		if(state.screenshot)
-			return SDL_APP_FAILURE;
-		pick_folder(state);
+		if(!load_start_view()) return SDL_APP_FAILURE;
 	}
-	if(start_texture)
-		step_texture(state, *start_texture);
+	catch(const render_device_error& error)
+	{
+		try
+		{
+			restore_gl_display(state, error);
+			if(!load_start_view()) return SDL_APP_FAILURE;
+		}
+		catch(const std::exception& fallback_error)
+		{
+			SDL_Log("OpenGL fallback failed: %s", fallback_error.what());
+			return SDL_APP_FAILURE;
+		}
+	}
+#else
+	if(!load_start_view()) return SDL_APP_FAILURE;
+#endif
 	update_title(state);
 	return SDL_APP_CONTINUE;
 }
 
 SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
+#if OPENRAYMAN_VULKAN
+try
+#endif
 {
 	app& a = *static_cast<app*>(appstate);
 	switch(event->type)
@@ -3413,7 +3557,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 				a.vsync = a.vsync == vsync_mode::on ? vsync_mode::strict : a.vsync == vsync_mode::strict ? vsync_mode::off : vsync_mode::on;
 				a.options.vsync = int(a.vsync);
 				if(!game::write_options(game::save_root(), a.options)) SDL_Log("Could not save engine settings");
-				a.device.set_vsync(a.vsync);
+				a.device->set_vsync(a.vsync);
 				return SDL_APP_CONTINUE;
 			}
 			if(a.mode == app::view::level && event->key.key == SDLK_TAB && !event->key.repeat)
@@ -3517,8 +3661,11 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 			{
 				case SDLK_ESCAPE: return SDL_APP_SUCCESS;
 				case SDLK_T:
-					a.mode = a.mode == app::view::level ? app::view::textures : app::view::level;
-					update_title(a);
+					if(a.level)
+					{
+						a.mode = a.mode == app::view::level ? app::view::textures : app::view::level;
+						update_title(a);
+					}
 					break;
 				case SDLK_RIGHT: step_texture(a, 1); break;
 				case SDLK_LEFT: step_texture(a, -1); break;
@@ -3601,8 +3748,17 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 	}
 	return SDL_APP_CONTINUE;
 }
+#if OPENRAYMAN_VULKAN
+catch(const render_device_error& error)
+{
+	return recover_renderer(appstate, error);
+}
+#endif
 
 SDL_AppResult SDL_AppIterate(void* appstate)
+#if OPENRAYMAN_VULKAN
+try
+#endif
 {
 	app& a = *static_cast<app*>(appstate);
 
@@ -3779,7 +3935,11 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 		update_title(a);
 	}
 
-	draw(a);
+	if(!draw(a))
+	{
+		SDL_Delay(16);
+		return SDL_APP_CONTINUE;
+	}
 	// The frame-rate cap: wait out the rest of this frame's share. Falling more than a frame
 	// behind starts the count again rather than hurrying to catch up.
 	if(a.fps_limit > 0 && !a.screenshot)
@@ -3794,6 +3954,12 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 	}
 	return a.screenshot && --a.benchmark_frames <= 0 ? SDL_APP_SUCCESS : SDL_APP_CONTINUE;
 }
+#if OPENRAYMAN_VULKAN
+catch(const render_device_error& error)
+{
+	return recover_renderer(appstate, error);
+}
+#endif
 
 void SDL_AppQuit(void* appstate, SDL_AppResult)
 {

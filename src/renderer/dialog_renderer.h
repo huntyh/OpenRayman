@@ -21,13 +21,13 @@
 
 namespace openrayman
 {
-	class gl_device;
+	class render_device;
 
 	// GPU overlay in the game's 640x480 reference space.
 	class dialog_renderer
 	{
 	public:
-		dialog_renderer(const memory_image& memory, std::span<const std::unique_ptr<cnt_archive>> archives, gl_device& device);
+		dialog_renderer(const memory_image& memory, std::span<const std::unique_ptr<cnt_archive>> archives, render_device& device);
 		~dialog_renderer();
 		dialog_renderer(const dialog_renderer&) = delete;
 		dialog_renderer& operator=(const dialog_renderer&) = delete;
@@ -48,7 +48,7 @@ namespace openrayman
 		texture_handle joined_tiles(std::span<const game::particles::screen_image> tiles);
 		const memory_image& m_memory;
 		std::span<const std::unique_ptr<cnt_archive>> m_archives;
-		gl_device& m_device;
+		render_device& m_device;
 		pipeline_handle m_alpha, m_additive;
 		vertex_layout_handle m_vao;
 		vertex_buffer_handle m_vbo;

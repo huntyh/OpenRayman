@@ -1,0 +1,56 @@
+// OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
+// GNU General Public License, version 3. See LICENSE_openrayman for the full license.
+#pragma once
+
+#if OPENRAYMAN_VULKAN
+#include <renderer/render_device.h>
+#include <memory>
+
+namespace openrayman
+{
+	class vulkan_device final : public render_device
+	{
+	public:
+		vulkan_device();
+		~vulkan_device() override;
+		void open(const char* title, int width, int height, vsync_mode mode);
+
+		SDL_Window* window() const override;
+		void set_vsync(vsync_mode mode) const override;
+		void prepare_shader(shader_id shader) override;
+		void use_shader(shader_id) override {}
+		pipeline_handle create_pipeline(const pipeline_desc& desc) override;
+		void bind_pipeline(pipeline_handle pipeline, blend_submission blend = blend_submission::changed) override;
+		void set_quad_rect(const glm::vec4& clip_rect) const override;
+		void set_loading_extent(const glm::vec2& size) const override;
+		void set_dialog_sampler() const override {}
+		void draw(int first_vertex, int count) const override;
+		drawable_extent drawable_size() const override;
+		drawable_extent begin_frame(int scene_samples) override;
+		void resolve_scene() override {}
+		void clear_frame(float red, float green, float blue) override;
+		void clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue) override;
+		SDL_Surface* read_rgba8(drawable_extent size) const override;
+		void present() const override;
+		texture_handle create_texture(rgba8_image base, texture_sampler sampler = {},
+			std::span<const rgba8_image> mips = {}) const override;
+		void destroy_texture(texture_handle texture) const override;
+		void use_texture_unit_zero() const override {}
+		void bind_texture(texture_handle texture) const override;
+		vertex_buffer_handle create_vertex_buffer() const override;
+		vertex_layout_handle create_vertex_layout(vertex_buffer_handle buffer = {}, std::size_t stride = 0,
+			std::span<const vertex_attribute> attributes = {}) override;
+		void destroy_vertex_buffer(vertex_buffer_handle) const override {}
+		void destroy_vertex_layout(vertex_layout_handle layout) override;
+		void bind_vertex_buffer(vertex_buffer_handle buffer) const override;
+		void bind_vertex_layout(vertex_layout_handle) override {}
+		void set_vertex_data(std::span<const std::byte> bytes, buffer_usage usage) const override;
+		std::chrono::nanoseconds begin_gpu_timer() override { return {}; }
+		void end_gpu_timer() override {}
+
+	private:
+		struct state;
+		std::unique_ptr<state> m;
+	};
+}
+#endif

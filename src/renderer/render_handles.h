@@ -9,7 +9,13 @@
 
 namespace openrayman
 {
+	enum class vsync_mode { on, strict, off };
+	const char* vsync_name(vsync_mode mode);
+
 	class gl_device;
+#if defined(OPENRAYMAN_VULKAN) && OPENRAYMAN_VULKAN
+	class vulkan_device;
+#endif
 
 	// Context-local references. Only the device can create or destroy the underlying resource.
 	template<class Tag>
@@ -22,6 +28,9 @@ namespace openrayman
 
 	private:
 		friend class gl_device;
+#if defined(OPENRAYMAN_VULKAN) && OPENRAYMAN_VULKAN
+		friend class vulkan_device;
+#endif
 		constexpr explicit render_handle(std::uint32_t name) : m_name(name) {}
 		std::uint32_t m_name = 0;
 	};

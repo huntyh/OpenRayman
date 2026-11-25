@@ -1,7 +1,7 @@
 // OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #include <renderer/loading_screen.h>
-#include <renderer/gl_device.h>
+#include <renderer/render_device.h>
 #include <openrayman/gf_texture.h>
 #include <openrayman/texture_table.h>
 #include <SDL3/SDL.h>
@@ -12,7 +12,7 @@
 
 namespace openrayman
 {
-	loading_screen::loading_screen(std::span<const std::unique_ptr<cnt_archive>> archives, gl_device& device)
+	loading_screen::loading_screen(std::span<const std::unique_ptr<cnt_archive>> archives, render_device& device)
 		: m_archives(archives), m_device(device)
 	{
 		m_device.prepare_shader(shader_id::loading);
@@ -100,6 +100,11 @@ namespace openrayman
 						? texture_wrap::mirrored_repeat : texture_wrap::clamp_to_edge;
 					it->second = m_device.create_texture({image.width, image.height, image.rgba},
 						{.mag = texture_mag_filter::linear, .u = wrap, .v = wrap});
+				}
+				catch(const render_device_error&)
+				{
+					m_textures.erase(it);
+					throw;
 				}
 				catch(const std::exception& e) { SDL_Log("Loading screen texture %s: %s", path.c_str(), e.what()); }
 				break;

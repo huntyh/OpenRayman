@@ -20,3 +20,24 @@ openrayman_warnings(openrayman)
 if(WIN32)
 	target_sources(openrayman PRIVATE "${PROJECT_SOURCE_DIR}/win32/app.rc")
 endif()
+
+target_compile_definitions(openrayman PRIVATE OPENRAYMAN_VULKAN=$<BOOL:${OPENRAYMAN_VULKAN}>)
+if(OPENRAYMAN_VULKAN)
+	set(shader_dir "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan_shaders")
+	set(shader_output "${CMAKE_CURRENT_BINARY_DIR}/vulkan_shaders")
+	file(MAKE_DIRECTORY "${shader_output}")
+	foreach(shader quad.vert browser.frag profiler.frag image.vert image.frag)
+		string(REPLACE "." "_" symbol "${shader}")
+		set(header "${shader_output}/${symbol}.h")
+		add_custom_command(OUTPUT "${header}"
+			COMMAND glslang-standalone -V --target-env vulkan1.1 --vn "${symbol}"
+				-o "${header}" "${shader_dir}/${shader}"
+			DEPENDS glslang-standalone "${shader_dir}/${shader}"
+				"${shader_dir}/coordinates.glsl" "${shader_dir}/parameters.glsl"
+			VERBATIM)
+		target_sources(openrayman PRIVATE "${header}")
+	endforeach()
+	target_sources(openrayman PRIVATE renderer/vulkan_device.cc)
+	target_include_directories(openrayman PRIVATE "${shader_output}")
+	target_link_libraries(openrayman PRIVATE Vulkan::Headers)
+endif()

@@ -3,7 +3,7 @@
 #pragma once
 
 #include <renderer/gl.h>
-#include <renderer/render_handles.h>
+#include <renderer/render_device.h>
 #include <renderer/shader_parameters.h>
 #include <SDL3/SDL_video.h>
 #include <glm/glm.hpp>
@@ -16,36 +16,28 @@ struct SDL_Surface;
 
 namespace openrayman
 {
-	enum class vsync_mode { on, strict, off };
-	const char* vsync_name(vsync_mode mode);
-
-	struct drawable_extent
-	{
-		int width = 0, height = 0;
-	};
-
 	// Owns the window target and its current GL context. Renderer resources must die first.
-	class gl_device
+	class gl_device final : public render_device
 	{
 	public:
 		gl_device() = default;
-		~gl_device();
+		~gl_device() override;
 		gl_device(const gl_device&) = delete;
 		gl_device& operator=(const gl_device&) = delete;
 
 		bool open(const char* title, int width, int height);
-		SDL_Window* window() const { return m_window; }
-		void set_vsync(vsync_mode mode) const;
+		SDL_Window* window() const override { return m_window; }
+		void set_vsync(vsync_mode mode) const override;
 
-		void prepare_shader(shader_id shader);
-		void use_shader(shader_id shader);
+		void prepare_shader(shader_id shader) override;
+		void use_shader(shader_id shader) override;
 		// Pipelines reference a vertex layout and are released with it.
-		pipeline_handle create_pipeline(const pipeline_desc& desc);
-		void bind_pipeline(pipeline_handle pipeline, blend_submission blend = blend_submission::changed);
-		void set_quad_rect(const glm::vec4& clip_rect) const;
-		void set_loading_extent(const glm::vec2& size) const;
-		void set_dialog_sampler() const;
-		void draw(int first_vertex, int count) const;
+		pipeline_handle create_pipeline(const pipeline_desc& desc) override;
+		void bind_pipeline(pipeline_handle pipeline, blend_submission blend = blend_submission::changed) override;
+		void set_quad_rect(const glm::vec4& clip_rect) const override;
+		void set_loading_extent(const glm::vec2& size) const override;
+		void set_dialog_sampler() const override;
+		void draw(int first_vertex, int count) const override;
 		// Pass-level blend transitions are counted even when a pass issues no draws.
 		void apply_pipeline_blend(pipeline_handle pipeline);
 
@@ -81,48 +73,48 @@ namespace openrayman
 		void set_level_well(const glm::vec4& value) const;
 		void set_level_lights(const level_light_parameters& lights) const;
 
-		drawable_extent drawable_size() const;
-		drawable_extent begin_frame(int scene_samples);
+		drawable_extent drawable_size() const override;
+		drawable_extent begin_frame(int scene_samples) override;
 		bool multisampled_scene() const { return m_scene_active; }
-		void resolve_scene();
-		void clear_frame(float red, float green, float blue);
+		void resolve_scene() override;
+		void clear_frame(float red, float green, float blue) override;
 		void clear_depth();
 		// Rectangle coordinates start at the bottom left of the drawable.
-		void clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue);
+		void clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue) override;
 		// Returns a top-down RGBA8 surface owned by the caller, or null on allocation failure.
-		SDL_Surface* read_rgba8(drawable_extent size) const;
-		void present() const;
+		SDL_Surface* read_rgba8(drawable_extent size) const override;
+		void present() const override;
 
 		// Trilinear sampling generates mipmaps if no explicit levels follow the base image.
 		// Supply explicit levels in order, from the first reduced image down to 1x1.
 		texture_handle create_texture(rgba8_image base, texture_sampler sampler = {},
-			std::span<const rgba8_image> mips = {}) const;
-		void destroy_texture(texture_handle texture) const;
+			std::span<const rgba8_image> mips = {}) const override;
+		void destroy_texture(texture_handle texture) const override;
 		void set_texture_wrap(texture_handle texture, texture_wrap u, texture_wrap v) const;
-		void use_texture_unit_zero() const;
-		void bind_texture(texture_handle texture) const;
+		void use_texture_unit_zero() const override;
+		void bind_texture(texture_handle texture) const override;
 
-		vertex_buffer_handle create_vertex_buffer() const;
+		vertex_buffer_handle create_vertex_buffer() const override;
 		index_buffer_handle create_index_buffer() const;
 		// An empty layout is for gl_VertexID draws. Defining attributes binds the layout and buffer.
 		vertex_layout_handle create_vertex_layout(vertex_buffer_handle buffer = {}, std::size_t stride = 0,
-			std::span<const vertex_attribute> attributes = {});
-		void destroy_vertex_buffer(vertex_buffer_handle buffer) const;
+			std::span<const vertex_attribute> attributes = {}) override;
+		void destroy_vertex_buffer(vertex_buffer_handle buffer) const override;
 		void destroy_index_buffer(index_buffer_handle buffer) const;
-		void destroy_vertex_layout(vertex_layout_handle layout);
-		void bind_vertex_buffer(vertex_buffer_handle buffer) const;
+		void destroy_vertex_layout(vertex_layout_handle layout) override;
+		void bind_vertex_buffer(vertex_buffer_handle buffer) const override;
 		void bind_index_buffer(index_buffer_handle buffer) const;
-		void bind_vertex_layout(vertex_layout_handle layout);
+		void bind_vertex_layout(vertex_layout_handle layout) override;
 
 		// Uploads use the current binding. In GL the index binding belongs to the active layout.
-		void set_vertex_data(std::span<const std::byte> bytes, buffer_usage usage) const;
+		void set_vertex_data(std::span<const std::byte> bytes, buffer_usage usage) const override;
 		void update_vertex_data(std::size_t offset, std::span<const std::byte> bytes) const;
 		void stream_indices(std::span<const std::uint32_t> indices) const;
 		void draw_indexed_triangles(std::size_t first_index, int count) const;
 
 		// Collects completed samples without waiting, then starts a new sample if a slot is free.
-		std::chrono::nanoseconds begin_gpu_timer();
-		void end_gpu_timer();
+		std::chrono::nanoseconds begin_gpu_timer() override;
+		void end_gpu_timer() override;
 
 	private:
 		void resize_scene_target(drawable_extent size, int requested);

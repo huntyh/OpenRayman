@@ -11,7 +11,7 @@
 
 namespace openrayman
 {
-	class gl_device;
+	class render_device;
 
 	// Ours: the picture between two levels. The game names one per level (its DSB's vignette,
 	// read from Vignette.cnt) and draws it with a loading bar that fills as the level loads. Ours
@@ -22,7 +22,7 @@ namespace openrayman
 	class loading_screen
 	{
 	public:
-		loading_screen(std::span<const std::unique_ptr<cnt_archive>> archives, gl_device& device);
+		loading_screen(std::span<const std::unique_ptr<cnt_archive>> archives, render_device& device);
 		~loading_screen();
 		loading_screen(const loading_screen&) = delete;
 		loading_screen& operator=(const loading_screen&) = delete;
@@ -35,7 +35,7 @@ namespace openrayman
 		texture_handle texture(const std::string& path, bool additive);
 		void quad(texture_handle texture, bool additive, float x, float y, float w, float h, const float colour[4], float u0, float v0, float u1, float v1);
 		std::span<const std::unique_ptr<cnt_archive>> m_archives;
-		gl_device& m_device;
+		render_device& m_device;
 		pipeline_handle m_alpha, m_additive;
 		vertex_layout_handle m_vao;
 		vertex_buffer_handle m_vbo;

@@ -195,7 +195,7 @@ The counts below are existing client expressions. Estimates are proposed enginee
 | 4. Move the 2D pipelines | Use shader IDs and typed draw data for browser/profiler, loading and dialog. Keep current blending and ordering and make their required state explicit. Keep the first GL pipeline implementation close to the original operations. | 35 sites (23 program/uniform + 6 blend + 6 depth/masks), 1–2 days |
 | 5. Move the level pipeline | Convert groups of level uniforms by pass, then combine state with the draw descriptor. Track fog on the CPU and keep the sky/depth reset order, lightning blend, shadow compare and mirrored cull cases. Compare both submissions paths and check that draw counts and CPU time remain comparable. | 198 sites (158 program/uniform + 6 blend + 32 depth/cull + 2 fog reads), 3–5 days in several buildable changes |
 | 6. Validate GLES on the Phase 5 app | Run the suite on a real GLES 3.0 device. Test startup, background/resume, resize/orientation, loading and capture, plus fallback without anisotropy and timer queries. Patch any demonstrated GLES precision or capability issue in its own change. | 1–3 days after the Android app can launch the engine |
-| 7. Prototype Vulkan under #47 | First present and capture a browser/loading quad. Then move the full level and HUD shader set, buffer streams and pass order. GL remains available for comparisons and fallback. | Roughly 1–2 weeks for a desktop prototype, with mobile validation and optimization sized from the prototype |
+| 7. Prototype Vulkan under #47 | Stage 1 (#180) presents and captures the browser and loading screen. Stage 2 moves the full level and HUD shader set, buffer streams and pass order. GL remains available for comparisons and fallback. | Roughly 1–2 weeks for a desktop prototype, with mobile validation and optimization sized from the prototype |
 
 Use the #170 method (commit `b4ed10f` records a matching frame hash with Visual improvements off). Build with `OPENRAYMAN_GAME_DIR` set to the installed game. Record the effective default depth and colour formats during the frame/context migration. SDL's actual attributes can differ from the requests, and a format change can affect shadow and blend results. [SDL GL window attributes](https://wiki.libsdl.org/SDL3/SDL_GL_SetAttribute)
 
@@ -289,10 +289,79 @@ Repeat with the new executable and `after.bmp`. Compare decoded RGBA if BMP meta
 | Learn_10, fixed camera and game camera | Opaque and cut-out scenery, fog, actor light, alpha water, shadow and Lum cores/glows. Include F2 edge clamp and C collision overlay. Use P to save positions that see those features. |
 | Menu and pause screen | Capture the Menu at a fixed `--time` with Visual improvements both off and on (#170). Inspect clouds, font, butterfly and the pause swirl. Use fixed input replay for the pause transition. |
 | Jail_10 intro and Jail_20 cell | Inspect sky/backdrop, fog, lightning, fade, logo tiles and screen-object depth. Use the fixed cases in [`tools/text_pictures.py`](../tools/text_pictures.py) at 4:3 and 16:9, including HUD and Murfy. |
-| Loading, texture browser and profiler | Inspect one actual loading transition including hopping Lums, T's checkerboard and F8's overlay. Loading preview uses wall-clock ticks for Lum animation, and profiler text contains timings. Use a fixed loading animation phase for hashes and compare live timings visually. |
+| Loading, texture browser and profiler | Inspect one actual loading transition including hopping Lums, T's checkerboard and F8's overlay. Use `OPENRAYMAN_LOADING_PREVIEW_TIME` to hold the Lums at a reproducible phase for hashes. Compare profiler timings visually. |
 | Window and capture | Resize, toggle fullscreen, test present modes and minimize/restore. Check that captures are upright, full size or quarter size as expected, and omit the recorder marker and profiler. Verify on GLES when the Phase 5 build can run these paths. |
 
 ## Vulkan under #47
+
+### Stage 1: card #180
+
+Build with `OPENRAYMAN_VULKAN=ON` to add the experimental device. OpenGL is the default.
+`--renderer gl|vulkan` overrides `OPENRAYMAN_RENDERER`. Use `--texture <index>` for
+the browser, or `OPENRAYMAN_LOADING_PREVIEW` for a loading picture. In these modes,
+`--game` supplies the asset folder. An explicit `--level`, `--save` or a launch into
+the default level logs the limitation and opens the GL renderer. A Vulkan setup or
+device error logs its reason and opens a fresh GL window.
+
+The prototype submits the browser, loading picture, fade and hopping Lums, and F8's
+profiler overlay with CPU timings. The Vulkan dialog shader and layouts support the same 2D draw
+interface. Gameplay dialogs and HUD elements are exercised when level rendering is
+wired up in stage 2. The build uses Vulkan-Headers 1.3.296 and glslang 15.1.0.
+The glslang host executable produces embedded SPIR-V. The runtime loads Vulkan
+entry points through SDL. A combined
+image sampler is bound per texture, and a small push constant holds the quad rectangle
+and drawable extent. The shared GLSL coordinate helper converts GL clip Y and Z and
+maps fragment Y back to GL's bottom-left origin for the checkerboard.
+
+The Vulkan 1.1 device uses a render pass, two command and upload slots, and a
+render-finished semaphore per swapchain image. It rebuilds the swapchain on drawable
+size, present mode and out-of-date changes, and skips draws while minimised. The log
+reports the selected present mode and whether the colour attachment is on the swapchain.
+Capture reads a UNORM swapchain image when possible. If it cannot serve as a transfer
+source, the device renders to a copyable UNORM attachment and copies to a transfer-capable
+swapchain. The same intermediate keeps SDR blending in UNORM for an sRGB-only surface.
+Surfaces that offer neither transfer usage fall back to GL.
+Texture uploads stage RGBA8 with explicit levels or a CPU box-filtered mip chain. This
+prototype waits on the upload fence for each new texture. The graphics frame fence
+protects streamed vertices and texture retirement. Debug builds request the Khronos
+validation layer when available and log warnings and errors through debug utils.
+
+Example captures on Windows, with an existing output directory and an empty save folder
+to keep the display settings reproducible.
+
+```powershell
+$exe = '.\build\windows-release\bin\openrayman.exe'
+$game = 'F:\Games\Rayman 2'
+$out = 'H:\r2export\vulkan180'
+$env:OPENRAYMAN_SAVE_DIR = "$out\save"
+foreach ($backend in @('gl', 'vulkan')) {
+    & $exe --renderer $backend --game $game --texture 35 --window-size 641x479 --screenshot "$out\browser-$backend.bmp"
+}
+$env:OPENRAYMAN_LOADING_PREVIEW = 'VigLoadLearn01'
+$env:OPENRAYMAN_LOADING_PREVIEW_TIME = '0.60'
+$env:OPENRAYMAN_LOADING_PREVIEW_ALPHA = '0.5'
+foreach ($backend in @('gl', 'vulkan')) {
+    & $exe --renderer $backend --game $game --texture 0 --window-size 641x479 --screenshot "$out\loading-$backend.bmp"
+}
+Remove-Item Env:OPENRAYMAN_LOADING_PREVIEW, Env:OPENRAYMAN_LOADING_PREVIEW_TIME, Env:OPENRAYMAN_LOADING_PREVIEW_ALPHA, Env:OPENRAYMAN_SAVE_DIR
+```
+
+The optional preview time holds the Lums at a fixed animation phase in seconds. The
+preview alpha sets the fade fraction. Omit both for the live, fully visible preview.
+Captures read the composited frame before the profiler and recording marker, and
+each of the commands above exits after capturing.
+
+### Stage 2 ? Level pipelines
+
+Port the level shaders and indexed/streamed geometry, add depth attachments and the
+scene MSAA resolve, and use the documented view and draw UBO blocks with per-draw
+offsets. Size descriptor pools for the level texture set and batch staging uploads.
+Preserve the level's pass order, attachment clears, winding and depth bias,
+shadow comparison, blend modes and HUD compositing. Compare Learn_10, Menu and the
+rest of the reference suite before enabling Vulkan for levels. Validate resize,
+surface lifecycle and the shader build on the intended mobile hardware.
+
+### Vulkan design notes
 
 1. Create an SDL window with `SDL_WINDOW_VULKAN`, get SDL's instance extensions and `vkGetInstanceProcAddr`, create the instance and call `SDL_Vulkan_CreateSurface`. Enable validation for development. Select graphics/present queues and a device supporting `VK_KHR_swapchain`. Choose the surface format, depth format and present mode from reported capabilities. Prefer a single graphics/present queue when available. Use FIFO for strict vsync, FIFO_RELAXED for adaptive when available, and IMMEDIATE for off when offered. Log the effective fallback. Start with a Vulkan 1.1 profile and ordinary render passes as a prototype baseline, then validate it against intended Android hardware. If Vulkan setup fails, rebuild the window for the GL path with its SDL window flags. [SDL3 Vulkan support](https://wiki.libsdl.org/SDL3/CategoryVulkan), [Android NDK Vulkan guidance](https://developer.android.com/ndk/guides/graphics/getting-started), [Vulkan WSI specification](https://docs.vulkan.org/spec/latest/chapters/VK_KHR_surface/wsi.html)
 2. Reuse pipelines keyed by shader/layout/topology, attachment formats, blend, depth compare/test/write, cull/winding and bias. Make viewport and scissor dynamic. Preserve the order of sky, backdrop, opaque, cores, shadows, deferred alpha/additive, sprites, particles, screen actors and UI from the current code. Use attachment clears for the in-frame depth resets and the marker rectangle. GL's matrices use clip-space Z in −W…W and its screen origin differs. Centralize Vulkan's Z and Y conversion, verify front-face winding with mirrored parts, and account for the browser's `gl_FragCoord` checker pattern. Check the flat varyings against Vulkan's default provoking vertex and keep the per-primitive inputs consistent. Test `EQUAL` shadows and bias with the actual depth format. [Vulkan rasterization specification](https://docs.vulkan.org/spec/latest/chapters/primsrast.html)
