@@ -22,13 +22,13 @@ namespace openrayman::game
 	engine_options read_options(const std::filesystem::path& root);
 	bool write_options(const std::filesystem::path& root, const engine_options& options);
 
-	enum class option_id { sound, display, game, back, music, effects, fullscreen, display_mode, vsync, fps, loading, language, autosave, visual_improvements, cutscene_skip, rumble, rumble_strength, antialiasing, renderer };
+	enum class option_id { sound, display, game, back, music, effects, fullscreen, display_mode, vsync, fps, loading, language, autosave, visual_improvements, cutscene_skip, rumble, rumble_strength, antialiasing, renderer, graphics };
 	struct option_entry { option_id id; };
 	// Future entries belong here: cutscene bars #5, widescreen/HDR #43, controller #101.
 	class options_page
 	{
 	public:
-		enum class page { root, sound, display, game };
+		enum class page { root, sound, display, graphics, game };
 		enum class action { up, down, left, right, confirm, back };
 		page current = page::root;
 		int selected = 0;

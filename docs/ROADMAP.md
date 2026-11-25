@@ -344,7 +344,7 @@ Everything the PC game has, working before we port it anywhere.
   handles, with the renderers no longer touching GL directly, each step byte-identical against
   the 44 baseline shots (18bf9ec, b09d302, by Codex); antialiasing (cards 51, 52, our
   improvement): the 3D scene renders into MSAA 2x/4x/8x targets resolved before the screen
-  objects and the HUD, cut-outs with alpha to coverage, Options -> Display -> Antialiasing,
+  objects and the HUD, cut-outs with alpha to coverage, Options -> Graphics -> Antialiasing,
   default Off for now, and Off byte-identical (e966ee5, by Codex)
 
 **Open**, in the order the user set (2026-11-02):

@@ -13,13 +13,14 @@ namespace openrayman::game
 			{"fullscreen", &engine_options::fullscreen, 0, 2},
 			{"display_width", &engine_options::display_width, 0, 32768}, {"display_height", &engine_options::display_height, 0, 32768},
 			{"refresh_millihz", &engine_options::refresh_millihz, 0, 1000000}, {"vsync", &engine_options::vsync, 0, 2}, {"fps_limit", &engine_options::fps, 0, 1000}, {"language", &engine_options::language, -1, 4}, {"renderer", &engine_options::renderer, 0, 1}};
-		constexpr option_entry root[] = {{option_id::sound}, {option_id::display}, {option_id::game}, {option_id::back}};
+		constexpr option_entry root[] = {{option_id::sound}, {option_id::display}, {option_id::graphics}, {option_id::game}, {option_id::back}};
 		constexpr option_entry sound[] = {{option_id::music}, {option_id::effects}, {option_id::back}};
 		constexpr int sample_counts[] = {0, 2, 4, 8};
-		constexpr option_entry display[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::antialiasing}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
-		constexpr option_entry exclusive[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::antialiasing}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
-		constexpr option_entry display_vulkan[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::antialiasing}, {option_id::renderer}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
-		constexpr option_entry exclusive_vulkan[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::antialiasing}, {option_id::renderer}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
+		// Display: how the window and frames reach the screen. Graphics: how the picture is drawn.
+		constexpr option_entry display[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::back}};
+		constexpr option_entry exclusive[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::back}};
+		constexpr option_entry graphics[] = {{option_id::antialiasing}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
+		constexpr option_entry graphics_vulkan[] = {{option_id::antialiasing}, {option_id::renderer}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
 		constexpr option_entry game[] = {{option_id::language}, {option_id::autosave}, {option_id::cutscene_skip}, {option_id::rumble}, {option_id::rumble_strength}, {option_id::back}};
 	}
 	engine_options read_options(const std::filesystem::path& root)
@@ -69,12 +70,12 @@ namespace openrayman::game
 	}
 	std::span<const option_entry> options_page::entries(const engine_options& values) const
 	{
-		switch(current) { case page::sound: return sound; case page::display: { const std::span<const option_entry> plain = vulkan_available ? std::span<const option_entry>(display_vulkan) : std::span<const option_entry>(display); if(!desktop_display) return plain.subspan(1); return values.fullscreen == 2 ? (vulkan_available ? std::span<const option_entry>(exclusive_vulkan) : std::span<const option_entry>(exclusive)) : plain; } case page::game: return game; default: return root; }
+		switch(current) { case page::sound: return sound; case page::display: if(!desktop_display) return std::span(display).subspan(1); return values.fullscreen == 2 ? std::span<const option_entry>(exclusive) : std::span<const option_entry>(display); case page::graphics: return vulkan_available ? std::span<const option_entry>(graphics_vulkan) : std::span<const option_entry>(graphics); case page::game: return game; default: return root; }
 	}
 	int options_page::row_y(std::size_t row, const engine_options& values) const
 	{
 		const auto count = entries(values).size();
-		return 350 + int(row) * (count > 8 ? 66 : count > 7 ? 76 : count > 6 ? 90 : 100);
+		return 350 + int(row) * (count > 7 ? 76 : count > 6 ? 90 : 100);
 	}
 	bool options_page::navigate(action input, engine_options& v, bool& autosave, bool has_slot)
 	{
@@ -87,13 +88,14 @@ namespace openrayman::game
 		if(input == action::back || (input == action::confirm && id == option_id::back))
 		{
 			if(current == page::root) active = false;
-			else { selected = current == page::sound ? 0 : current == page::display ? 1 : 2; current = page::root; }
+			else { selected = current == page::sound ? 0 : current == page::display ? 1 : current == page::graphics ? 2 : 3; current = page::root; }
 			return false;
 		}
 		if(input == action::confirm)
 		{
 			if(id == option_id::sound) current = page::sound;
 			else if(id == option_id::display) current = page::display;
+			else if(id == option_id::graphics) current = page::graphics;
 			else if(id == option_id::game) current = page::game;
 			else return false;
 			selected = 0; return false;
@@ -145,7 +147,7 @@ namespace openrayman::game
 		slots.clear();
 		const unsigned language = unsigned(std::max(v.language, 0));
 		auto tr = [language](ui_key key) { return ui_text(key, language); };
-		auto title = current == page::sound ? ui_key::sound_title : current == page::display ? ui_key::display_title : current == page::game ? ui_key::game_title : ui_key::options;
+		auto title = current == page::sound ? ui_key::sound_title : current == page::display ? ui_key::display_title : current == page::graphics ? ui_key::graphics_title : current == page::game ? ui_key::game_title : ui_key::options;
 		slots.set(0, 500, 100, "/C:" + tr(title), 255, 20);
 		int row = 0;
 		for(auto entry : entries(v))
@@ -183,7 +185,7 @@ namespace openrayman::game
 			slots.set_field(index, 1, row - 1 == selected ? 1.0f : 0.0f);
 		}
 		if(!error.empty()) slots.set(11, 500, 920, "/C:/O200:" + error, 255, 8);
-		else if(current == page::display && vulkan_available && v.renderer != running_renderer)
+		else if(current == page::graphics && vulkan_available && v.renderer != running_renderer)
 			slots.set(11, 500, 920, "/C:/O200:" + tr(ui_key::restart_to_apply), 255, 8);
 	}
 }

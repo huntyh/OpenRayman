@@ -37,7 +37,7 @@ TEST_CASE("Options navigation wraps, edits only with arrows and backs out one pa
 	bool autosave = false;
 	using action = options_page::action;
 	auto press = [&](action a) { return ui.navigate(a, values, autosave, false); };
-	press(action::up); CHECK(ui.selected == 3);
+	press(action::up); CHECK(ui.selected == 4);
 	press(action::down); CHECK(ui.selected == 0);
 	press(action::confirm); CHECK(ui.current == options_page::page::sound);
 	CHECK(press(action::left)); CHECK(values.music == 9);
@@ -49,14 +49,16 @@ TEST_CASE("Options navigation wraps, edits only with arrows and backs out one pa
 	CHECK(ui.current == options_page::page::display);
 	CHECK(press(action::right)); CHECK(values.fullscreen);
 	press(action::down); press(action::left); CHECK(values.vsync == 2);
-	press(action::down); press(action::down);
+	press(action::back); CHECK(ui.selected == 1);
+	press(action::down); press(action::confirm);
+	CHECK(ui.current == options_page::page::graphics);
 	CHECK(press(action::left)); CHECK(values.antialiasing == 8);
 	CHECK(press(action::right)); CHECK(values.antialiasing == 0);
 	CHECK(press(action::right)); CHECK(values.antialiasing == 2);
 	CHECK(press(action::right)); CHECK(values.antialiasing == 4);
 	press(action::down); press(action::down);
 	CHECK(press(action::left)); CHECK_FALSE(values.visual_improvements);
-	press(action::back); press(action::down); press(action::confirm);
+	press(action::back); CHECK(ui.selected == 2); press(action::down); press(action::confirm);
 	CHECK(ui.current == options_page::page::game);
 	press(action::down);
 	CHECK_FALSE(press(action::right)); CHECK_FALSE(autosave);
@@ -84,14 +86,14 @@ TEST_CASE("Exclusive mode row follows fullscreen choice and display modes round 
  options_page ui; ui.active = true; ui.current = options_page::page::display;
  engine_options v; bool autosave = false;
  ui.modes = {{1280,720,60000}, {1920,1080,59940}};
- CHECK(ui.entries(v).size() == 7);
+ CHECK(ui.entries(v).size() == 4);
  ui.navigate(options_page::action::right, v, autosave, false); CHECK(v.fullscreen == 1);
  ui.navigate(options_page::action::right, v, autosave, false); CHECK(v.fullscreen == 2);
- CHECK(ui.entries(v).size() == 8);
+ CHECK(ui.entries(v).size() == 5);
  ui.selected = 1;
  CHECK(ui.navigate(options_page::action::right, v, autosave, false));
  CHECK(v.display_width == 1920); CHECK(v.refresh_millihz == 59940);
- ui.desktop_display = false; CHECK(ui.entries(v).size() == 6);
+ ui.desktop_display = false; CHECK(ui.entries(v).size() == 3);
 }
 
 TEST_CASE("Fullscreen config accepts all three choices and legacy on means borderless")
@@ -112,7 +114,7 @@ TEST_CASE("Language activates with Enter and wraps with either arrow")
 
 TEST_CASE("Options: the Renderer row shows only in Vulkan builds and notes a restart")
 {
-	options_page ui; ui.active = true; ui.current = options_page::page::display;
+	options_page ui; ui.active = true; ui.current = options_page::page::graphics;
 	engine_options values;
 	auto has_renderer = [&] {
 		for(auto entry : ui.entries(values)) if(entry.id == option_id::renderer) return true;
@@ -121,22 +123,26 @@ TEST_CASE("Options: the Renderer row shows only in Vulkan builds and notes a res
 	CHECK_FALSE(has_renderer());
 	ui.vulkan_available = true;
 	REQUIRE(has_renderer());
-	values.fullscreen = 2;
-	CHECK(has_renderer());
-	CHECK(ui.entries(values).size() == 9);
-	// Nine rows still end above the note line.
-	CHECK(ui.row_y(8, values) < 920);
-	values.fullscreen = 0;
-	ui.selected = 4; // Renderer, after Antialiasing
+	CHECK(ui.entries(values).size() == 5);
+	ui.selected = 1; // Renderer, after Antialiasing
 	bool autosave = false;
-	REQUIRE(ui.entries(values)[4].id == option_id::renderer);
+	REQUIRE(ui.entries(values)[1].id == option_id::renderer);
 	CHECK(ui.navigate(options_page::action::right, values, autosave, false)); CHECK(values.renderer == 1);
 	screen_text slots;
 	ui.draw(slots, values, autosave, 0);
-	CHECK(slots.at(5).text.find("Vulkan") != std::string::npos);
+	CHECK(slots.at(0).text.find("Graphics") != std::string::npos);
+	CHECK(slots.at(2).text.find("Vulkan") != std::string::npos);
 	CHECK(slots.at(11).text.find("Restart to apply") != std::string::npos);
+	// The note sits below the last row (Back) with room to spare.
+	CHECK(ui.row_y(4, values) + 60 < 920);
 	ui.running_renderer = 1;
 	ui.draw(slots, values, autosave, 0);
 	CHECK(slots.at(11).text.find("Restart") == std::string::npos);
 	CHECK(ui.navigate(options_page::action::left, values, autosave, false)); CHECK(values.renderer == 0);
+	// Display keeps only the screen settings; no page has more than six rows.
+	for(auto page : {options_page::page::root, options_page::page::sound, options_page::page::display, options_page::page::graphics, options_page::page::game})
+	{
+		ui.current = page;
+		for(int fullscreen : {0, 2}) { values.fullscreen = fullscreen; CHECK(ui.entries(values).size() <= 6); }
+	}
 }

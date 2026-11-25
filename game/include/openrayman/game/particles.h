@@ -99,6 +99,10 @@ namespace openrayman::game
 		const std::vector<particle>& all() const { return m_particles; }
 		const std::vector<screen_rectangle>& screen_rectangles() const { return m_screen_rectangles; }
 		const std::vector<screen_image>& screen_images() const { return m_screen_images; }
+		// Takes the screen images in slots first..last out, and puts them back. Ours hides the pause
+		// HUD icons (slots 15..21) under its Options page, as the stock Options branch does.
+		std::vector<screen_image> take_screen_images(int first, int last);
+		void put_back_screen_images(const std::vector<screen_image>& images);
 		const std::vector<screen_bar>& screen_bars() const { return m_screen_bars; }
 		// Ours: whether this actor has drawn a gauge. The actor that draws the health gauge is the
 		// in-game HUD's; its pictures and counters are the edge HUD (docs/formats/text.md).

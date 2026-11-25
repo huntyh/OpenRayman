@@ -53,6 +53,26 @@ namespace openrayman::game
 			point[2] + 0.1f * vector[2] + 0.2f };
 	}
 
+	std::vector<particles::screen_image> particles::take_screen_images(int first, int last)
+	{
+		std::vector<screen_image> taken;
+		std::erase_if(m_screen_images, [&](const screen_image& image) {
+			if(image.slot < first || image.slot > last) return false;
+			taken.push_back(image);
+			return true;
+		});
+		return taken;
+	}
+
+	void particles::put_back_screen_images(const std::vector<screen_image>& images)
+	{
+		for(const auto& image : images)
+		{
+			std::erase_if(m_screen_images, [&](const screen_image& other) { return other.slot == image.slot; });
+			m_screen_images.push_back(image);
+		}
+	}
+
 	void particles::start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner)
 	{
 		if(kind == 83)

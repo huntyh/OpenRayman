@@ -114,6 +114,8 @@ namespace
 		game::screen_text options_previous_text;
 		std::array<bool, 6> options_keys{};
 		bool options_releasing = false;
+		std::uint8_t options_previous_language = 0; // the language when our Options page opened
+		std::vector<game::particles::screen_image> options_hidden_images; // pause HUD icons under our page
 		bool name_input_active = false, name_input_started = false;
 		std::string typed_name;
 		std::uint32_t menu_controller = 0;
@@ -450,7 +452,7 @@ namespace
 				auto entries = a.options_ui.entries(a.options);
 				if(i < 1 || i > entries.size()) continue;
 				auto id = entries[i-1].id;
-				values = id != game::option_id::sound && id != game::option_id::display && id != game::option_id::game && id != game::option_id::back;
+				values = id != game::option_id::sound && id != game::option_id::display && id != game::option_id::graphics && id != game::option_id::game && id != game::option_id::back;
 			}
 			else if(a.menu_back.active && i == game::menu_back_entry::slot) {}
 			else if(!game::script_menu_entry(*a.vm, slot.owner, int(i), a.vm->paused())) continue;
@@ -1939,6 +1941,72 @@ namespace
 		update_title(a);
 	}
 
+	// Our Options page in place of the game's, from the main menu and from the pause menu.
+	void open_options_page(app& a, game::interpreter& vm)
+	{
+		a.options_previous_text = vm.screen_text();
+		a.options_ui = {}; a.options_ui.active = true;
+		a.options_ui.vulkan_available = OPENRAYMAN_VULKAN != 0;
+		a.options_ui.running_renderer = a.running_vulkan ? 1 : 0;
+#ifdef SDL_PLATFORM_ANDROID
+		a.options_ui.desktop_display = false;
+#else
+		int count = 0;
+		if(auto modes = SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(a.window()), &count)) {
+			for(int i = 0; i < count; ++i) {
+				game::options_page::display_mode mode{modes[i]->w, modes[i]->h, int(std::lround(modes[i]->refresh_rate * 1000))};
+				if(std::ranges::find(a.options_ui.modes, mode) == a.options_ui.modes.end()) a.options_ui.modes.push_back(mode);
+			}
+			SDL_free(modes);
+		}
+#endif
+		a.options.language = vm.language;
+		a.options_previous_language = vm.language;
+		vm.play_sound(game::menu_confirm_sound, 0, 119, -1);
+	}
+
+	// One fresh key press on the open page: move, change and apply a setting, save the config.
+	void step_options_page(app& a, game::interpreter& vm, const std::array<bool, 6>& keys, const std::array<bool, 6>& before)
+	{
+		for(std::size_t key = 0; key < keys.size(); ++key)
+			if(keys[key] && !before[key])
+			{
+				bool autosave = a.saves->autosave.value_or(false);
+				const auto previous = a.options;
+				if(a.options_ui.navigate(game::options_page::action(key), a.options, autosave, a.saves->slot != 0))
+				{
+					bool display_ok = true;
+					if(previous.fullscreen != a.options.fullscreen || previous.display_width != a.options.display_width || previous.display_height != a.options.display_height || previous.refresh_millihz != a.options.refresh_millihz) {
+						display_ok = apply_display(a);
+						if(!display_ok) { a.options = previous; apply_display(a); }
+					}
+					bool saved = game::write_options(game::save_root(), a.options);
+					if(a.saves->slot && a.saves->autosave.value_or(false) != autosave)
+					{
+						const bool saved_autosave = game::write_autosave(game::save_root(), a.saves->slot, autosave);
+						if(saved_autosave) a.saves->autosave = autosave;
+						saved = saved_autosave && saved;
+					}
+					a.options_ui.error = saved ? "" : game::ui_text(game::ui_key::save_error,vm.language);
+					vm.language = std::uint8_t(a.options.language);
+					if(previous.language != a.options.language && !game::write_language(game::save_root(), vm.language))
+						a.options_ui.error = game::ui_text(game::ui_key::save_error,vm.language);
+					if(!display_ok) a.options_ui.error = game::ui_text(game::ui_key::display_error,vm.language);
+					a.vsync = vsync_mode(a.options.vsync); a.device->set_vsync(a.vsync);
+					a.fps_limit = a.options.fps; a.next_frame_ns = 0;
+					a.loading_screens = a.options.loading_screens;
+					if(previous.visual_improvements != a.options.visual_improvements)
+					{
+						vm.visual_improvements = a.options.visual_improvements;
+						vm.particles().richer_water = a.options.visual_improvements;
+						a.level->set_visual_improvements(a.game->game_dsb().levels[a.level_index], a.options.visual_improvements);
+					}
+				}
+				vm.play_sound(key < 4 ? game::menu_move_sound : game::menu_confirm_sound, 0, 119, -1);
+				break;
+			}
+	}
+
 	void load_level(app& a, std::size_t index)
 	{
 		const auto& levels = a.game->game_dsb().levels;
@@ -2301,64 +2369,11 @@ namespace
 					if(!a.options_ui.active)
 					{
 						if((behaviour != list + 2 * 12 && behaviour != list + 11 * 12) || vm.get_variable(self, 17).as_int() != 3 || !keys[4] || before[4]) return false;
-						a.options_previous_text = vm.screen_text();
-						a.options_ui = {}; a.options_ui.active = true;
-						a.options_ui.vulkan_available = OPENRAYMAN_VULKAN != 0;
-						a.options_ui.running_renderer = a.running_vulkan ? 1 : 0;
-#ifdef SDL_PLATFORM_ANDROID
-						a.options_ui.desktop_display = false;
-#else
-						int count = 0;
-						if(auto modes = SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(a.window()), &count)) {
-							for(int i = 0; i < count; ++i) {
-								game::options_page::display_mode mode{modes[i]->w, modes[i]->h, int(std::lround(modes[i]->refresh_rate * 1000))};
-								if(std::ranges::find(a.options_ui.modes, mode) == a.options_ui.modes.end()) a.options_ui.modes.push_back(mode);
-							}
-							SDL_free(modes);
-						}
-#endif
-						a.options.language = vm.language;
-						vm.play_sound(game::menu_confirm_sound, 0, 119, -1);
+						open_options_page(a, vm);
 					}
 					else
 					{
-						for(std::size_t key = 0; key < keys.size(); ++key)
-							if(keys[key] && !before[key])
-							{
-								bool autosave = a.saves->autosave.value_or(false);
-								const auto previous = a.options;
-								if(a.options_ui.navigate(game::options_page::action(key), a.options, autosave, a.saves->slot != 0))
-								{
-									bool display_ok = true;
-									if(previous.fullscreen != a.options.fullscreen || previous.display_width != a.options.display_width || previous.display_height != a.options.display_height || previous.refresh_millihz != a.options.refresh_millihz) {
-										display_ok = apply_display(a);
-										if(!display_ok) { a.options = previous; apply_display(a); }
-									}
-									bool saved = game::write_options(game::save_root(), a.options);
-									if(a.saves->slot && a.saves->autosave.value_or(false) != autosave)
-									{
-										const bool saved_autosave = game::write_autosave(game::save_root(), a.saves->slot, autosave);
-										if(saved_autosave) a.saves->autosave = autosave;
-										saved = saved_autosave && saved;
-									}
-									a.options_ui.error = saved ? "" : game::ui_text(game::ui_key::save_error,vm.language);
-									vm.language = std::uint8_t(a.options.language);
-									if(previous.language != a.options.language && !game::write_language(game::save_root(), vm.language))
-										a.options_ui.error = game::ui_text(game::ui_key::save_error,vm.language);
-									if(!display_ok) a.options_ui.error = game::ui_text(game::ui_key::display_error,vm.language);
-									a.vsync = vsync_mode(a.options.vsync); a.device->set_vsync(a.vsync);
-									a.fps_limit = a.options.fps; a.next_frame_ns = 0;
-									a.loading_screens = a.options.loading_screens;
-									if(previous.visual_improvements != a.options.visual_improvements)
-									{
-										vm.visual_improvements = a.options.visual_improvements;
-										vm.particles().richer_water = a.options.visual_improvements;
-										a.level->set_visual_improvements(a.game->game_dsb().levels[a.level_index], a.options.visual_improvements);
-									}
-								}
-								vm.play_sound(key < 4 ? game::menu_move_sound : game::menu_confirm_sound, 0, 119, -1);
-								break;
-							}
+						step_options_page(a, vm, keys, before);
 					}
 					if(a.options_ui.active)
 					{
@@ -2384,6 +2399,67 @@ namespace
 					}
 					return true;
 				};
+			}
+			else if(a.input)
+			{
+				// The pause menu (Fix's controller at 04/00 +0x13E64, normal behaviour 7, selection var16)
+				// opens the game's own options pages on Options (var16 2) with confirm action 9. Ours
+				// takes over there, as on the main menu (docs/formats/menu.md).
+				const auto* fix_objects = files.memory.find({0x04, 0});
+				const std::uint32_t pause_actor = fix_objects ? fix_objects->base + 0x13E64 : 0;
+				std::uint32_t pause = 0;
+				for(auto so : a.vm->actors())
+					if(pause_actor && a.vm->actor_of(so) == pause_actor) { pause = so; break; }
+				if(!pause) SDL_Log("Pause menu controller not found: the game's own Options stay in the pause menu");
+				if(pause)
+					a.vm->before_think = [&a, pause](std::uint32_t self) {
+						if(self != pause || !a.input || !a.vm->paused()) return false;
+						auto& vm = *a.vm;
+						auto& m = vm.memory();
+						const auto actor = m.u32(self + 4), brain = m.u32(actor + 0xC), mind = m.u32(brain);
+						const auto normal = m.u32(mind + 4), model = m.u32(mind);
+						const auto list = m.u32(m.u32(model));
+						const auto behaviour = m.u32(normal + 8);
+						std::array<bool, 6> keys{a.input->key(0xC8), a.input->key(0xD0), a.input->key(0xCB),
+							a.input->key(0xCD), a.input->key(0x1C) || a.input->key(0x39) || a.input->pad_button(0, 10), a.input->key(1)};
+						const auto before = a.options_keys;
+						a.options_keys = keys;
+						if(a.options_releasing)
+						{
+							if(std::ranges::none_of(keys, [](bool key) { return key; })) a.options_releasing = false;
+							return true;
+						}
+						if(!a.options_ui.active)
+						{
+							if(behaviour != list + 7 * 12 || vm.get_variable(self, 16).as_int() != 2 || !keys[4] || before[4]) return false;
+							open_options_page(a, vm);
+							// The Lum, cage and mask icons (screen images 15..21) would stay without their counters.
+							a.options_hidden_images = vm.particles().take_screen_images(15, 21);
+						}
+						else
+							step_options_page(a, vm, keys, before);
+						if(a.options_ui.active)
+							a.options_ui.draw(vm.screen_text(), a.options, a.saves->autosave.value_or(false), a.saves->slot);
+						else
+						{
+							const auto language = a.options_previous_language;
+							vm.screen_text() = a.options_previous_text;
+							vm.particles().put_back_screen_images(a.options_hidden_images);
+							a.options_hidden_images.clear();
+							// Resume, Load, Options, (ours), Abandon, Hall of Doors in the chosen language.
+							constexpr int labels[] = {0x16F, 0x167, 0x168, 0, 0x170, 0x169};
+							if(language != vm.language)
+								for(std::size_t i = 0; i < 6; ++i)
+									if(labels[i])
+										if(auto label = game::resolve_dialog_value(vm, game::value::of(game::value_type::id, labels[i])))
+										{
+											const auto slot = vm.screen_text().at(i);
+											vm.screen_text().set(i, slot.x, slot.y, *label, slot.alpha, slot.size, slot.owner);
+										}
+							a.options_releasing = true;
+						}
+						return true;
+					};
 			}
 			if(std::ranges::equal(levels[index], std::string_view("Menu"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }))
 			{

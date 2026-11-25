@@ -4,8 +4,16 @@
 
 The main menu's Options entry now opens our own page, with the game's screen-slot
 font, blue/white gradient, yellow selection, pulsing letters and butterfly. This
-replacement applies to the **Menu level main menu**; the in-level pause menu is
-unchanged. The labels and layout of the replacement are OpenRayman's design.
+replacement applies to the **Menu level main menu** and, since 2026-11-25, to the
+**in-level pause menu**: Fix's pause controller (actor `04/00 +0x13E64`) shows its main
+list in normal behaviour **7**, with the selection in var16. Its confirm rule (`0d/00
++0x2D388`, input action 9) builds the stock Options list (IDs 0x173, 0x174, 0x175, 0x172)
+for var16 == 2 and switches to behaviour 6. Ours catches that confirm first, runs our page
+while the controller's think is held, and on Back restores the pause list (relabelled when
+the language changed). Provenance: own bytecode reading with `ortool brain <game> Learn_10
+04/00+0x13E64`; checked headless with `--keys` (Esc, Down, Down, Enter). The pages are
+Sound, Display (screen, display mode, Vsync, FPS limit), Graphics (antialiasing, renderer
+in Vulkan builds, loading screens, visual improvements) and Game. The labels and layout of the replacement are OpenRayman's design.
 
 The stock path was traced with `ortool brain <game> Menu 6` (and node 39 for the
 scene/cursor context). Node **6**, normal behaviours **2 and 11**, handles the two
