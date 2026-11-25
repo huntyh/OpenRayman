@@ -169,9 +169,11 @@ namespace
 			if(vao) device->destroy_vertex_layout(vao);
 			if(texture) device->destroy_texture(texture);
 			if(profile_texture) device->destroy_texture(profile_texture);
+			if(recording_texture) device->destroy_texture(recording_texture);
 			vao = {};
 			texture = {};
 			profile_texture = {};
+			recording_texture = {};
 			device.reset();
 		}
 
@@ -206,6 +208,7 @@ namespace
 		bool show_profile = false;
 		std::ofstream profile_log;
 		texture_handle profile_texture;
+		texture_handle recording_texture; // one red pixel: the F10 recording mark
 		int profile_width = 0, profile_height = 0;
 		Uint64 frame_started_ns = 0;
 
@@ -2860,8 +2863,18 @@ namespace
 			bytes[i] = 255;
 	}
 
+	void toggle_recording(app& a, bool pictures);
+
 	bool draw(app& a)
 	{
+		// Diagnostic: OPENRAYMAN_RECORD=1 starts an F10 recording with the first frame drawn (2 also
+		// saves pictures), so a recording can be made headless (--screenshot, --keys).
+		if(static bool asked = false; !asked && a.game)
+		{
+			asked = true;
+			if(const char* record = std::getenv("OPENRAYMAN_RECORD"); record && *record && *record != '0' && !a.recording.active())
+				toggle_recording(a, *record == '2');
+		}
 		const char* draw_trace_path = std::getenv("OPENRAYMAN_DRAW_TRACE");
 		if(draw_trace_path || a.recording.active())
 		{
@@ -3179,8 +3192,24 @@ namespace
 			SDL_DestroySurface(small);
 		}
 		if(a.recording.active())
-			// A small red square in the top right corner while recording (not in the pictures).
-			a.device->clear_colour_rect(w - 28, h - 28, 16, 16, 0.9f, 0.1f, 0.1f);
+		{
+			// A small red square in the top right corner while recording (not in the pictures). Drawn
+			// as a textured quad like the F8 overlay: under Vulkan, the clear_colour_rect it used
+			// (vkCmdClearAttachments) lost the device after some seconds of play in Learn_31 (user,
+			// 2026-11-25; reproduced with OPENRAYMAN_RECORD=1, not without the square).
+			if(!a.recording_texture)
+			{
+				static constexpr std::uint8_t red[4] = { 230, 26, 26, 255 };
+				a.recording_texture = a.device->create_texture({ 1, 1, std::span(red, 4) });
+			}
+			const float x0 = -1 + 2.0f * float(w - 28) / float(w), x1 = -1 + 2.0f * float(w - 12) / float(w);
+			const float y1 = 1 - 2.0f * 12 / float(h), y0 = 1 - 2.0f * 28 / float(h);
+			a.device->bind_pipeline(a.profiler_pipeline);
+			a.device->set_quad_rect({ x0, y0, x1, y1 });
+			a.device->use_texture_unit_zero();
+			a.device->bind_texture(a.recording_texture);
+			a.device->draw(0, 4);
+		}
 		draw_profile(a, w, h);
 		game::profiler::scope timed(game::profiler::zone::swap);
 		a.device->present();

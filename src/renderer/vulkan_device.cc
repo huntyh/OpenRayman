@@ -71,8 +71,13 @@ namespace openrayman
 			return result;
 		}
 
+		// Once the GPU has lost the device, waits on it may never return (user, 2026-11-25: the switch
+		// to OpenGL hung). Destroying objects is still allowed, so teardown skips the waits.
+		bool device_lost = false;
+
 		void check(VkResult result, const char* operation)
 		{
+			if(result == VK_ERROR_DEVICE_LOST) device_lost = true;
 			if(result != VK_SUCCESS)
 				throw render_device_error(std::format("{} (VkResult {})", operation, int(result)));
 		}
@@ -373,7 +378,7 @@ namespace openrayman
 	{
 		if(device)
 		{
-			if(vk.DeviceWaitIdle) vk.DeviceWaitIdle(device);
+			if(vk.DeviceWaitIdle && !device_lost) vk.DeviceWaitIdle(device);
 			release_swapchain();
 			release_pipelines();
 			for(auto& [id, tex] : textures) release(tex);
@@ -1084,6 +1089,7 @@ namespace openrayman
 
 	void vulkan_device::state::wait(VkFence fence)
 	{
+		if(device_lost) throw render_device_error("wait for Vulkan fence (device lost)");
 		check(vk.WaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "wait for Vulkan fence");
 	}
 
@@ -1297,7 +1303,7 @@ namespace openrayman
 		}
 		else
 		{
-			vk.DeviceWaitIdle(device);
+			if(!device_lost) vk.DeviceWaitIdle(device);
 			release(tex);
 		}
 	}
@@ -1308,7 +1314,7 @@ namespace openrayman
 			current->retired_buffers.push_back(std::exchange(data, {}));
 		else
 		{
-			vk.DeviceWaitIdle(device);
+			if(!device_lost) vk.DeviceWaitIdle(device);
 			release(data);
 		}
 	}
@@ -1821,7 +1827,7 @@ namespace openrayman
 	void vulkan_device::destroy_vertex_layout(vertex_layout_handle layout)
 	{
 		if(!m->layouts.erase(layout.m_name)) return;
-		if(!m->current) m->vk.DeviceWaitIdle(m->device);
+		if(!m->current && !device_lost) m->vk.DeviceWaitIdle(m->device);
 		std::erase_if(m->pipelines, [&](const auto& entry) {
 			const auto& pipeline = entry.second;
 			if(pipeline.desc.layout != layout) return false;
