@@ -95,6 +95,6 @@ namespace openrayman::game
 	std::vector<dialog_text> visible_dialogs(interpreter& vm);
 	enum class dialog_page { absent, showing, ready };
 	dialog_page dialog_page_state(interpreter& vm, std::uint32_t creator);
-	// Any speech page fully shown and waiting for a press (event 9): the blue continue arrow.
-	bool dialog_waiting(interpreter& vm);
+	// Any speech page on screen, still typing out or waiting at its blue arrow (event 9).
+	bool dialog_showing(interpreter& vm);
 }

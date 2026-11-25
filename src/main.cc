@@ -913,8 +913,8 @@ namespace
 		};
 		// Ours, as modern games do (user, 2026-11-25): while a menu is open A confirms (button 10)
 		// and B goes back (11); the game's data has it the other way round (B confirms, A backs).
-		// In a cutscene, or while a dialogue page waits (the blue arrow), A presses 10 instead, so
-		// it turns the page.
+		// In a cutscene, or while a dialogue page shows, A presses 10 instead, as B does: it
+		// speeds up the typing and turns the page.
 		constexpr std::pair<SDL_GamepadButton, std::size_t> menu_buttons[] = {
 			{ SDL_GAMEPAD_BUTTON_SOUTH, 10 },
 			{ SDL_GAMEPAD_BUTTON_EAST, 11 },
@@ -948,9 +948,9 @@ namespace
 		if(!a.input || !a.playing)
 			return;
 		const bool menu = menu_open(a);
-		// A dialogue page waiting for a press (the blue arrow) counts too: the Hall of Doors' and
+		// A dialogue page on screen (typing or at its blue arrow) counts too: the Hall of Doors' and
 		// other talks outside letterboxed scenes (user, 2026-11-25).
-		const bool cutscene = !menu && a.vm && (a.cutscene_skip.available(*a.vm) || game::dialog_waiting(*a.vm));
+		const bool cutscene = !menu && a.vm && (a.cutscene_skip.available(*a.vm) || game::dialog_showing(*a.vm));
 		const int layout = menu ? 1 : cutscene ? 2 : 0;
 		std::uint32_t held = 0;
 		for(int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && b < 32; b++)

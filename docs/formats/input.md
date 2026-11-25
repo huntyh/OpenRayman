@@ -122,8 +122,8 @@ tested by no script in any level we checked (Menu, Learn_10): the menus read the
 the d-pad feeds axes 4/5 like the stick (until 2026-11-25 it pressed 15/14 and did nothing in menus).
 While a menu is open (the main menu, the pause, our save prompts) A and B swap to confirm/back, and
 a button held when that changes counts as let go until released, so the A that picks Resume doesn't
-also jump. In a cutscene (whenever the skip is offered) A presses button 10 instead, turning a
-dialogue's page as B does; holding Y skips the cutscene. Our own pages (Options, the save prompts) read the pad the same way. Pads are opened
+also jump. In a cutscene (whenever the skip is offered), and whenever a dialogue page is on screen,
+A presses button 10 instead, as B does: it speeds up the typing and turns the page; holding Y skips the cutscene. Our own pages (Options, the save prompts) read the pad the same way. Pads are opened
 with `SDL_OpenGamepad` on `SDL_EVENT_GAMEPAD_ADDED` (and the ones already plugged in at start-up),
 fed only while playing, like the keyboard; a lost window focus or a removed pad releases
 everything. The first pad open is the game's pad 0, the only one the data tests. The SDL hints

@@ -583,15 +583,15 @@ namespace openrayman::game
 		return showing ? dialog_page::showing : dialog_page::absent;
 	}
 
-	bool dialog_waiting(interpreter& vm)
+	bool dialog_showing(interpreter& vm)
 	{
 		const auto it = systems.find(&vm);
 		const auto state = it == systems.end() ? nullptr : it->second.lock();
 		if(!state) return false;
 		for(const auto& [actor, page] : state->actors)
-			// Stopped on a /E9: (the blue arrow), also between the pages of one long string: a
-			// conversation can hold several pages, so the end of the text is no condition (user, 2026-11-25).
-			if(!page.visible.text.empty() && !vm.removed(actor) && page.event == 9)
+			// The whole time a page shows: shoot (button 10) also speeds up the typing, so the pad's A does
+			// what B does from the first letter, not only at the blue arrow (user, 2026-11-25).
+			if(!page.visible.text.empty() && !vm.removed(actor))
 				return true;
 		return false;
 	}
