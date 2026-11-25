@@ -948,9 +948,15 @@ namespace
 		if(!a.input || !a.playing)
 			return;
 		const bool menu = menu_open(a);
-		// A dialogue page on screen (typing or at its blue arrow) counts too: the Hall of Doors' and
-		// other talks outside letterboxed scenes (user, 2026-11-25).
-		const bool cutscene = !menu && a.vm && (a.cutscene_skip.available(*a.vm) || game::dialog_showing(*a.vm));
+		// A dialogue page on screen (typing or at its blue arrow) counts too, the Hall of Doors' and
+		// other talks outside letterboxed scenes, but only while Rayman can't move (his var16, the
+		// control flag Murfy's pages clear): during a Murfy hint he plays on and A must still jump
+		// (user, 2026-11-25).
+		const auto rayman_held = [&] {
+			const auto rayman = a.vm->main_actor();
+			return rayman && a.vm->get_variable(rayman, 16).as_int() == 0;
+		};
+		const bool cutscene = !menu && a.vm && (a.cutscene_skip.available(*a.vm) || (game::dialog_showing(*a.vm) && rayman_held()));
 		const int layout = menu ? 1 : cutscene ? 2 : 0;
 		std::uint32_t held = 0;
 		for(int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && b < 32; b++)

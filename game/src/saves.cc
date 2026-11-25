@@ -638,8 +638,13 @@ namespace openrayman::game
 				if(session->slot == slot) { session->slot = 0; session->autosave.reset(); session->settings_slot = 0; }
 				else if(session->slot == last && last != slot) { session->slot = slot; if(session->settings_slot == last) session->settings_slot = slot; }
 				out = value::integer(1);
+				std::fprintf(stderr, "Deleted slot %u\n", slot);
 			}
-			catch(const std::exception& e) { session->error = e.what(); }
+			catch(const std::exception& e)
+			{
+				session->error = e.what();
+				std::fprintf(stderr, "Delete of slot %u failed: %s\n", slot, e.what());
+			}
 			return c.args;
 		});
 		// 258 (0x47ABF0 -> 0x404E20): a slot with a nonblank name is occupied.
