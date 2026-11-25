@@ -1851,10 +1851,9 @@ namespace openrayman::game
 		std::uint32_t variables = m_memory.u32(mind + mind_field::variables);
 		std::uint32_t declaration = variables ? m_memory.u32(m_memory.u32(variables)) : 0;
 		std::uint32_t initial = variables ? m_memory.u32(variables + 4) : 0;
-		// Without an initial buffer of its own the actor resets from the model's shared one (the
-		// declaration's first word), as 0x466950 does.
-		if(declaration && !initial)
-			initial = m_memory.u32(declaration);
+		// 0x466950 falls back to the model's shared buffer (the declaration's first word) without an
+		// initial buffer of its own, but ours holds stale values for some Fix models (see
+		// generated.cc), so such actors keep their values until a live read settles it.
 		if(!declaration || !initial)
 			return;
 		std::uint32_t current = m_memory.u32(variables + variables_current);

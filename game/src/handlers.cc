@@ -338,7 +338,8 @@ namespace openrayman::game
 			{
 				if(a.type != b.type)
 					return c.args;
-				bool same = a.words == b.words;
+				// As floats (0x489830): -0 equals 0, which comparing the bits would miss.
+				bool same = a.component(0) == b.component(0) && a.component(1) == b.component(1) && a.component(2) == b.component(2);
 				result = op == 0 ? same : op == 1 ? !same : false;
 				return c.args;
 			}
@@ -913,6 +914,10 @@ namespace openrayman::game
 		{
 			auto& vm = c.vm; auto& m = vm.memory();
 			const auto self = c.index == 304 ? c.self : vm.target(c.self, true);
+			// 301 and 304 read their argument before anything else (0x46DA50, 0x467970), so a missing
+			// actor still leaves the script cursor past it.
+			value arg;
+			if(c.index != 302) next_arg(c, arg);
 			auto actor = vm.actor_of(self);
 			if(!actor) return c.args;
 			auto dyn = m.u32(actor + 8);
@@ -933,7 +938,6 @@ namespace openrayman::game
 				}
 			};
 			if(c.index == 302) { release(self); return c.args; }
-			value arg; next_arg(c, arg);
 			if(c.index == 304) {
 				auto st = m.u32(actor + 4); if(!st) return c.args;
 				auto old = m.u8(st + 0x28), now = std::uint8_t(arg.as_int());
@@ -2551,8 +2555,8 @@ namespace openrayman::game
 		}
 
 		// 186 (0x479BE0, shared with 187 and 188): the angle between two directions. Both are
-		// normalised first; a first direction that is (nearly) zero gives 0 and the third argument
-		// is skipped. 186 returns degrees, signed by the component of the two directions' cross
+		// normalised first. When either is (nearly) zero (below 1e-5 on every axis, 0x49CCE0), 186
+		// gives 0 and skips its third argument, 187 (two arguments) gives a cosine of 1. 186 returns degrees, signed by the component of the two directions' cross
 		// product that the third argument's low byte names (0 the x axis, 1 y, 2 z; anything else
 		// keeps the angle positive). 187 returns the cosine instead. 188 (an axis-angle built with
 		// the lookup table at 0x50DB80) is not read, so it is not registered.
@@ -2565,15 +2569,15 @@ namespace openrayman::game
 			auto tiny = [](const vec3& v) {
 				return std::abs(v[0]) < 1e-5f && std::abs(v[1]) < 1e-5f && std::abs(v[2]) < 1e-5f;
 			};
-			if(tiny(a))
+			if(tiny(a) || tiny(b))
 			{
-				out = value::real(0);
-				c.args = c.vm.skip(c.args);
+				out = value::real(c.index == 187 ? 1.0f : 0.0f);
+				// Only 186 has a third argument (the axis) to step over.
+				if(c.index == 186) c.args = c.vm.skip(c.args);
 				return c.args;
 			}
 			a = normalised(a);
-			if(!tiny(b))
-				b = normalised(b);
+			b = normalised(b);
 			if(c.index == 187)
 			{
 				out = value::real(std::max(-1.0f, std::min(1.0f, dot(a, b))));
@@ -6789,7 +6793,7 @@ namespace openrayman::game
 			if(c.index == 42)
 				return c.args;
 			if(!result)
-				return c.args + 8;
+				return c.vm.skip(c.args); // past the destination, however it is written
 			std::uint32_t at = data + data_3d::marker_point;
 			return c.vm.assign(c.self, c.args, value::vector(m.f32(at), m.f32(at + 4), m.f32(at + 8)));
 		}
@@ -7450,9 +7454,8 @@ namespace openrayman::game
 		vm.on_procedure(67, change_other_behaviour);
 		vm.on_procedure(68, change_other_behaviour);
 		vm.on_procedure(69, change_behaviour);
-		// 42..47: the scripts' fog override (0x468B90), until the renderer takes it.
-		for(std::uint32_t i : { 42, 43, 44, 45, 46, 47, 116 })
-			vm.on_procedure(i, not_yet);
+		// 116 is not read yet (42..47, the fog override, are registered further down).
+		vm.on_procedure(116, not_yet);
 		for(std::uint32_t i : { 115, 117, 118, 119 })
 			vm.on_procedure(i, play_sound);
 		// 505..507 (0x4731B0): the on-screen text slots the menu fills. Shared handler, so each

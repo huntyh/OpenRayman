@@ -177,11 +177,12 @@ namespace openrayman::game
 		{
 			value dest, index; argument(c, dest); argument(c, index);
 			auto text = resolve(c.vm, state, dest);
-			auto at = std::int16_t(index.word());
+			// Values, not raw words: our scripts can hand over a real where the exe has an integer.
+			auto at = std::int16_t(index.as_int());
 			if(!text || at < 0 || at >= std::int16_t(text->size()))
 				return c.vm.skip(c.args);
 			value character; argument(c, character);
-			text->insert(text->begin() + at, char(character.word()));
+			text->insert(text->begin() + at, char(character.as_int()));
 			// Through store(), like every other write: a text in the level's memory can't grow past its
 			// terminator (the byte after it belongs to something else), so there the insert is dropped.
 			store(c.vm, state, dest, *text);
@@ -439,9 +440,14 @@ namespace openrayman::game
 	bool menu_name_screen(interpreter& vm, std::uint32_t controller)
 	{
 		auto& m = vm.memory();
-		const auto actor = m.u32(controller + 4), brain = m.u32(actor + 0xC), mind = m.u32(brain), model = m.u32(mind);
-		const auto list = m.u32(m.u32(model)), reflexes = m.u32(m.u32(model + 4));
-		const auto normal = m.u32(m.u32(mind + 4) + 8), reflex = m.u32(m.u32(mind + 8) + 8);
+		// Any missing link (not the Menu's controller, or no brain yet) reads as 0 and answers no.
+		auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+		auto field = [&](std::uint32_t base, std::uint32_t offset) { return base ? word(base + offset) : 0u; };
+		const auto actor = field(controller, 4), brain = field(actor, 0xC), mind = word(brain), model = word(mind);
+		if(!model) return false;
+		const auto list = word(word(model)), reflexes = word(field(model, 4));
+		const auto normal = field(field(mind, 4), 8), reflex = field(field(mind, 8), 8);
+		if(!list || !reflexes) return false;
 		return (normal == list + 7 * 12 || normal == list + 8 * 12) && reflex == reflexes + 2 * 12;
 	}
 

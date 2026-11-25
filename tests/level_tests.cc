@@ -1186,6 +1186,24 @@ struct handler_fixture
 	bool condition(unsigned n, std::initializer_list<game::value> args = {}) { return invoke(node_type::condition, n, args).word() != 0; }
 };
 
+TEST_CASE("direction angles with a zero direction and vector equality follow the exe")
+{
+	handler_fixture f;
+	const auto zero = game::value::vector(0, 0, 0), x = game::value::vector(1, 0, 0), y = game::value::vector(0, 2, 0);
+	// 0x479BE0: either direction zero gives 0 for 186 (its third argument skipped) and a cosine of
+	// 1 for 187, which has only two arguments (invoke checks the cursor lands right after them).
+	CHECK(f.function(186, { zero, x, f.integer(2) }).as_float() == 0.0f);
+	CHECK(f.function(186, { x, zero, f.integer(2) }).as_float() == 0.0f);
+	CHECK(f.function(187, { zero, x }).as_float() == 1.0f);
+	CHECK(f.function(187, { x, zero }).as_float() == 1.0f);
+	CHECK(f.function(187, { x, y }).as_float() == doctest::Approx(0.0f));
+	CHECK(f.function(186, { x, y, f.integer(2) }).as_float() == doctest::Approx(90.0f));
+	// 0x489830 compares vectors as floats: -0 equals 0.
+	CHECK(f.condition(4, { game::value::vector(-0.0f, 0, 0), zero }));
+	CHECK_FALSE(f.condition(5, { game::value::vector(-0.0f, 0, 0), zero }));
+	CHECK_FALSE(f.condition(4, { x, zero }));
+}
+
 TEST_CASE("script carrier survives missing collision geometry and detaches")
 {
 	handler_fixture f;
@@ -5375,11 +5393,11 @@ TEST_CASE("assignments: a missing other actor writes nowhere, array element part
 	f.vm.eval(f.so, f.script, out);
 	CHECK(f.m.f32(storage + 16 + 24 + 4) == 0.0f);
 
-	// Without its own initial buffer the actor resets from the model's shared one (0x466950).
+	// Without its own initial buffer the actor keeps its values for now: 0x466950 would read the
+	// model's shared buffer, which holds stale values in some of our Fix models (see generated.cc).
 	f.m.write<std::int32_t>(shared + 4, 42); f.m.write<std::int32_t>(storage + 4, 3);
 	f.vm.reset_variables(f.so, 0);
-	CHECK(f.m.read<std::int32_t>(storage + 4) == 42);
-	CHECK(f.m.f32(storage + 16 + 12 + 4) == 0.0f);
+	CHECK(f.m.read<std::int32_t>(storage + 4) == 3);
 }
 
 TEST_CASE("procedure 365 captures channel one and replays the captured event")
