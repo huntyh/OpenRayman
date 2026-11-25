@@ -414,7 +414,11 @@ namespace
 	{
 		if(!a.rumble_until) return;
 		for(const auto& pad : a.pads)
-			if(pad.handle) SDL_RumbleGamepad(pad.handle, 0, 0, 0);
+			if(pad.handle)
+			{
+				SDL_RumbleGamepad(pad.handle, 0, 0, 0);
+				SDL_RumbleGamepadTriggers(pad.handle, 0, 0, 0);
+			}
 		a.rumble_until = 0;
 	}
 
@@ -426,9 +430,19 @@ namespace
 		const auto effect = game::scaled_rumble(event.moment, a.options.rumble_strength, event.intensity);
 		if(!effect.low && !effect.high) return;
 		bool started = false;
+		// SDL3 drives XInput/DirectInput pads, PlayStation and Switch pads and the Steam Controller's
+		// haptics through the same call. Pads with impulse triggers (Xbox One and later) also get a
+		// trigger kick for hits and deaths (user, 2026-11-25: generic and dedicated rumble alike).
+		const bool hard = event.moment == game::rumble_moment::hit || event.moment == game::rumble_moment::death;
 		for(const auto& pad : a.pads)
-			if(pad.handle && SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad.handle), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false))
+		{
+			if(!pad.handle) continue;
+			const SDL_PropertiesID caps = SDL_GetGamepadProperties(pad.handle);
+			if(SDL_GetBooleanProperty(caps, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false))
 				started |= SDL_RumbleGamepad(pad.handle, effect.low, effect.high, effect.milliseconds);
+			if(hard && SDL_GetBooleanProperty(caps, SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false))
+				started |= SDL_RumbleGamepadTriggers(pad.handle, Uint16(effect.high / 2), Uint16(effect.high / 2), std::min<Uint32>(effect.milliseconds, 200));
+		}
 		if(started)
 		{
 			a.rumble_until = now + effect.milliseconds;
