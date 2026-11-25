@@ -87,6 +87,7 @@ namespace
 	{
 		// Destroy the render resources below before the device tears down the current context.
 		std::unique_ptr<render_device> device;
+		bool running_vulkan = false; // the device is Vulkan (Options shows "restart to apply" when the choice differs)
 		SDL_Window* window() const { return device->window(); }
 
 		~app() { release_renderer(); }
@@ -2302,6 +2303,8 @@ namespace
 						if((behaviour != list + 2 * 12 && behaviour != list + 11 * 12) || vm.get_variable(self, 17).as_int() != 3 || !keys[4] || before[4]) return false;
 						a.options_previous_text = vm.screen_text();
 						a.options_ui = {}; a.options_ui.active = true;
+						a.options_ui.vulkan_available = OPENRAYMAN_VULKAN != 0;
+						a.options_ui.running_renderer = a.running_vulkan ? 1 : 0;
 #ifdef SDL_PLATFORM_ANDROID
 						a.options_ui.desktop_display = false;
 #else
@@ -3080,6 +3083,7 @@ namespace
 		SDL_GetWindowSize(a.window(), &width, &height);
 		a.release_renderer();
 		open_gl(a, width, height);
+		a.running_vulkan = false;
 		apply_display(a);
 		a.device->set_vsync(a.vsync);
 	}
@@ -3160,7 +3164,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	std::optional<fs::path> folder;
 	std::optional<long> start_texture;
 	const char* renderer_env = std::getenv("OPENRAYMAN_RENDERER");
-	std::string_view renderer = renderer_env ? renderer_env : "gl";
+	// --renderer beats OPENRAYMAN_RENDERER, which beats the Options choice (openrayman.cfg).
+	std::string_view renderer = renderer_env ? renderer_env : a->options.renderer == 1 ? "vulkan" : "gl";
 	[[maybe_unused]] bool explicit_level = false;
 	std::optional<bool> lighting, edge_clamp;
 	std::optional<float> luminosity;
@@ -3356,6 +3361,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			auto device = std::make_unique<vulkan_device>();
 			device->open("OpenRayman", window_width, window_height, a->vsync);
 			a->device = std::move(device);
+			a->running_vulkan = true;
 			prepare_2d(*a);
 			const bool preview = std::getenv("OPENRAYMAN_LOADING_PREVIEW") != nullptr;
 			if(explicit_level || a->save_slot || !preview)
@@ -3366,6 +3372,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 		catch(const std::exception& e)
 		{
 			SDL_Log("Vulkan setup failed; using OpenGL: %s", e.what());
+			a->running_vulkan = false;
 			a->release_renderer();
 		}
 	}

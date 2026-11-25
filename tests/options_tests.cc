@@ -13,7 +13,7 @@ TEST_CASE("engine config round trip, missing and malformed settings")
 	engine_options expected;
 	expected.music = 3; expected.effects = 0; expected.fullscreen = 2; expected.display_width = 1920; expected.display_height = 1080; expected.refresh_millihz = 59940;
 	expected.vsync = 2; expected.fps = 144; expected.loading_screens = false; expected.visual_improvements = false; expected.language = 4;
-	expected.cutscene_skip = false; expected.rumble = false; expected.rumble_strength = 8; expected.antialiasing = 4;
+	expected.cutscene_skip = false; expected.rumble = false; expected.rumble_strength = 8; expected.antialiasing = 4; expected.renderer = 1;
 	REQUIRE(write_options(root, expected));
 	CHECK(read_options(root) == expected);
 	expected.music = 9;
@@ -108,4 +108,35 @@ TEST_CASE("Language activates with Enter and wraps with either arrow")
 	CHECK(page.navigate(options_page::action::confirm,options,autosave,false)); CHECK(options.language==1);
 	CHECK(page.navigate(options_page::action::left,options,autosave,false)); CHECK(options.language==0);
 	CHECK(page.navigate(options_page::action::left,options,autosave,false)); CHECK(options.language==4);
+}
+
+TEST_CASE("Options: the Renderer row shows only in Vulkan builds and notes a restart")
+{
+	options_page ui; ui.active = true; ui.current = options_page::page::display;
+	engine_options values;
+	auto has_renderer = [&] {
+		for(auto entry : ui.entries(values)) if(entry.id == option_id::renderer) return true;
+		return false;
+	};
+	CHECK_FALSE(has_renderer());
+	ui.vulkan_available = true;
+	REQUIRE(has_renderer());
+	values.fullscreen = 2;
+	CHECK(has_renderer());
+	CHECK(ui.entries(values).size() == 9);
+	// Nine rows still end above the note line.
+	CHECK(ui.row_y(8, values) < 920);
+	values.fullscreen = 0;
+	ui.selected = 4; // Renderer, after Antialiasing
+	bool autosave = false;
+	REQUIRE(ui.entries(values)[4].id == option_id::renderer);
+	CHECK(ui.navigate(options_page::action::right, values, autosave, false)); CHECK(values.renderer == 1);
+	screen_text slots;
+	ui.draw(slots, values, autosave, 0);
+	CHECK(slots.at(5).text.find("Vulkan") != std::string::npos);
+	CHECK(slots.at(11).text.find("Restart to apply") != std::string::npos);
+	ui.running_renderer = 1;
+	ui.draw(slots, values, autosave, 0);
+	CHECK(slots.at(11).text.find("Restart") == std::string::npos);
+	CHECK(ui.navigate(options_page::action::left, values, autosave, false)); CHECK(values.renderer == 0);
 }

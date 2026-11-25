@@ -23,6 +23,7 @@ namespace openrayman::game
 			{{"Rumble", "Vibration", "Vibration", "Vibración", "Vibrazione"}},
 			{{"Rumble strength", "Intensité des vibrations", "Vibrationsstärke", "Intensidad de vibración", "Intensità vibrazione"}},
 			{{"Antialiasing", "Anticrénelage", "Kantenglättung", "Suavizado de bordes", "Antialiasing"}},
+			{{"Renderer", "Rendu", "Renderer", "Renderizador", "Renderer"}},
 			{{"Options", "Options", "Optionen", "Opciones", "Opzioni"}},
 			{{"Options - Sound", "Options - Son", "Optionen - Ton", "Opciones - Sonido", "Opzioni - Audio"}},
 			{{"Options - Display", "Options - Affichage", "Optionen - Anzeige", "Opciones - Pantalla", "Opzioni - Schermo"}},
@@ -63,7 +64,8 @@ namespace openrayman::game
 			{{"Español", "Español", "Español", "Español", "Español"}},
 			{{"Italiano", "Italiano", "Italiano", "Italiano", "Italiano"}},
 			{{"Deutsch", "Deutsch", "Deutsch", "Deutsch", "Deutsch"}},
-			{{"Hold to skip", "Maintenir pour passer", "Halten, um zu überspringen", "Mantener para saltar", "Tieni premuto per saltare"}}
+			{{"Hold to skip", "Maintenir pour passer", "Halten, um zu überspringen", "Mantener para saltar", "Tieni premuto per saltare"}},
+			{{"Restart to apply", "Redémarrez pour appliquer", "Wirkt nach einem Neustart", "Reinicia para aplicar", "Riavvia per applicare"}}
 		}};
 
 		// The shipped font uses single-byte glyph codes, never UTF-8. Accented

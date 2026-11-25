@@ -12,12 +12,14 @@ namespace openrayman::game
 		constexpr setting integers[] = {{"rumble_strength", &engine_options::rumble_strength, 0, 10}, {"music", &engine_options::music, 0, 10}, {"effects", &engine_options::effects, 0, 10},
 			{"fullscreen", &engine_options::fullscreen, 0, 2},
 			{"display_width", &engine_options::display_width, 0, 32768}, {"display_height", &engine_options::display_height, 0, 32768},
-			{"refresh_millihz", &engine_options::refresh_millihz, 0, 1000000}, {"vsync", &engine_options::vsync, 0, 2}, {"fps_limit", &engine_options::fps, 0, 1000}, {"language", &engine_options::language, -1, 4}};
+			{"refresh_millihz", &engine_options::refresh_millihz, 0, 1000000}, {"vsync", &engine_options::vsync, 0, 2}, {"fps_limit", &engine_options::fps, 0, 1000}, {"language", &engine_options::language, -1, 4}, {"renderer", &engine_options::renderer, 0, 1}};
 		constexpr option_entry root[] = {{option_id::sound}, {option_id::display}, {option_id::game}, {option_id::back}};
 		constexpr option_entry sound[] = {{option_id::music}, {option_id::effects}, {option_id::back}};
 		constexpr int sample_counts[] = {0, 2, 4, 8};
 		constexpr option_entry display[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::antialiasing}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
 		constexpr option_entry exclusive[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::antialiasing}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
+		constexpr option_entry display_vulkan[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::antialiasing}, {option_id::renderer}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
+		constexpr option_entry exclusive_vulkan[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::antialiasing}, {option_id::renderer}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
 		constexpr option_entry game[] = {{option_id::language}, {option_id::autosave}, {option_id::cutscene_skip}, {option_id::rumble}, {option_id::rumble_strength}, {option_id::back}};
 	}
 	engine_options read_options(const std::filesystem::path& root)
@@ -67,12 +69,12 @@ namespace openrayman::game
 	}
 	std::span<const option_entry> options_page::entries(const engine_options& values) const
 	{
-		switch(current) { case page::sound: return sound; case page::display: if(!desktop_display) return std::span(display).subspan(1); return values.fullscreen == 2 ? std::span<const option_entry>(exclusive) : std::span<const option_entry>(display); case page::game: return game; default: return root; }
+		switch(current) { case page::sound: return sound; case page::display: { const std::span<const option_entry> plain = vulkan_available ? std::span<const option_entry>(display_vulkan) : std::span<const option_entry>(display); if(!desktop_display) return plain.subspan(1); return values.fullscreen == 2 ? (vulkan_available ? std::span<const option_entry>(exclusive_vulkan) : std::span<const option_entry>(exclusive)) : plain; } case page::game: return game; default: return root; }
 	}
 	int options_page::row_y(std::size_t row, const engine_options& values) const
 	{
 		const auto count = entries(values).size();
-		return 350 + int(row) * (count > 7 ? 76 : count > 6 ? 90 : 100);
+		return 350 + int(row) * (count > 8 ? 66 : count > 7 ? 76 : count > 6 ? 90 : 100);
 	}
 	bool options_page::navigate(action input, engine_options& v, bool& autosave, bool has_slot)
 	{
@@ -127,6 +129,7 @@ namespace openrayman::game
 			v.antialiasing = sample_counts[(index + delta + 4) % 4];
 			break;
 		}
+		case option_id::renderer: v.renderer = 1 - v.renderer; break;
 		case option_id::visual_improvements: v.visual_improvements = !v.visual_improvements; break;
 		case option_id::cutscene_skip: v.cutscene_skip = !v.cutscene_skip; break;
 		case option_id::rumble: v.rumble = !v.rumble; break;
@@ -158,6 +161,7 @@ namespace openrayman::game
 			case option_id::fps: value = v.fps ? std::to_string(v.fps) : tr(ui_key::off); break;
 			case option_id::loading: value = tr(v.loading_screens ? ui_key::on : ui_key::off); break;
 			case option_id::antialiasing: value = v.antialiasing ? std::to_string(v.antialiasing) + "x" : tr(ui_key::off); break;
+			case option_id::renderer: value = v.renderer ? "Vulkan" : "OpenGL"; break;
 			case option_id::visual_improvements: value = tr(v.visual_improvements ? ui_key::on : ui_key::off); break;
 			case option_id::cutscene_skip: value = tr(v.cutscene_skip ? ui_key::on : ui_key::off); break;
 			case option_id::rumble: value = tr(v.rumble ? ui_key::on : ui_key::off); break;
@@ -179,6 +183,8 @@ namespace openrayman::game
 			slots.set_field(index, 1, row - 1 == selected ? 1.0f : 0.0f);
 		}
 		if(!error.empty()) slots.set(11, 500, 920, "/C:/O200:" + error, 255, 8);
+		else if(current == page::display && vulkan_available && v.renderer != running_renderer)
+			slots.set(11, 500, 920, "/C:/O200:" + tr(ui_key::restart_to_apply), 255, 8);
 	}
 }
 

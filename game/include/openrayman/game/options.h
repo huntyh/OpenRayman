@@ -15,13 +15,14 @@ namespace openrayman::game
 		bool cutscene_skip = true, rumble = true;
 		int rumble_strength = 5;
 		int antialiasing = 0; // requested MSAA sample count
+		int renderer = 0; // 0 OpenGL, 1 Vulkan (taken at the next start; --renderer and OPENRAYMAN_RENDERER override it)
 		int language = -1; // -1: use the existing language preference/prompt
 		bool operator==(const engine_options&) const = default;
 	};
 	engine_options read_options(const std::filesystem::path& root);
 	bool write_options(const std::filesystem::path& root, const engine_options& options);
 
-	enum class option_id { sound, display, game, back, music, effects, fullscreen, display_mode, vsync, fps, loading, language, autosave, visual_improvements, cutscene_skip, rumble, rumble_strength, antialiasing };
+	enum class option_id { sound, display, game, back, music, effects, fullscreen, display_mode, vsync, fps, loading, language, autosave, visual_improvements, cutscene_skip, rumble, rumble_strength, antialiasing, renderer };
 	struct option_entry { option_id id; };
 	// Future entries belong here: cutscene bars #5, widescreen/HDR #43, controller #101.
 	class options_page
@@ -36,6 +37,8 @@ namespace openrayman::game
 		struct display_mode { int width, height, refresh_millihz; bool operator==(const display_mode&) const = default; };
 		std::vector<display_mode> modes;
 		bool desktop_display = true;
+		bool vulkan_available = false; // the build has the Vulkan renderer: show the Renderer row
+		int running_renderer = 0; // the renderer this run uses; a different choice shows "restart to apply"
 		std::span<const option_entry> entries(const engine_options& values) const;
 		int row_y(std::size_t row, const engine_options& values) const;
 		// Returns true when a setting changed. Back at root closes the page.
