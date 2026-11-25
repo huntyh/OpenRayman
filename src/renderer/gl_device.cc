@@ -572,7 +572,7 @@ namespace openrayman
 			usage == buffer_usage::static_draw ? GL_STATIC_DRAW : GL_STREAM_DRAW);
 	}
 
-	void gl_device::update_vertex_data(std::size_t offset, std::span<const std::byte> bytes) const
+	void gl_device::override_vertex_range(std::size_t offset, std::span<const std::byte> bytes, bool) const
 	{
 		glBufferSubData(GL_ARRAY_BUFFER, GLintptr(offset), GLsizeiptr(bytes.size()), bytes.data());
 	}

@@ -298,15 +298,14 @@ Repeat with the new executable and `after.bmp`. Compare decoded RGBA if BMP meta
 
 Build with `OPENRAYMAN_VULKAN=ON` to add the experimental device. OpenGL is the default.
 `--renderer gl|vulkan` overrides `OPENRAYMAN_RENDERER`. Use `--texture <index>` for
-the browser, or `OPENRAYMAN_LOADING_PREVIEW` for a loading picture. In these modes,
-`--game` supplies the asset folder. An explicit `--level`, `--save` or a launch into
-the default level logs the limitation and opens the GL renderer. A Vulkan setup or
-device error logs its reason and opens a fresh GL window.
+the browser or `OPENRAYMAN_LOADING_PREVIEW` for a loading picture. In these modes
+`--game` supplies the asset folder. Stage 1 supported 2D draws. Stage 2 also opens
+levels directly on Vulkan. A Vulkan setup or device error logs its reason and opens a
+fresh GL window.
 
 The prototype submits the browser, loading picture, fade and hopping Lums, and F8's
 profiler overlay with CPU timings. The Vulkan dialog shader and layouts support the same 2D draw
-interface. Gameplay dialogs and HUD elements are exercised when level rendering is
-wired up in stage 2. The build uses Vulkan-Headers 1.3.296 and glslang 15.1.0.
+interface. Stage 2 uses the same 2D pipelines for gameplay dialogs and the HUD. The build uses Vulkan-Headers 1.3.296 and glslang 15.1.0.
 The glslang host executable produces embedded SPIR-V. The runtime loads Vulkan
 entry points through SDL. A combined
 image sampler is bound per texture, and a small push constant holds the quad rectangle
@@ -321,9 +320,8 @@ Capture reads a UNORM swapchain image when possible. If it cannot serve as a tra
 source, the device renders to a copyable UNORM attachment and copies to a transfer-capable
 swapchain. The same intermediate keeps SDR blending in UNORM for an sRGB-only surface.
 Surfaces that offer neither transfer usage fall back to GL.
-Texture uploads stage RGBA8 with explicit levels or a CPU box-filtered mip chain. This
-prototype waits on the upload fence for each new texture. The graphics frame fence
-protects streamed vertices and texture retirement. Debug builds request the Khronos
+Texture uploads stage RGBA8 with explicit levels or a CPU box-filtered mip chain. Stage 2 batches transfers and waits once per batch. The graphics frame fence
+protects streamed geometry and resources retired during a frame. Debug builds request the Khronos
 validation layer when available and log warnings and errors through debug utils.
 
 Example captures on Windows, with an existing output directory and an empty save folder
@@ -351,15 +349,72 @@ preview alpha sets the fade fraction. Omit both for the live, fully visible prev
 Captures read the composited frame before the profiler and recording marker, and
 each of the commands above exits after capturing.
 
-### Stage 2 ? Level pipelines
+### Stage 2: level rendering
 
-Port the level shaders and indexed/streamed geometry, add depth attachments and the
-scene MSAA resolve, and use the documented view and draw UBO blocks with per-draw
-offsets. Size descriptor pools for the level texture set and batch staging uploads.
-Preserve the level's pass order, attachment clears, winding and depth bias,
-shadow comparison, blend modes and HUD compositing. Compare Learn_10, Menu and the
-rest of the reference suite before enabling Vulkan for levels. Validate resize,
-surface lifecycle and the shader build on the intended mobile hardware.
+`level_renderer` submits the same ordered passes to either device. Vulkan draws the
+sky and backdrop, opaque scenery and actors, cut-out cores, projected shadows, deferred
+alpha and additive geometry (including the lightning blend), cards and particles, and
+screen actors before the dialog and HUD. The device maps the two culling windings and
+the intervening depth clears. Projected shadows redraw receiver triangles at the original
+depth with `EQUAL`. The collision overlay uses the signed slope and constant depth bias
+from its existing pipeline. The device prefers 24-bit UNORM depth where available.
+
+The level shaders use aligned std140 view and draw blocks with dynamic offsets. An
+unchanged view can reuse its slice within an upload chunk. Draw data, vertex streams,
+morph overrides and deferred indices each have immutable slices until the frame fence
+signals. Morph draws bind the changed range with a vertex base adjustment, then return
+to the original mesh. Pipeline variants are cached by the full descriptor and render
+target compatibility, including sample count. Combined image sampler descriptors live
+with their texture/sampler pair. Texture uploads copy the explicit mip chain, including
+the custom bordered levels, and generate a CPU mip chain where the caller supplies only
+the base. Transfers are staged in batches of up to 64 textures or 32 MiB, with a larger
+single texture allowed.
+
+The following command captures Learn_10 through Vulkan on Windows.
+
+```powershell
+$exe = '.\build\windows-release\bin\openrayman.exe'
+$out = Join-Path $env:TEMP 'openrayman-vulkan180b'
+New-Item -ItemType Directory -Force $out | Out-Null
+$env:OPENRAYMAN_SAVE_DIR = Join-Path $out 'example-save'
+& $exe --renderer vulkan --game 'F:\Games\Rayman 2' --level Learn_10 --time 1 --window-size 1600x1200 --screenshot "$out\learn10.bmp"
+Remove-Item Env:OPENRAYMAN_SAVE_DIR
+```
+
+Use a fresh save directory for reproducible options. Add `--antialiasing 2`, `4`
+or `8` to request multisampling. Vulkan chooses the highest supported scene sample
+count at or below the request and logs the effective count. It uses alpha to coverage
+on the existing cut-out pipelines and resolves the scene before screen actors and 2D
+overlays. The RTX 3090 ran at the requested 2x, 4x and 8x. A 300-frame debug run at
+800x600 and 4x exited after capturing. This machine did not have the Khronos
+validation layer.
+
+The following release captures use the 1600x1200, Visual improvements off cases in
+`tools/renderer_baseline.py` on an NVIDIA GeForce RTX 3090. All four OpenGL BMPs
+matched the before-change files byte for byte. A pixel in the table differs if any RGB
+channel differs. The final column counts only pixels with a channel delta greater than
+16 and describes their location. The PNGs in `%TEMP%\openrayman-vulkan180b\diff`
+show absolute RGB differences amplified 8x. The waterfall uses the baseline
+fixed camera `-93.7,223.0,2.3,700.0,0.1`. The other cases use the game camera.
+
+| Case | Max RGB channel delta (0-255) | Differing pixels out of 1,920,000 | Pixels above 16 and location |
+| --- | ---: | ---: | --- |
+| Learn_10, game camera at 1 s | 124 | 5,353 | 38, upper-left water and the portal effect |
+| Learn_10, waterfall at 2 s | 65 | 6,996 | 3, around the lower-right riverbank |
+| Menu, game camera at 3 s | 60 | 4,722 | 9, mostly near the lower pool and terrain |
+| Jail_10, intro at 8.7 s | 33 | 22,604 | 21, along the centre-left rock silhouette |
+
+With Visual improvements on in Jail_10, switching from classic to soft lightning
+changed 229,494 pixels on GL and 229,491 on Vulkan at 8.7 s. The two soft-lightning
+captures differed at 22,619 pixels, with a maximum channel delta of 34. A separate
+Learn_10 collision-overlay capture at 5 s differed at 5,018 pixels. With 4x
+MSAA and Visual improvements on, Menu differed at 31,567 pixels, with 2,194 above
+16, concentrated on foliage cut-outs and geometry edges.
+
+GLES and Android remain to be tested on their intended hardware. This prototype
+still allocates separate images, uses host-visible memory for static geometry and
+waits for each texture upload batch. Load time, CPU and GPU frame times, Vulkan GPU
+timers and swapchain lifecycle testing on other drivers remain open.
 
 ### Vulkan design notes
 

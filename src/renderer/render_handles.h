@@ -86,6 +86,7 @@ namespace openrayman
 		bool alpha_to_coverage = false;
 		// GL polygon offset factor and units. Both zero disables depth bias.
 		float depth_slope_bias = 0.0f, depth_constant_bias = 0.0f;
+		bool operator==(const raster_state&) const = default;
 	};
 
 	struct pipeline_desc
@@ -94,6 +95,7 @@ namespace openrayman
 		vertex_layout_handle layout;
 		primitive topology;
 		raster_state raster;
+		bool operator==(const pipeline_desc&) const = default;
 	};
 
 	// Repeat the original blend submissions at pass or batch boundaries in the uncached path.

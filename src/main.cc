@@ -3063,10 +3063,9 @@ namespace
 		if(!device->open("OpenRayman", width, height))
 			throw std::runtime_error("Could not create an OpenGL 3.3 or OpenGL ES 3.0 window. Make sure your graphics drivers are up to date.\n\n"
 				+ std::string(SDL_GetError()));
-		auto& gl = *device;
 		a.device = std::move(device);
 		prepare_2d(a);
-		a.level = std::make_unique<level_renderer>(gl);
+		a.level = std::make_unique<level_renderer>(*a.device);
 	}
 
 #if OPENRAYMAN_VULKAN
@@ -3158,7 +3157,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	std::optional<long> start_texture;
 	const char* renderer_env = std::getenv("OPENRAYMAN_RENDERER");
 	std::string_view renderer = renderer_env ? renderer_env : "gl";
-	bool explicit_level = false;
+	[[maybe_unused]] bool explicit_level = false;
 	std::optional<bool> lighting, edge_clamp;
 	std::optional<float> luminosity;
 	for(int n = 1; n < argc; ++n)
@@ -3345,22 +3344,20 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 		return SDL_APP_FAILURE;
 	}
 
-	const bool preview = std::getenv("OPENRAYMAN_LOADING_PREVIEW") != nullptr;
-	if(renderer == "vulkan" && (explicit_level || a->save_slot || (!start_texture && !preview)))
-	{
-		SDL_Log("Vulkan level rendering is unavailable in this prototype; using OpenGL.");
-		renderer = "gl";
-	}
 #if OPENRAYMAN_VULKAN
 	if(renderer == "vulkan")
 	{
-		a->mode = app::view::textures;
 		try
 		{
 			auto device = std::make_unique<vulkan_device>();
 			device->open("OpenRayman", window_width, window_height, a->vsync);
 			a->device = std::move(device);
 			prepare_2d(*a);
+			const bool preview = std::getenv("OPENRAYMAN_LOADING_PREVIEW") != nullptr;
+			if(explicit_level || a->save_slot || !preview)
+				a->level = std::make_unique<level_renderer>(*a->device);
+			else
+				a->mode = app::view::textures;
 		}
 		catch(const std::exception& e)
 		{

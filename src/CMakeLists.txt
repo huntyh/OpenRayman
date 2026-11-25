@@ -26,14 +26,14 @@ if(OPENRAYMAN_VULKAN)
 	set(shader_dir "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan_shaders")
 	set(shader_output "${CMAKE_CURRENT_BINARY_DIR}/vulkan_shaders")
 	file(MAKE_DIRECTORY "${shader_output}")
-	foreach(shader quad.vert browser.frag profiler.frag image.vert image.frag)
+	foreach(shader quad.vert browser.frag profiler.frag image.vert image.frag level.vert level.frag)
 		string(REPLACE "." "_" symbol "${shader}")
 		set(header "${shader_output}/${symbol}.h")
 		add_custom_command(OUTPUT "${header}"
 			COMMAND glslang-standalone -V --target-env vulkan1.1 --vn "${symbol}"
 				-o "${header}" "${shader_dir}/${shader}"
 			DEPENDS glslang-standalone "${shader_dir}/${shader}"
-				"${shader_dir}/coordinates.glsl" "${shader_dir}/parameters.glsl"
+				"${shader_dir}/coordinates.glsl" "${shader_dir}/parameters.glsl" "${shader_dir}/level_parameters.glsl"
 			VERBATIM)
 		target_sources(openrayman PRIVATE "${header}")
 	endforeach()

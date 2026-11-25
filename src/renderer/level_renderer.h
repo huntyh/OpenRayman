@@ -22,7 +22,7 @@
 namespace openrayman
 {
 	struct angular_sky_recipe;
-	class gl_device;
+	class render_device;
 
 	// Draws a level: its static geometry, and the meshes of its actors wherever they are this
 	// frame. Everything is uploaded once per level, grouped into one draw call per texture (per
@@ -30,7 +30,7 @@ namespace openrayman
 	class level_renderer
 	{
 	public:
-		explicit level_renderer(gl_device& device);
+		explicit level_renderer(render_device& device);
 		~level_renderer();
 		level_renderer(const level_renderer&) = delete;
 		level_renderer& operator=(const level_renderer&) = delete;
@@ -245,7 +245,7 @@ namespace openrayman
 		texture_handle texture_once(int animation, texture_handle still, float age) const;
 
 
-		gl_device& m_device;
+		render_device& m_device;
 		bool m_twinkle = false; // Learn_10's well stars twinkle (OPENRAYMAN_TWINKLE=0 off)
 		std::optional<glm::vec2> m_fall_foot; // the Hall's waterfall column, its centre seen from above
 		bool m_swirl_centre = true;

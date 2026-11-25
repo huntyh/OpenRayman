@@ -3,6 +3,7 @@
 #pragma once
 
 #include <renderer/render_handles.h>
+#include <renderer/shader_parameters.h>
 #include <SDL3/SDL_video.h>
 #include <glm/glm.hpp>
 #include <chrono>
@@ -22,7 +23,7 @@ namespace openrayman
 		using std::runtime_error::runtime_error;
 	};
 
-	// Shared frame and 2D drawing operations. Level submission still uses gl_device.
+	// Shared frame, 2D and level submission operations.
 	class render_device
 	{
 	public:
@@ -57,6 +58,51 @@ namespace openrayman
 		virtual void bind_vertex_buffer(vertex_buffer_handle buffer) const = 0;
 		virtual void bind_vertex_layout(vertex_layout_handle layout) = 0;
 		virtual void set_vertex_data(std::span<const std::byte> bytes, buffer_usage usage) const = 0;
+
+		// A vertex override covers draws for one mesh. Restore passes the original bytes for GL.
+		virtual void apply_pipeline_blend(pipeline_handle pipeline) = 0;
+		virtual bool multisampled_scene() const = 0;
+		virtual void clear_depth() = 0;
+		virtual void set_texture_wrap(texture_handle texture, texture_wrap u, texture_wrap v) const = 0;
+		virtual index_buffer_handle create_index_buffer() const = 0;
+		virtual void destroy_index_buffer(index_buffer_handle buffer) const = 0;
+		virtual void bind_index_buffer(index_buffer_handle buffer) const = 0;
+		virtual void override_vertex_range(std::size_t offset, std::span<const std::byte> bytes, bool restore) const = 0;
+		virtual void stream_indices(std::span<const std::uint32_t> indices) const = 0;
+		virtual void draw_indexed_triangles(std::size_t first_index, int count) const = 0;
+
+		virtual void set_level_additive(float value) const = 0;
+		virtual void set_level_alpha_cut(float value) const = 0;
+		virtual void set_level_angular_sky(float value) const = 0;
+		virtual void set_level_camera(const glm::vec3& value) const = 0;
+		virtual void set_level_camera_forward(const glm::vec3& value) const = 0;
+		virtual void set_level_edge_clamp(float value) const = 0;
+		virtual void set_level_falls(const glm::vec4& value) const = 0;
+		virtual void set_level_fog(const glm::vec4& value) const = 0;
+		virtual void set_level_fog_color(const glm::vec4& value) const = 0;
+		virtual void set_level_fog_infinite(float value) const = 0;
+		virtual void set_level_fog_model(const glm::mat4& value) const = 0;
+		virtual void set_level_lake(const glm::vec2& value) const = 0;
+		virtual void set_level_light_alpha(float value) const = 0;
+		virtual void set_level_lighting(level_lighting value) const = 0;
+		virtual void set_level_lightning(float value) const = 0;
+		virtual void set_level_luminosity(float value) const = 0;
+		virtual void set_level_material_ambient(const glm::vec4& value) const = 0;
+		virtual void set_level_material_diffuse(const glm::vec4& value) const = 0;
+		virtual void set_level_model(const glm::mat4& value) const = 0;
+		virtual void set_level_part_alpha(float value) const = 0;
+		virtual void set_level_sharpen(float value) const = 0;
+		virtual void set_level_sky_eye(const glm::vec3& value) const = 0;
+		virtual void set_level_sky_haze(float value) const = 0;
+		virtual void set_level_sky_haze_color(const glm::vec3& value) const = 0;
+		virtual void set_level_star_floor(const glm::vec2& value) const = 0;
+		virtual void set_level_swirl(const glm::vec2& value) const = 0;
+		virtual void set_level_twinkle(float value) const = 0;
+		virtual void set_level_uv_offset(const glm::vec2& value) const = 0;
+		virtual void set_level_view_projection(const glm::mat4& value) const = 0;
+		virtual void set_level_well(const glm::vec4& value) const = 0;
+		virtual void set_level_lights(const level_light_parameters& lights) const = 0;
+
 		virtual std::chrono::nanoseconds begin_gpu_timer() = 0;
 		virtual void end_gpu_timer() = 0;
 	};

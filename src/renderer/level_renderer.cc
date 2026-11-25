@@ -4,7 +4,7 @@
 #include <format>
 #include <renderer/level_renderer.h>
 #include <renderer/backdrop.h>
-#include <renderer/gl_device.h>
+#include <renderer/render_device.h>
 #include <renderer/transparent_order.h>
 #include <openrayman/game/profiler.h>
 
@@ -164,7 +164,7 @@ namespace openrayman
 
 		// Clear the one-texel border at each size. The driver's box filter brings the faint edge
 		// back by averaging the cleared border with the picture inside (distant Lum wings, #124).
-		texture_handle upload_faded_texture(gl_device& device, rgba8_image base, texture_sampler sampler, bool additive)
+		texture_handle upload_faded_texture(render_device& device, rgba8_image base, texture_sampler sampler, bool additive)
 		{
 			std::vector<std::vector<std::uint8_t>> pixels;
 			std::vector<rgba8_image> mips;
@@ -201,7 +201,7 @@ namespace openrayman
 		}
 	}
 
-	level_renderer::level_renderer(gl_device& device) : m_device(device)
+	level_renderer::level_renderer(render_device& device) : m_device(device)
 	{
 		m_device.prepare_shader(shader_id::level);
 
@@ -1458,7 +1458,7 @@ namespace openrayman
 			m_device.bind_vertex_buffer(m_vbo);
 			if(restore)
 			{
-				m_device.update_vertex_data(std::size_t(source.first) * sizeof(vertex), source.vertices);
+				m_device.override_vertex_range(std::size_t(source.first) * sizeof(vertex), source.vertices, true);
 				return;
 			}
 			std::vector<vertex> blended(source.vertices.size() / sizeof(vertex));
@@ -1482,7 +1482,7 @@ namespace openrayman
 					if(glm::length(normal) > 1e-8f) v.normal = glm::normalize(normal);
 				}
 			}
-			m_device.update_vertex_data(std::size_t(source.first) * sizeof(vertex), std::as_bytes(std::span(blended)));
+			m_device.override_vertex_range(std::size_t(source.first) * sizeof(vertex), std::as_bytes(std::span(blended)), false);
 		};
 		// Sky was drawn above. These static-only recipes keep the same materials,
 		// fog, lighting and cut-out cores as normal scenery, with their own depth.

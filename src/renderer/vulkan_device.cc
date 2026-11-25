@@ -5,6 +5,7 @@
 #if OPENRAYMAN_VULKAN
 #define VK_NO_PROTOTYPES
 #include <renderer/vulkan_surface.h>
+#include <renderer/vulkan_level_uniforms.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_surface.h>
@@ -12,6 +13,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cassert>
 #include <cstring>
 #include <format>
 #include <limits>
@@ -23,6 +26,8 @@
 #include "browser_frag.h"
 #include "image_frag.h"
 #include "image_vert.h"
+#include "level_frag.h"
+#include "level_vert.h"
 #include "profiler_frag.h"
 #include "quad_vert.h"
 
@@ -36,7 +41,7 @@ namespace openrayman
 #define VK_INSTANCES(X) \
 		X(DestroyInstance) X(EnumeratePhysicalDevices) X(GetPhysicalDeviceProperties) \
 		X(GetPhysicalDeviceFeatures) X(GetPhysicalDeviceQueueFamilyProperties) X(GetPhysicalDeviceSurfaceSupportKHR) X(GetPhysicalDeviceSurfaceCapabilitiesKHR) \
-		X(GetPhysicalDeviceSurfaceFormatsKHR) X(GetPhysicalDeviceSurfacePresentModesKHR) X(GetPhysicalDeviceFormatProperties) X(GetPhysicalDeviceMemoryProperties) \
+		X(GetPhysicalDeviceImageFormatProperties) X(GetPhysicalDeviceSurfaceFormatsKHR) X(GetPhysicalDeviceSurfacePresentModesKHR) X(GetPhysicalDeviceFormatProperties) X(GetPhysicalDeviceMemoryProperties) \
 		X(EnumerateDeviceExtensionProperties) X(CreateDevice) X(GetDeviceProcAddr)
 #define VK_DEVICES(X) \
 		X(DestroyDevice) X(GetDeviceQueue) X(DeviceWaitIdle) X(CreateSwapchainKHR) \
@@ -55,7 +60,7 @@ namespace openrayman
 		X(CreateSampler) X(DestroySampler) X(CreateGraphicsPipelines) X(DestroyPipeline) \
 		X(CmdPipelineBarrier) X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdClearAttachments) \
 		X(CmdSetViewport) X(CmdSetScissor) X(CmdBindPipeline) X(CmdBindDescriptorSets) \
-		X(CmdPushConstants) X(CmdBindVertexBuffers) X(CmdDraw) X(CmdCopyBufferToImage) \
+		X(CmdPushConstants) X(CmdBindVertexBuffers) X(CmdBindIndexBuffer) X(CmdDrawIndexed) X(CmdDraw) X(CmdCopyBufferToImage) \
 		X(CmdCopyImageToBuffer) X(CmdCopyImage)
 		template<class T>
 		T vk_info(VkStructureType type)
@@ -164,6 +169,11 @@ namespace openrayman
 
 	struct vulkan_device::state
 	{
+		struct descriptor_set
+		{
+			VkDescriptorPool pool{};
+			VkDescriptorSet handle{};
+		};
 		struct buffer
 		{
 			VkBuffer handle{};
@@ -171,6 +181,7 @@ namespace openrayman
 			void* mapped{};
 			VkDeviceSize size{};
 			bool coherent{};
+			descriptor_set uniforms;
 		};
 		struct image
 		{
@@ -182,12 +193,20 @@ namespace openrayman
 		{
 			image pixels;
 			VkSampler sampler{};
-			VkDescriptorSet descriptor{};
+			descriptor_set descriptor;
+			texture_sampler sampling;
+			std::uint32_t levels{};
+			std::uint64_t upload_batch{};
 		};
 		struct slice
 		{
 			VkBuffer handle{};
 			VkDeviceSize offset{};
+		};
+		struct vertex_override
+		{
+			slice data;
+			std::size_t byte_offset{};
 		};
 		struct frame
 		{
@@ -198,15 +217,21 @@ namespace openrayman
 			std::vector<buffer> arena;
 			std::size_t chunk{};
 			VkDeviceSize offset{};
-			std::map<std::uint32_t, slice> vertices;
+			std::map<std::uint32_t, slice> vertices, indices;
+			std::vector<buffer> retired_buffers;
+			std::vector<VkPipeline> retired_pipelines;
+			vertex_override overridden_vertices;
+			slice view_slice;
+			level_view_uniforms view_snapshot;
+			std::uint32_t overridden_buffer{};
 			std::vector<texture> retired;
 		};
 		struct swap_image
 		{
 			VkImage present_image{};
 			VkImageView present_view{};
-			image intermediate;
-			VkFramebuffer framebuffer{};
+			image intermediate, depth, msaa_colour, msaa_depth;
+			VkFramebuffer framebuffer{}, msaa_framebuffer{};
 			VkSemaphore rendered{};
 		};
 		struct layout
@@ -218,7 +243,7 @@ namespace openrayman
 		struct pipeline
 		{
 			pipeline_desc desc;
-			VkPipeline handle{};
+			std::array<VkPipeline, 4> handles{};
 		};
 
 		dispatch vk;
@@ -230,6 +255,7 @@ namespace openrayman
 		VkPhysicalDevice physical{};
 		VkPhysicalDeviceMemoryProperties memory{};
 		float anisotropy = 1.0f;
+		VkDeviceSize uniform_alignment{};
 		VkDevice device{};
 		std::uint32_t graphics_family{}, present_family{};
 		VkQueue graphics{}, present_queue{};
@@ -240,27 +266,37 @@ namespace openrayman
 		VkCommandPool upload_pool{};
 		VkCommandBuffer upload_command{};
 		VkFence upload_complete{};
+		std::vector<buffer> upload_staging;
+		std::vector<texture> upload_retired;
+		std::uint64_t upload_batch = 1;
+		VkDeviceSize upload_bytes{};
 
 		VkSwapchainKHR swapchain{};
 		VkExtent2D extent{};
 		drawable_extent window_size{};
-		VkFormat target_format = VK_FORMAT_UNDEFINED;
-		VkRenderPass render_pass{};
+		VkFormat target_format = VK_FORMAT_UNDEFINED, depth_format = VK_FORMAT_UNDEFINED;
+		VkRenderPass render_pass{}, msaa_pass{};
+		VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+		int requested_samples{};
+		bool scene_active{};
 		std::vector<swap_image> images;
 		std::uint32_t image_index{};
 		bool intermediate{}, recreate = true, in_pass{}, acquire_pending{}, target_ready{};
 		vsync_mode vsync = vsync_mode::on;
 
-		VkDescriptorSetLayout texture_layout{};
-		VkDescriptorPool descriptors{};
+		VkDescriptorSetLayout texture_layout{}, uniform_layout{};
+		std::vector<VkDescriptorPool> descriptor_pools;
 		VkPipelineLayout pipeline_layout{};
-		std::array<VkShaderModule, 5> modules{};
+		std::array<VkShaderModule, 7> modules{};
 		std::map<std::uint32_t, texture> textures;
+		std::map<std::uint32_t, buffer> static_vertices;
 		std::map<std::uint32_t, layout> layouts;
 		std::map<std::uint32_t, pipeline> pipelines;
 		std::uint32_t next_handle = 1;
-		std::uint32_t bound_texture{}, bound_vertex{}, bound_pipeline{};
+		std::uint32_t bound_texture{}, bound_vertex{}, bound_index{}, bound_pipeline{};
 		draw_parameters params;
+		level_view_uniforms level_view;
+		level_draw_uniforms level_draw;
 
 		~state();
 		void init(const char* title, int width, int height);
@@ -270,12 +306,16 @@ namespace openrayman
 		bool rebuild(drawable_extent size);
 		void release_swapchain();
 		void release_pipelines();
-		void create_render_pass();
-		VkPipeline make_pipeline(const pipeline_desc& desc);
+		VkSampleCountFlagBits choose_samples(int requested) const;
+		VkRenderPass make_render_pass(VkSampleCountFlagBits pass_samples);
+		VkFramebuffer make_framebuffer(VkRenderPass pass, std::span<const VkImageView> attachments);
+		VkPipeline make_pipeline(const pipeline_desc& desc, VkSampleCountFlagBits pass_samples, VkRenderPass pass);
+		void retire(VkPipeline pipeline);
 		VkShaderModule make_shader(std::span<const std::uint32_t> words);
 		VkImage colour_image() const;
 		void begin_pass();
 		void end_pass();
+		void clear_depth();
 		void clear(VkRect2D rect, float red, float green, float blue);
 		void begin_commands(VkCommandBuffer command);
 		void submit(bool present);
@@ -290,11 +330,22 @@ namespace openrayman
 		buffer make_buffer(VkDeviceSize size, VkBufferUsageFlags usage);
 		void release(buffer& data);
 		void flush(const buffer& data);
-		image make_image(VkFormat format, VkExtent2D size, std::uint32_t levels, VkImageUsageFlags usage);
-		VkImageView view(VkImage handle, VkFormat format, std::uint32_t levels);
+		image make_image(VkFormat format, VkExtent2D size, std::uint32_t levels, VkImageUsageFlags usage,
+			VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT, VkSampleCountFlagBits image_samples = VK_SAMPLE_COUNT_1_BIT);
+		VkImageView view(VkImage handle, VkFormat format, std::uint32_t levels,
+			VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT);
 		void release(image& pixels);
 		void release(texture& tex);
+		descriptor_set allocate_descriptor(VkDescriptorSetLayout layout);
+		void release(descriptor_set& descriptor);
+		void retire(texture& tex);
+		void retire(buffer& data);
+		void create_sampling(texture& tex, VkImageView view);
+		void flush_texture_uploads();
+		slice arena_slice(VkDeviceSize size, VkDeviceSize alignment);
 		slice stream(std::span<const std::byte> bytes);
+		void bind_uniforms();
+		int bind_draw();
 		texture make_texture(rgba8_image base, texture_sampler sampler, std::span<const rgba8_image> mips);
 	};
 
@@ -307,21 +358,28 @@ namespace openrayman
 			release_swapchain();
 			release_pipelines();
 			for(auto& [id, tex] : textures) release(tex);
+			for(auto& [id, data] : static_vertices) release(data);
 			for(auto& frame : frames)
 			{
 				for(auto& tex : frame.retired) release(tex);
 				for(auto& chunk : frame.arena) release(chunk);
+				for(auto& data : frame.retired_buffers) release(data);
+				for(const auto pipeline : frame.retired_pipelines) vk.DestroyPipeline(device, pipeline, nullptr);
 				if(frame.complete) vk.DestroyFence(device, frame.complete, nullptr);
 				if(frame.acquired) vk.DestroySemaphore(device, frame.acquired, nullptr);
 				if(frame.pool) vk.DestroyCommandPool(device, frame.pool, nullptr);
 			}
 			if(upload_complete) vk.DestroyFence(device, upload_complete, nullptr);
 			if(upload_pool) vk.DestroyCommandPool(device, upload_pool, nullptr);
+			for(auto& staging : upload_staging) release(staging);
+			for(auto& tex : upload_retired) release(tex);
 			for(const auto module : modules)
 				if(module) vk.DestroyShaderModule(device, module, nullptr);
-			if(descriptors) vk.DestroyDescriptorPool(device, descriptors, nullptr);
+			for(const auto pool : descriptor_pools)
+				if(pool) vk.DestroyDescriptorPool(device, pool, nullptr);
 			if(pipeline_layout) vk.DestroyPipelineLayout(device, pipeline_layout, nullptr);
 			if(texture_layout) vk.DestroyDescriptorSetLayout(device, texture_layout, nullptr);
+			if(uniform_layout) vk.DestroyDescriptorSetLayout(device, uniform_layout, nullptr);
 			if(vk.DestroyDevice) vk.DestroyDevice(device, nullptr);
 		}
 		if(surface) SDL_Vulkan_DestroySurface(instance, surface, nullptr);
@@ -464,6 +522,18 @@ namespace openrayman
 				VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
 			if((attachment.optimalTilingFeatures & target_features) != target_features ||
 				(rgba.optimalTilingFeatures & texture_features) != texture_features) continue;
+			VkFormat candidate_depth = VK_FORMAT_UNDEFINED;
+			for(const auto format : {VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM})
+			{
+				VkFormatProperties depth{};
+				vk.GetPhysicalDeviceFormatProperties(adapter, format, &depth);
+				if(depth.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)
+				{
+					candidate_depth = format;
+					break;
+				}
+			}
+			if(candidate_depth == VK_FORMAT_UNDEFINED) continue;
 			const int score = 1 + (draw_family == show_family ? 2 : 0) +
 				(properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 1 : 0);
 			if(score > best)
@@ -471,6 +541,7 @@ namespace openrayman
 				best = score;
 				physical = adapter;
 				selected = properties;
+				depth_format = candidate_depth;
 				graphics_family = draw_family;
 				present_family = show_family;
 			}
@@ -478,6 +549,7 @@ namespace openrayman
 		if(!physical)
 			throw render_device_error("no Vulkan 1.1 device with graphics, presentation and a capturable RGBA8 target");
 		vk.GetPhysicalDeviceMemoryProperties(physical, &memory);
+		uniform_alignment = std::max<VkDeviceSize>(16, selected.limits.minUniformBufferOffsetAlignment);
 		VkPhysicalDeviceFeatures available{}, enabled{};
 		vk.GetPhysicalDeviceFeatures(physical, &available);
 		enabled.samplerAnisotropy = available.samplerAnisotropy;
@@ -525,25 +597,28 @@ namespace openrayman
 		layout.bindingCount = 1;
 		layout.pBindings = &binding;
 		check(vk.CreateDescriptorSetLayout(device, &layout, nullptr, &texture_layout), "create Vulkan texture layout");
+		const VkDescriptorSetLayoutBinding blocks[] = {
+			{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, draw_stages, nullptr},
+			{1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, draw_stages, nullptr}
+		};
+		layout.bindingCount = 2;
+		layout.pBindings = blocks;
+		check(vk.CreateDescriptorSetLayout(device, &layout, nullptr, &uniform_layout), "create Vulkan uniform layout");
+		const VkDescriptorSetLayout set_layouts[] = {texture_layout, uniform_layout};
 		const VkPushConstantRange constants{draw_stages, 0, sizeof(draw_parameters)};
 		auto pipeline_info = vk_info<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
-		pipeline_info.setLayoutCount = 1;
-		pipeline_info.pSetLayouts = &texture_layout;
+		pipeline_info.setLayoutCount = 2;
+		pipeline_info.pSetLayouts = set_layouts;
 		pipeline_info.pushConstantRangeCount = 1;
 		pipeline_info.pPushConstantRanges = &constants;
 		check(vk.CreatePipelineLayout(device, &pipeline_info, nullptr, &pipeline_layout), "create Vulkan pipeline layout");
-		const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512};
-		auto pool = vk_info<VkDescriptorPoolCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
-		pool.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-		pool.maxSets = size.descriptorCount;
-		pool.poolSizeCount = 1;
-		pool.pPoolSizes = &size;
-		check(vk.CreateDescriptorPool(device, &pool, nullptr, &descriptors), "create Vulkan descriptor pool");
 		modules[0] = make_shader(quad_vert);
 		modules[1] = make_shader(browser_frag);
 		modules[2] = make_shader(profiler_frag);
 		modules[3] = make_shader(image_vert);
 		modules[4] = make_shader(image_frag);
+		modules[5] = make_shader(level_vert);
+		modules[6] = make_shader(level_frag);
 	}
 
 	VkShaderModule vulkan_device::state::make_shader(std::span<const std::uint32_t> words)
@@ -620,7 +695,9 @@ namespace openrayman
 			return false;
 		}
 		check(result, "create Vulkan swapchain");
-		if(!render_pass) create_render_pass();
+		if(!render_pass) render_pass = make_render_pass(VK_SAMPLE_COUNT_1_BIT);
+		samples = choose_samples(requested_samples);
+		if(samples > VK_SAMPLE_COUNT_1_BIT) msaa_pass = make_render_pass(samples);
 		const auto handles = enumerate<VkImage>([&](auto n, auto out) {
 			return vk.GetSwapchainImagesKHR(device, swapchain, n, out);
 		});
@@ -635,27 +712,60 @@ namespace openrayman
 					VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
 			else
 				image.present_view = view(image.present_image, target_format, 1);
-			const VkImageView attachment = intermediate ? image.intermediate.view : image.present_view;
-			auto fb = vk_info<VkFramebufferCreateInfo>(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO);
-			fb.renderPass = render_pass;
-			fb.attachmentCount = 1;
-			fb.pAttachments = &attachment;
-			fb.width = extent.width;
-			fb.height = extent.height;
-			fb.layers = 1;
-			check(vk.CreateFramebuffer(device, &fb, nullptr, &image.framebuffer), "create Vulkan framebuffer");
+			image.depth = make_image(depth_format, extent, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+				VK_IMAGE_ASPECT_DEPTH_BIT);
+			const auto colour = intermediate ? image.intermediate.view : image.present_view;
+			const VkImageView attachments[] = {colour, image.depth.view};
+			image.framebuffer = make_framebuffer(render_pass, attachments);
+			if(msaa_pass)
+			{
+				image.msaa_colour = make_image(target_format, extent, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+					VK_IMAGE_ASPECT_COLOR_BIT, samples);
+				image.msaa_depth = make_image(depth_format, extent, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+					VK_IMAGE_ASPECT_DEPTH_BIT, samples);
+				const VkImageView scene_attachments[] = {image.msaa_colour.view, image.msaa_depth.view, colour};
+				image.msaa_framebuffer = make_framebuffer(msaa_pass, scene_attachments);
+			}
 		}
-		for(auto& [id, pipeline] : pipelines)
-			if(!pipeline.handle) pipeline.handle = make_pipeline(pipeline.desc);
 		recreate = false;
 		const char* name = mode == VK_PRESENT_MODE_IMMEDIATE_KHR ? "IMMEDIATE" :
 			mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? "FIFO_RELAXED" : "FIFO";
 		SDL_Log("Vulkan vsync %s: %s, %ux%u, %s colour target", vsync_name(vsync), name,
 			extent.width, extent.height, intermediate ? "intermediate UNORM" : "swapchain UNORM");
+		if(requested_samples > 1)
+			SDL_Log("Vulkan scene MSAA: %ux (requested %dx)", unsigned(samples), requested_samples);
 		return true;
 	}
 
-	void vulkan_device::state::create_render_pass()
+	VkSampleCountFlagBits vulkan_device::state::choose_samples(int requested) const
+	{
+		if(requested <= 1) return VK_SAMPLE_COUNT_1_BIT;
+		VkImageFormatProperties colour{}, depth{};
+		check(vk.GetPhysicalDeviceImageFormatProperties(physical, target_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+			VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 0, &colour), "query Vulkan colour sample counts");
+		check(vk.GetPhysicalDeviceImageFormatProperties(physical, depth_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+			VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, 0, &depth), "query Vulkan depth sample counts");
+		const auto supported = colour.sampleCounts & depth.sampleCounts;
+		for(const auto count : {VK_SAMPLE_COUNT_8_BIT, VK_SAMPLE_COUNT_4_BIT, VK_SAMPLE_COUNT_2_BIT})
+			if(unsigned(count) <= unsigned(requested) && (supported & count)) return count;
+		return VK_SAMPLE_COUNT_1_BIT;
+	}
+
+	VkFramebuffer vulkan_device::state::make_framebuffer(VkRenderPass pass, std::span<const VkImageView> attachments)
+	{
+		auto info = vk_info<VkFramebufferCreateInfo>(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO);
+		info.renderPass = pass;
+		info.attachmentCount = std::uint32_t(attachments.size());
+		info.pAttachments = attachments.data();
+		info.width = extent.width;
+		info.height = extent.height;
+		info.layers = 1;
+		VkFramebuffer framebuffer{};
+		check(vk.CreateFramebuffer(device, &info, nullptr, &framebuffer), "create Vulkan framebuffer");
+		return framebuffer;
+	}
+
+	VkRenderPass vulkan_device::state::make_render_pass(VkSampleCountFlagBits pass_samples)
 	{
 		VkAttachmentDescription colour{};
 		colour.format = target_format;
@@ -665,17 +775,43 @@ namespace openrayman
 		colour.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 		colour.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 		colour.initialLayout = colour.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-		const VkAttachmentReference attachment{0, colour.initialLayout};
+		VkAttachmentDescription depth{};
+		depth.format = depth_format;
+		depth.samples = VK_SAMPLE_COUNT_1_BIT;
+		depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+		depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+		depth.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		depth.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+		depth.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		depth.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+		const bool multisampled = pass_samples != VK_SAMPLE_COUNT_1_BIT;
+		auto resolve = colour;
+		resolve.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		if(multisampled)
+		{
+			colour.samples = depth.samples = pass_samples;
+			colour.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+			colour.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+			colour.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		}
+		const VkAttachmentDescription attachments[] = {colour, depth, resolve};
+		const VkAttachmentReference attachment{0, colour.finalLayout};
+		const VkAttachmentReference resolve_attachment{2, resolve.finalLayout};
+		const VkAttachmentReference depth_attachment{1, depth.finalLayout};
 		VkSubpassDescription subpass{};
 		subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
 		subpass.colorAttachmentCount = 1;
 		subpass.pColorAttachments = &attachment;
+		subpass.pDepthStencilAttachment = &depth_attachment;
+		if(multisampled) subpass.pResolveAttachments = &resolve_attachment;
 		auto info = vk_info<VkRenderPassCreateInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO);
-		info.attachmentCount = 1;
-		info.pAttachments = &colour;
+		info.attachmentCount = multisampled ? 3 : 2;
+		info.pAttachments = attachments;
 		info.subpassCount = 1;
 		info.pSubpasses = &subpass;
-		check(vk.CreateRenderPass(device, &info, nullptr, &render_pass), "create Vulkan render pass");
+		VkRenderPass pass{};
+		check(vk.CreateRenderPass(device, &info, nullptr, &pass), "create Vulkan render pass");
+		return pass;
 	}
 
 	void vulkan_device::state::release_swapchain()
@@ -683,23 +819,39 @@ namespace openrayman
 		for(auto& image : images)
 		{
 			if(image.framebuffer) vk.DestroyFramebuffer(device, image.framebuffer, nullptr);
+			if(image.msaa_framebuffer) vk.DestroyFramebuffer(device, image.msaa_framebuffer, nullptr);
 			if(image.rendered) vk.DestroySemaphore(device, image.rendered, nullptr);
 			if(image.present_view) vk.DestroyImageView(device, image.present_view, nullptr);
 			release(image.intermediate);
+			release(image.depth);
+			release(image.msaa_colour);
+			release(image.msaa_depth);
 		}
 		images.clear();
+		if(msaa_pass) vk.DestroyRenderPass(device, std::exchange(msaa_pass, {}), nullptr);
 		if(swapchain) vk.DestroySwapchainKHR(device, std::exchange(swapchain, {}), nullptr);
 	}
 
 	void vulkan_device::state::release_pipelines()
 	{
 		for(auto& [id, pipeline] : pipelines)
-			if(pipeline.handle) vk.DestroyPipeline(device, std::exchange(pipeline.handle, {}), nullptr);
+			for(auto& handle : pipeline.handles)
+				if(handle) vk.DestroyPipeline(device, std::exchange(handle, {}), nullptr);
 		if(render_pass) vk.DestroyRenderPass(device, std::exchange(render_pass, {}), nullptr);
 	}
 
-	VkPipeline vulkan_device::state::make_pipeline(const pipeline_desc& desc)
+	void vulkan_device::state::retire(VkPipeline pipeline)
 	{
+		if(!pipeline) return;
+		if(current)
+			current->retired_pipelines.push_back(pipeline);
+		else
+			vk.DestroyPipeline(device, pipeline, nullptr);
+	}
+
+	VkPipeline vulkan_device::state::make_pipeline(const pipeline_desc& desc, VkSampleCountFlagBits pass_samples, VkRenderPass pass)
+	{
+		const bool level = desc.shader == shader_id::level;
 		const bool quad = desc.shader == shader_id::browser || desc.shader == shader_id::profiler;
 		const VkBool32 variant = desc.shader == shader_id::browser || desc.shader == shader_id::dialog;
 		const VkSpecializationMapEntry entry{0, 0, sizeof(variant)};
@@ -708,10 +860,10 @@ namespace openrayman
 			vk_info<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO),
 			vk_info<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO)};
 		stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-		stages[0].module = modules[quad ? 0 : 3];
-		stages[0].pSpecializationInfo = &specialize;
+		stages[0].module = modules[level ? 5 : quad ? 0 : 3];
+		if(!level) stages[0].pSpecializationInfo = &specialize;
 		stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-		stages[1].module = modules[desc.shader == shader_id::browser ? 1 : desc.shader == shader_id::profiler ? 2 : 4];
+		stages[1].module = modules[level ? 6 : desc.shader == shader_id::browser ? 1 : desc.shader == shader_id::profiler ? 2 : 4];
 		for(auto& stage : stages) stage.pName = "main";
 
 		const auto& layout = layouts.at(desc.layout.m_name);
@@ -729,14 +881,27 @@ namespace openrayman
 		auto raster = vk_info<VkPipelineRasterizationStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO);
 		raster.polygonMode = VK_POLYGON_MODE_FILL;
 		raster.lineWidth = 1.0f;
-		auto samples = vk_info<VkPipelineMultisampleStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
-		samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+		raster.cullMode = desc.raster.cull == pipeline_cull::none ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
+		raster.frontFace = desc.raster.cull == pipeline_cull::keep_cw ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
+		raster.depthBiasEnable = desc.raster.depth_slope_bias != 0.0f || desc.raster.depth_constant_bias != 0.0f;
+		raster.depthBiasSlopeFactor = desc.raster.depth_slope_bias;
+		raster.depthBiasConstantFactor = desc.raster.depth_constant_bias;
+		auto depth = vk_info<VkPipelineDepthStencilStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO);
+		depth.depthTestEnable = desc.raster.depth != depth_compare::disabled;
+		depth.depthWriteEnable = desc.raster.depth_write;
+		depth.depthCompareOp = desc.raster.depth == depth_compare::equal ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_LESS;
+		auto sampling = vk_info<VkPipelineMultisampleStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
+		sampling.rasterizationSamples = pass_samples;
+		sampling.alphaToCoverageEnable = pass_samples != VK_SAMPLE_COUNT_1_BIT && desc.raster.alpha_to_coverage;
 		VkPipelineColorBlendAttachmentState attachment{};
 		if(desc.raster.colour_write)
 			attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
 				VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 		attachment.blendEnable = desc.raster.blend != pipeline_blend::opaque;
-		attachment.srcColorBlendFactor = attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+		attachment.srcColorBlendFactor = desc.raster.blend == pipeline_blend::lightning
+			? VK_BLEND_FACTOR_DST_COLOR : VK_BLEND_FACTOR_SRC_ALPHA;
+		attachment.srcAlphaBlendFactor = desc.raster.blend == pipeline_blend::lightning
+			? VK_BLEND_FACTOR_DST_ALPHA : VK_BLEND_FACTOR_SRC_ALPHA;
 		attachment.dstColorBlendFactor = attachment.dstAlphaBlendFactor =
 			desc.raster.blend == pipeline_blend::alpha ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
 		auto blend = vk_info<VkPipelineColorBlendStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO);
@@ -753,13 +918,14 @@ namespace openrayman
 		info.pInputAssemblyState = &assembly;
 		info.pViewportState = &viewport;
 		info.pRasterizationState = &raster;
-		info.pMultisampleState = &samples;
+		info.pMultisampleState = &sampling;
+		info.pDepthStencilState = &depth;
 		info.pColorBlendState = &blend;
 		info.pDynamicState = &dynamic;
 		info.layout = pipeline_layout;
-		info.renderPass = render_pass;
+		info.renderPass = pass;
 		VkPipeline result{};
-		check(vk.CreateGraphicsPipelines(device, nullptr, 1, &info, nullptr, &result), "create Vulkan 2D pipeline");
+		check(vk.CreateGraphicsPipelines(device, nullptr, 1, &info, nullptr, &result), "create Vulkan graphics pipeline");
 		return result;
 	}
 
@@ -780,9 +946,14 @@ namespace openrayman
 			target_ready = true;
 		}
 		auto info = vk_info<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
-		info.renderPass = render_pass;
-		info.framebuffer = images[image_index].framebuffer;
+		const auto& image = images[image_index];
+		info.renderPass = scene_active ? msaa_pass : render_pass;
+		info.framebuffer = scene_active ? image.msaa_framebuffer : image.framebuffer;
 		info.renderArea.extent = extent;
+		VkClearValue clears[2]{};
+		clears[1].depthStencil.depth = 1.0f;
+		info.clearValueCount = 2;
+		info.pClearValues = clears;
 		vk.CmdBeginRenderPass(command, &info, VK_SUBPASS_CONTENTS_INLINE);
 		const VkViewport viewport{0, 0, float(extent.width), float(extent.height), 0, 1};
 		vk.CmdSetViewport(command, 0, 1, &viewport);
@@ -797,6 +968,16 @@ namespace openrayman
 			vk.CmdEndRenderPass(current->command);
 			in_pass = false;
 		}
+	}
+
+	void vulkan_device::state::clear_depth()
+	{
+		begin_pass();
+		VkClearAttachment depth{};
+		depth.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+		depth.clearValue.depthStencil.depth = 1.0f;
+		const VkClearRect area{{{}, extent}, 0, 1};
+		vk.CmdClearAttachments(current->command, 1, &depth, 1, &area);
 	}
 
 	void vulkan_device::state::clear(VkRect2D rect, float red, float green, float blue)
@@ -834,12 +1015,14 @@ namespace openrayman
 
 	void vulkan_device::state::submit(bool present)
 	{
+		flush_texture_uploads();
 		auto& frame = *current;
 		check(vk.EndCommandBuffer(frame.command), "end Vulkan frame commands");
-		if(!frame.vertices.empty())
+		if(frame.offset)
 			for(std::size_t i = 0; i <= frame.chunk; ++i) flush(frame.arena[i]);
 		check(vk.ResetFences(device, 1, &frame.complete), "reset Vulkan frame fence");
-		const VkPipelineStageFlags wait_stage = intermediate ? colour_stage | VK_PIPELINE_STAGE_TRANSFER_BIT : colour_stage;
+		const VkPipelineStageFlags attachment_stages = colour_stage | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+		const VkPipelineStageFlags wait_stage = intermediate ? attachment_stages | VK_PIPELINE_STAGE_TRANSFER_BIT : attachment_stages;
 		auto info = vk_info<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
 		info.waitSemaphoreCount = acquire_pending ? 1 : 0;
 		info.pWaitSemaphores = &frame.acquired;
@@ -935,6 +1118,7 @@ namespace openrayman
 
 	void vulkan_device::state::release(buffer& data)
 	{
+		release(data.uniforms);
 		if(data.mapped) vk.UnmapMemory(device, data.memory);
 		if(data.handle) vk.DestroyBuffer(device, data.handle, nullptr);
 		if(data.memory) vk.FreeMemory(device, data.memory, nullptr);
@@ -951,7 +1135,7 @@ namespace openrayman
 	}
 
 	vulkan_device::state::image vulkan_device::state::make_image(VkFormat format, VkExtent2D size,
-		std::uint32_t levels, VkImageUsageFlags usage)
+		std::uint32_t levels, VkImageUsageFlags usage, VkImageAspectFlags aspect, VkSampleCountFlagBits image_samples)
 	{
 		image result{};
 		try
@@ -962,7 +1146,7 @@ namespace openrayman
 			info.extent = {size.width, size.height, 1};
 			info.mipLevels = levels;
 			info.arrayLayers = 1;
-			info.samples = VK_SAMPLE_COUNT_1_BIT;
+			info.samples = image_samples;
 			info.tiling = VK_IMAGE_TILING_OPTIMAL;
 			info.usage = usage;
 			check(vk.CreateImage(device, &info, nullptr, &result.handle), "create Vulkan image");
@@ -973,7 +1157,7 @@ namespace openrayman
 			allocation.memoryTypeIndex = memory_type(requirements.memoryTypeBits, 0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 			check(vk.AllocateMemory(device, &allocation, nullptr, &result.memory), "allocate Vulkan image memory");
 			check(vk.BindImageMemory(device, result.handle, result.memory, 0), "bind Vulkan image memory");
-			result.view = view(result.handle, format, levels);
+			result.view = view(result.handle, format, levels, aspect);
 		}
 		catch(...)
 		{
@@ -983,14 +1167,14 @@ namespace openrayman
 		return result;
 	}
 
-	VkImageView vulkan_device::state::view(VkImage handle, VkFormat format, std::uint32_t levels)
+	VkImageView vulkan_device::state::view(VkImage handle, VkFormat format, std::uint32_t levels, VkImageAspectFlags aspect)
 	{
 		VkImageView result{};
 		auto info = vk_info<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
 		info.image = handle;
 		info.viewType = VK_IMAGE_VIEW_TYPE_2D;
 		info.format = format;
-		info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1};
+		info.subresourceRange = {aspect, 0, levels, 0, 1};
 		check(vk.CreateImageView(device, &info, nullptr, &result), "create Vulkan image view");
 		return result;
 	}
@@ -1005,29 +1189,148 @@ namespace openrayman
 
 	void vulkan_device::state::release(texture& tex)
 	{
-		if(tex.descriptor) vk.FreeDescriptorSets(device, descriptors, 1, &tex.descriptor);
+		release(tex.descriptor);
 		if(tex.sampler) vk.DestroySampler(device, tex.sampler, nullptr);
 		release(tex.pixels);
 		tex = {};
 	}
 
-	vulkan_device::state::slice vulkan_device::state::stream(std::span<const std::byte> bytes)
+	vulkan_device::state::descriptor_set vulkan_device::state::allocate_descriptor(VkDescriptorSetLayout layout)
+	{
+		auto allocate = vk_info<VkDescriptorSetAllocateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO);
+		allocate.descriptorSetCount = 1;
+		allocate.pSetLayouts = &layout;
+		descriptor_set result;
+		for(const auto pool : descriptor_pools)
+		{
+			allocate.descriptorPool = pool;
+			const auto status = vk.AllocateDescriptorSets(device, &allocate, &result.handle);
+			if(status == VK_ERROR_OUT_OF_POOL_MEMORY || status == VK_ERROR_FRAGMENTED_POOL) continue;
+			check(status, "allocate Vulkan descriptor set");
+			result.pool = pool;
+			return result;
+		}
+		const VkDescriptorPoolSize sizes[] = {
+			{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512},
+			{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 64}
+		};
+		auto info = vk_info<VkDescriptorPoolCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
+		info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+		info.maxSets = 544;
+		info.poolSizeCount = 2;
+		info.pPoolSizes = sizes;
+		auto& pool = descriptor_pools.emplace_back();
+		check(vk.CreateDescriptorPool(device, &info, nullptr, &pool), "create Vulkan descriptor pool");
+		allocate.descriptorPool = result.pool = pool;
+		check(vk.AllocateDescriptorSets(device, &allocate, &result.handle), "allocate Vulkan descriptor set");
+		return result;
+	}
+
+	void vulkan_device::state::release(descriptor_set& descriptor)
+	{
+		if(descriptor.handle) vk.FreeDescriptorSets(device, descriptor.pool, 1, &descriptor.handle);
+		descriptor = {};
+	}
+
+	void vulkan_device::state::retire(texture& tex)
+	{
+		// Earlier submissions on this queue also complete before the current frame's fence.
+		if(current)
+		{
+			auto& retired = current->retired.emplace_back();
+			retired = std::exchange(tex, {});
+		}
+		else if(tex.pixels.handle && tex.upload_batch == upload_batch)
+		{
+			auto& retired = upload_retired.emplace_back();
+			retired = std::exchange(tex, {});
+		}
+		else
+		{
+			vk.DeviceWaitIdle(device);
+			release(tex);
+		}
+	}
+
+	void vulkan_device::state::retire(buffer& data)
+	{
+		if(current)
+			current->retired_buffers.push_back(std::exchange(data, {}));
+		else
+		{
+			vk.DeviceWaitIdle(device);
+			release(data);
+		}
+	}
+
+	vulkan_device::state::slice vulkan_device::state::arena_slice(VkDeviceSize size, VkDeviceSize alignment)
 	{
 		auto& frame = *current;
-		const VkDeviceSize aligned = (bytes.size() + 3) & ~VkDeviceSize(3);
 		for(; frame.chunk < frame.arena.size(); ++frame.chunk, frame.offset = 0)
-			if(frame.arena[frame.chunk].size - frame.offset >= aligned) break;
+		{
+			frame.offset = (frame.offset + alignment - 1) & ~(alignment - 1);
+			if(frame.offset + size <= frame.arena[frame.chunk].size) break;
+		}
 		if(frame.chunk == frame.arena.size())
 		{
-			// Grow in separate chunks so already recorded vertex bindings remain valid.
-			frame.arena.emplace_back();
-			frame.arena.back() = make_buffer(std::max<VkDeviceSize>(65536, aligned), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+			// Grow in separate chunks so already recorded bindings remain valid.
+			auto& chunk = frame.arena.emplace_back();
+			chunk = make_buffer(std::max<VkDeviceSize>(1024 * 1024, size),
+				VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
 		}
-		const auto& chunk = frame.arena[frame.chunk];
-		const slice result{chunk.handle, frame.offset};
-		std::memcpy(static_cast<std::byte*>(chunk.mapped) + frame.offset, bytes.data(), bytes.size());
-		frame.offset += aligned;
+		const slice result{frame.arena[frame.chunk].handle, frame.offset};
+		frame.offset += size;
 		return result;
+	}
+
+	vulkan_device::state::slice vulkan_device::state::stream(std::span<const std::byte> bytes)
+	{
+		const auto result = arena_slice(bytes.size(), 4);
+		const auto& chunk = current->arena[current->chunk];
+		std::memcpy(static_cast<std::byte*>(chunk.mapped) + result.offset, bytes.data(), bytes.size());
+		return result;
+	}
+
+	void vulkan_device::state::bind_uniforms()
+	{
+		// Keep both dynamic slices in the same chunk so they share a descriptor set.
+		auto& frame = *current;
+		const auto next_offset = (frame.offset + uniform_alignment - 1) & ~(uniform_alignment - 1);
+		const bool reuse_view = frame.view_slice.handle && frame.view_snapshot == level_view &&
+			frame.view_slice.handle == frame.arena[frame.chunk].handle &&
+			next_offset + sizeof(level_draw) <= frame.arena[frame.chunk].size;
+		const auto draw_offset = reuse_view ? 0 : (sizeof(level_view) + uniform_alignment - 1) & ~(uniform_alignment - 1);
+		const auto data = arena_slice(draw_offset + sizeof(level_draw), uniform_alignment);
+		auto& chunk = frame.arena[frame.chunk];
+		if(!chunk.uniforms.handle)
+		{
+			chunk.uniforms = allocate_descriptor(uniform_layout);
+			const VkDescriptorBufferInfo blocks[] = {
+				{chunk.handle, 0, sizeof(level_view)}, {chunk.handle, 0, sizeof(level_draw)}
+			};
+			VkWriteDescriptorSet writes[2]{};
+			for(std::uint32_t i = 0; i < 2; ++i)
+			{
+				writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+				writes[i].dstSet = chunk.uniforms.handle;
+				writes[i].dstBinding = i;
+				writes[i].descriptorCount = 1;
+				writes[i].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+				writes[i].pBufferInfo = &blocks[i];
+			}
+			vk.UpdateDescriptorSets(device, 2, writes, 0, nullptr);
+		}
+		auto* mapped = static_cast<std::byte*>(chunk.mapped) + data.offset;
+		if(!reuse_view)
+		{
+			std::memcpy(mapped, &level_view, sizeof(level_view));
+			frame.view_slice = data;
+			frame.view_snapshot = level_view;
+		}
+		std::memcpy(mapped + draw_offset, &level_draw, sizeof(level_draw));
+		const std::uint32_t offsets[] = {std::uint32_t(frame.view_slice.offset), std::uint32_t(data.offset + draw_offset)};
+		vk.CmdBindDescriptorSets(current->command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout,
+			1, 1, &chunk.uniforms.handle, 2, offsets);
 	}
 
 	vulkan_device::state::texture vulkan_device::state::make_texture(rgba8_image base, texture_sampler sampler,
@@ -1081,6 +1384,10 @@ namespace openrayman
 			total += level.pixels.size();
 		}
 
+		// Bound staging memory during level loads. Frames submit any remaining uploads first.
+		constexpr VkDeviceSize upload_budget = 32 * 1024 * 1024;
+		if(upload_staging.size() >= 64 || upload_bytes + total > upload_budget)
+			flush_texture_uploads();
 		auto staging = make_buffer(total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 		texture result{};
 		try
@@ -1092,46 +1399,24 @@ namespace openrayman
 				std::memcpy(static_cast<std::byte*>(staging.mapped) + copies[i].bufferOffset,
 					levels[i].pixels.data(), levels[i].pixels.size());
 			flush(staging);
-			check(vk.ResetCommandPool(device, upload_pool, 0), "reset Vulkan texture upload pool");
-			begin_commands(upload_command);
+			result.sampling = sampler;
+			result.levels = count;
+			create_sampling(result, result.pixels.view);
+			if(upload_staging.empty())
+			{
+				check(vk.ResetCommandPool(device, upload_pool, 0), "reset Vulkan texture upload pool");
+				begin_commands(upload_command);
+			}
+			upload_staging.push_back(staging);
+			staging = {};
+			upload_bytes += total;
+			result.upload_batch = upload_batch;
 			transition(upload_command, result.pixels.handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 				VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_ACCESS_TRANSFER_WRITE_BIT, count);
-			vk.CmdCopyBufferToImage(upload_command, staging.handle, result.pixels.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-				count, copies.data());
+			vk.CmdCopyBufferToImage(upload_command, upload_staging.back().handle, result.pixels.handle,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, count, copies.data());
 			transition(upload_command, result.pixels.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 				VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, count);
-			check(vk.EndCommandBuffer(upload_command), "end Vulkan texture upload");
-			check(vk.ResetFences(device, 1, &upload_complete), "reset Vulkan upload fence");
-			auto submit = vk_info<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
-			submit.commandBufferCount = 1;
-			submit.pCommandBuffers = &upload_command;
-			check(vk.QueueSubmit(graphics, 1, &submit, upload_complete), "submit Vulkan texture upload");
-			wait(upload_complete);
-
-			auto sampling = vk_info<VkSamplerCreateInfo>(VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO);
-			sampling.magFilter = sampler.mag == texture_mag_filter::nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
-			sampling.minFilter = VK_FILTER_LINEAR;
-			sampling.mipmapMode = sampler.min == texture_min_filter::trilinear ? VK_SAMPLER_MIPMAP_MODE_LINEAR :
-				VK_SAMPLER_MIPMAP_MODE_NEAREST;
-			sampling.maxLod = sampler.min == texture_min_filter::trilinear ? float(count - 1) : 0.25f;
-			sampling.addressModeU = addressing(sampler.u);
-			sampling.addressModeV = addressing(sampler.v);
-			sampling.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-			sampling.anisotropyEnable = sampler.anisotropic && anisotropy > 1.0f;
-			sampling.maxAnisotropy = anisotropy;
-			check(vk.CreateSampler(device, &sampling, nullptr, &result.sampler), "create Vulkan sampler");
-			auto allocate = vk_info<VkDescriptorSetAllocateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO);
-			allocate.descriptorPool = descriptors;
-			allocate.descriptorSetCount = 1;
-			allocate.pSetLayouts = &texture_layout;
-			check(vk.AllocateDescriptorSets(device, &allocate, &result.descriptor), "allocate Vulkan texture descriptor");
-			const VkDescriptorImageInfo image{result.sampler, result.pixels.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-			auto write = vk_info<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
-			write.dstSet = result.descriptor;
-			write.descriptorCount = 1;
-			write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-			write.pImageInfo = &image;
-			vk.UpdateDescriptorSets(device, 1, &write, 0, nullptr);
 		}
 		catch(...)
 		{
@@ -1139,10 +1424,52 @@ namespace openrayman
 			release(result);
 			throw;
 		}
-		release(staging);
 		return result;
 	}
 
+
+	void vulkan_device::state::flush_texture_uploads()
+	{
+		if(upload_staging.empty()) return;
+		check(vk.EndCommandBuffer(upload_command), "end Vulkan texture uploads");
+		check(vk.ResetFences(device, 1, &upload_complete), "reset Vulkan upload fence");
+		auto submit = vk_info<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
+		submit.commandBufferCount = 1;
+		submit.pCommandBuffers = &upload_command;
+		check(vk.QueueSubmit(graphics, 1, &submit, upload_complete), "submit Vulkan texture uploads");
+		wait(upload_complete);
+		for(auto& staging : upload_staging) release(staging);
+		upload_staging.clear();
+		for(auto& tex : upload_retired) release(tex);
+		upload_retired.clear();
+		upload_bytes = 0;
+		++upload_batch;
+	}
+
+	void vulkan_device::state::create_sampling(texture& tex, VkImageView view)
+	{
+		const auto sampler = tex.sampling;
+		auto sampling = vk_info<VkSamplerCreateInfo>(VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO);
+		sampling.magFilter = sampler.mag == texture_mag_filter::nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+		sampling.minFilter = VK_FILTER_LINEAR;
+		sampling.mipmapMode = sampler.min == texture_min_filter::trilinear ? VK_SAMPLER_MIPMAP_MODE_LINEAR :
+			VK_SAMPLER_MIPMAP_MODE_NEAREST;
+		sampling.maxLod = sampler.min == texture_min_filter::trilinear ? float(tex.levels - 1) : 0.25f;
+		sampling.addressModeU = addressing(sampler.u);
+		sampling.addressModeV = addressing(sampler.v);
+		sampling.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+		sampling.anisotropyEnable = sampler.anisotropic && anisotropy > 1.0f;
+		sampling.maxAnisotropy = anisotropy;
+		check(vk.CreateSampler(device, &sampling, nullptr, &tex.sampler), "create Vulkan sampler");
+		tex.descriptor = allocate_descriptor(texture_layout);
+		const VkDescriptorImageInfo image{tex.sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+		auto write = vk_info<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
+		write.dstSet = tex.descriptor.handle;
+		write.descriptorCount = 1;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		write.pImageInfo = &image;
+		vk.UpdateDescriptorSets(device, 1, &write, 0, nullptr);
+	}
 
 	vulkan_device::vulkan_device() : m(std::make_unique<state>()) {}
 	vulkan_device::~vulkan_device() = default;
@@ -1174,11 +1501,19 @@ namespace openrayman
 		return size;
 	}
 
-	drawable_extent vulkan_device::begin_frame(int)
+	drawable_extent vulkan_device::begin_frame(int scene_samples)
 	{
 		const auto size = drawable_size();
 		if((SDL_GetWindowFlags(m->window) & SDL_WINDOW_MINIMIZED) || size.width <= 0 || size.height <= 0)
 			return {};
+		if(scene_samples != m->requested_samples)
+		{
+			m->requested_samples = scene_samples;
+			// A zero-sample frame may be loading UI or the browser. Keep the scene
+			// attachments until a different nonzero sample count is requested.
+			if(scene_samples > 1 && m->swapchain && m->choose_samples(scene_samples) != m->samples)
+				m->recreate = true;
+		}
 		if(m->recreate || size.width != m->window_size.width || size.height != m->window_size.height)
 			if(!m->rebuild(size)) return {};
 		auto& frame = m->frames[m->next_frame];
@@ -1186,6 +1521,13 @@ namespace openrayman
 		for(auto& tex : frame.retired) m->release(tex);
 		frame.retired.clear();
 		frame.vertices.clear();
+		frame.indices.clear();
+		frame.overridden_buffer = 0;
+		frame.view_slice = {};
+		for(auto& data : frame.retired_buffers) m->release(data);
+		frame.retired_buffers.clear();
+		for(const auto pipeline : frame.retired_pipelines) m->vk.DestroyPipeline(m->device, pipeline, nullptr);
+		frame.retired_pipelines.clear();
 		frame.chunk = 0;
 		frame.offset = 0;
 		check(m->vk.ResetCommandPool(m->device, frame.pool, 0), "reset Vulkan frame pool");
@@ -1203,8 +1545,10 @@ namespace openrayman
 		m->current = &frame;
 		m->acquire_pending = true;
 		m->target_ready = false;
+		m->scene_active = scene_samples > 1 && m->msaa_pass;
 		m->bound_pipeline = 0;
 		m->bound_vertex = 0;
+		m->bound_index = 0;
 		m->bound_texture = 0;
 		m->params.extent = {float(m->extent.width), float(m->extent.height)};
 		m->begin_commands(frame.command);
@@ -1214,6 +1558,21 @@ namespace openrayman
 	void vulkan_device::clear_frame(float red, float green, float blue)
 	{
 		m->clear({{}, m->extent}, red, green, blue);
+		m->clear_depth();
+	}
+
+	void vulkan_device::clear_depth() { m->clear_depth(); }
+
+	bool vulkan_device::multisampled_scene() const { return m->scene_active; }
+
+	void vulkan_device::resolve_scene()
+	{
+		if(!m->scene_active) return;
+		m->end_pass();
+		if(m->target_ready)
+			m->transition(m->current->command, m->colour_image(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+				VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_stage, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, colour_access);
+		m->scene_active = false;
 	}
 
 	void vulkan_device::clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue)
@@ -1325,8 +1684,8 @@ namespace openrayman
 
 	void vulkan_device::prepare_shader(shader_id shader)
 	{
-		if(shader >= shader_id::level)
-			throw render_device_error("Vulkan prototype only supports 2D shaders");
+		if(shader >= shader_id::count)
+			throw render_device_error("invalid Vulkan shader");
 	}
 
 	vertex_buffer_handle vulkan_device::create_vertex_buffer() const { return vertex_buffer_handle(m->next_handle++); }
@@ -1352,11 +1711,11 @@ namespace openrayman
 	void vulkan_device::destroy_vertex_layout(vertex_layout_handle layout)
 	{
 		if(!m->layouts.erase(layout.m_name)) return;
-		m->vk.DeviceWaitIdle(m->device);
+		if(!m->current) m->vk.DeviceWaitIdle(m->device);
 		std::erase_if(m->pipelines, [&](const auto& entry) {
 			const auto& pipeline = entry.second;
 			if(pipeline.desc.layout != layout) return false;
-			if(pipeline.handle) m->vk.DestroyPipeline(m->device, pipeline.handle, nullptr);
+			for(const auto handle : pipeline.handles) m->retire(handle);
 			return true;
 		});
 	}
@@ -1364,14 +1723,10 @@ namespace openrayman
 	pipeline_handle vulkan_device::create_pipeline(const pipeline_desc& desc)
 	{
 		prepare_shader(desc.shader);
-		const auto& raster = desc.raster;
-		if(raster.depth != depth_compare::disabled || raster.depth_write || raster.cull != pipeline_cull::none ||
-			raster.alpha_to_coverage || raster.depth_slope_bias || raster.depth_constant_bias ||
-			raster.blend >= pipeline_blend::lightning)
-			throw render_device_error("unsupported Vulkan 2D pipeline state");
+		for(const auto& [id, pipeline] : m->pipelines)
+			if(pipeline.desc == desc) return pipeline_handle(id);
 		const auto id = m->next_handle++;
-		auto& pipeline = m->pipelines.emplace(id, state::pipeline{desc}).first->second;
-		if(m->render_pass) pipeline.handle = m->make_pipeline(desc);
+		m->pipelines.emplace(id, state::pipeline{desc});
 		return pipeline_handle(id);
 	}
 
@@ -1404,44 +1759,190 @@ namespace openrayman
 	{
 		const auto found = m->textures.find(texture.m_name);
 		if(found == m->textures.end()) return;
-		// The graphics queue orders earlier uses before this frame's fence.
-		if(m->current)
-			m->current->retired.push_back(found->second);
-		else
-		{
-			m->vk.DeviceWaitIdle(m->device);
-			m->release(found->second);
-		}
+		m->retire(found->second);
 		m->textures.erase(found);
 	}
 
 	void vulkan_device::bind_texture(texture_handle texture) const { m->bound_texture = texture.m_name; }
 	void vulkan_device::bind_vertex_buffer(vertex_buffer_handle buffer) const { m->bound_vertex = buffer.m_name; }
 
+	void vulkan_device::set_texture_wrap(texture_handle texture, texture_wrap u, texture_wrap v) const
+	{
+		auto& active = m->textures.at(texture.m_name);
+		if(active.sampling.u == u && active.sampling.v == v) return;
+		state::texture replacement{};
+		replacement.sampling = active.sampling;
+		replacement.sampling.u = u;
+		replacement.sampling.v = v;
+		replacement.levels = active.levels;
+		replacement.upload_batch = active.upload_batch;
+		try
+		{
+			m->create_sampling(replacement, active.pixels.view);
+		}
+		catch(...)
+		{
+			m->release(replacement);
+			throw;
+		}
+		replacement.pixels = std::exchange(active.pixels, {});
+		m->retire(active);
+		active = replacement;
+	}
+
+	void vulkan_device::destroy_vertex_buffer(vertex_buffer_handle buffer) const
+	{
+		if(auto found = m->static_vertices.find(buffer.m_name); found != m->static_vertices.end())
+		{
+			m->retire(found->second);
+			m->static_vertices.erase(found);
+		}
+		if(m->current) m->current->vertices.erase(buffer.m_name);
+	}
+
+	index_buffer_handle vulkan_device::create_index_buffer() const { return index_buffer_handle(m->next_handle++); }
+
+	void vulkan_device::destroy_index_buffer(index_buffer_handle buffer) const
+	{
+		if(m->current) m->current->indices.erase(buffer.m_name);
+	}
+
+	void vulkan_device::bind_index_buffer(index_buffer_handle buffer) const { m->bound_index = buffer.m_name; }
+
 	void vulkan_device::set_vertex_data(std::span<const std::byte> bytes, buffer_usage usage) const
 	{
-		if(usage != buffer_usage::stream_draw)
-			throw render_device_error("Vulkan prototype only supports streamed vertices");
-		if(!bytes.empty()) m->current->vertices[m->bound_vertex] = m->stream(bytes);
+		if(bytes.empty()) return;
+		if(usage == buffer_usage::stream_draw)
+		{
+			m->current->vertices[m->bound_vertex] = m->stream(bytes);
+			return;
+		}
+		auto& target = m->static_vertices[m->bound_vertex];
+		auto data = m->make_buffer(bytes.size(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+		std::memcpy(data.mapped, bytes.data(), bytes.size());
+		m->flush(data);
+		if(target.handle) m->retire(target);
+		target = data;
+	}
+
+	void vulkan_device::override_vertex_range(std::size_t offset, std::span<const std::byte> bytes, bool restore) const
+	{
+		auto& frame = *m->current;
+		if(restore)
+		{
+			frame.overridden_buffer = 0;
+			return;
+		}
+		assert(!frame.overridden_buffer);
+		frame.overridden_vertices = {m->stream(bytes), offset};
+		frame.overridden_buffer = m->bound_vertex;
+	}
+
+	void vulkan_device::stream_indices(std::span<const std::uint32_t> indices) const
+	{
+		if(!indices.empty()) m->current->indices[m->bound_index] = m->stream(std::as_bytes(indices));
+	}
+
+	int vulkan_device::state::bind_draw()
+	{
+		begin_pass();
+		const auto command = current->command;
+		auto& pipeline = pipelines.at(bound_pipeline);
+		const auto pass_samples = scene_active ? samples : VK_SAMPLE_COUNT_1_BIT;
+		const auto sample_index = std::countr_zero(unsigned(pass_samples));
+		auto& handle = pipeline.handles[sample_index];
+		if(!handle) handle = make_pipeline(pipeline.desc, pass_samples, scene_active ? msaa_pass : render_pass);
+		vk.CmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, handle);
+		const auto descriptor = textures.at(bound_texture).descriptor.handle;
+		vk.CmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &descriptor, 0, nullptr);
+		if(pipeline.desc.shader == shader_id::level)
+		{
+			level_draw.alpha_to_coverage = scene_active && pipeline.desc.raster.alpha_to_coverage;
+			bind_uniforms();
+		}
+		else
+			vk.CmdPushConstants(command, pipeline_layout, draw_stages, 0, sizeof(draw_parameters), &params);
+
+		const auto& layout = layouts.at(pipeline.desc.layout.m_name);
+		if(!layout.buffer) return 0;
+		slice vertices;
+		int first_vertex = 0;
+		if(current->overridden_buffer == layout.buffer)
+		{
+			const auto& patch = current->overridden_vertices;
+			vertices = patch.data;
+			assert(patch.byte_offset % layout.stride == 0);
+			first_vertex = int(patch.byte_offset / layout.stride);
+		}
+		else if(const auto streamed = current->vertices.find(layout.buffer); streamed != current->vertices.end())
+			vertices = streamed->second;
+		else
+			vertices.handle = static_vertices.at(layout.buffer).handle;
+		vk.CmdBindVertexBuffers(command, 0, 1, &vertices.handle, &vertices.offset);
+		return first_vertex;
 	}
 
 	void vulkan_device::draw(int first_vertex, int count) const
 	{
 		if(!m->bound_texture || count <= 0) return;
-		m->begin_pass();
+		const int base = m->bind_draw();
+		assert(first_vertex >= base);
+		m->vk.CmdDraw(m->current->command, std::uint32_t(count), 1, std::uint32_t(first_vertex - base), 0);
+	}
+
+	void vulkan_device::draw_indexed_triangles(std::size_t first_index, int count) const
+	{
+		if(!m->bound_texture || count <= 0) return;
+		const int base = m->bind_draw();
 		const auto command = m->current->command;
-		const auto& pipeline = m->pipelines.at(m->bound_pipeline);
-		m->vk.CmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle);
-		const auto descriptor = m->textures.at(m->bound_texture).descriptor;
-		m->vk.CmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, m->pipeline_layout, 0, 1, &descriptor, 0, nullptr);
-		m->vk.CmdPushConstants(command, m->pipeline_layout, draw_stages, 0, sizeof(draw_parameters), &m->params);
-		const auto vertex_buffer = m->layouts.at(pipeline.desc.layout.m_name).buffer;
-		if(vertex_buffer)
+		const auto data = m->current->indices.at(m->bound_index);
+		m->vk.CmdBindIndexBuffer(command, data.handle, data.offset, VK_INDEX_TYPE_UINT32);
+		m->vk.CmdDrawIndexed(command, std::uint32_t(count), 1, std::uint32_t(first_index), -base, 0);
+	}
+
+	void vulkan_device::set_level_additive(float value) const { m->level_draw.additive = value; }
+	void vulkan_device::set_level_alpha_cut(float value) const { m->level_draw.alpha_cut = value; }
+	void vulkan_device::set_level_angular_sky(float value) const { m->level_draw.angular_sky = value; }
+	void vulkan_device::set_level_camera(const glm::vec3& value) const { m->level_view.camera = glm::vec4(value, 0.0f); }
+	void vulkan_device::set_level_camera_forward(const glm::vec3& value) const { m->level_view.camera_forward = glm::vec4(value, 0.0f); }
+	void vulkan_device::set_level_edge_clamp(float value) const { m->level_draw.edge_clamp = value; }
+	void vulkan_device::set_level_falls(const glm::vec4& value) const { m->level_draw.falls = value; }
+	void vulkan_device::set_level_fog(const glm::vec4& value) const { m->level_draw.fog = value; }
+	void vulkan_device::set_level_fog_color(const glm::vec4& value) const { m->level_draw.fog_color = value; }
+	void vulkan_device::set_level_fog_infinite(float value) const { m->level_view.fog_infinite = value; }
+	void vulkan_device::set_level_fog_model(const glm::mat4& value) const { m->level_draw.fog_model = value; }
+	void vulkan_device::set_level_lake(const glm::vec2& value) const { m->level_draw.lake = value; }
+	void vulkan_device::set_level_light_alpha(float value) const { m->level_draw.light_alpha = value; }
+	void vulkan_device::set_level_lighting(level_lighting value) const { m->level_draw.lighting = int(value); }
+	void vulkan_device::set_level_lightning(float value) const { m->level_draw.lightning = value; }
+	void vulkan_device::set_level_luminosity(float value) const { m->level_view.luminosity = value; }
+	void vulkan_device::set_level_material_ambient(const glm::vec4& value) const { m->level_draw.material_ambient = value; }
+	void vulkan_device::set_level_material_diffuse(const glm::vec4& value) const { m->level_draw.material_diffuse = value; }
+	void vulkan_device::set_level_model(const glm::mat4& value) const { m->level_draw.model = value; }
+	void vulkan_device::set_level_part_alpha(float value) const { m->level_draw.part_alpha = value; }
+	void vulkan_device::set_level_sharpen(float value) const { m->level_draw.sharpen = value; }
+	void vulkan_device::set_level_sky_eye(const glm::vec3& value) const { m->level_view.sky_eye = glm::vec4(value, 0.0f); }
+	void vulkan_device::set_level_sky_haze(float value) const { m->level_draw.sky_haze = value; }
+	void vulkan_device::set_level_sky_haze_color(const glm::vec3& value) const { m->level_draw.sky_haze_color = glm::vec4(value, 0.0f); }
+	void vulkan_device::set_level_star_floor(const glm::vec2& value) const { m->level_draw.star_floor = value; }
+	void vulkan_device::set_level_swirl(const glm::vec2& value) const { m->level_draw.swirl = value; }
+	void vulkan_device::set_level_twinkle(float value) const { m->level_draw.twinkle = value; }
+	void vulkan_device::set_level_uv_offset(const glm::vec2& value) const { m->level_draw.uv_offset = value; }
+	void vulkan_device::set_level_view_projection(const glm::mat4& value) const { m->level_view.view_projection = value; }
+	void vulkan_device::set_level_well(const glm::vec4& value) const { m->level_draw.well = value; }
+
+	void vulkan_device::set_level_lights(const level_light_parameters& lights) const
+	{
+		auto& draw = m->level_draw;
+		draw.sharpen = lights.sharpen ? 1.0f : 0.0f;
+		draw.light_count = lights.count;
+		for(int i = 0; i < lights.count; ++i)
 		{
-			const auto slice = m->current->vertices.at(vertex_buffer);
-			m->vk.CmdBindVertexBuffers(command, 0, 1, &slice.handle, &slice.offset);
+			draw.light_kind[i].x = lights.kind[i];
+			draw.light_vector[i] = glm::vec4(lights.vector[i], 0.0f);
+			draw.light_color[i] = lights.color[i];
+			draw.light_range[i] = glm::vec4(lights.range[i], 0.0f, 0.0f);
 		}
-		m->vk.CmdDraw(command, std::uint32_t(count), 1, std::uint32_t(first_vertex), 0);
 	}
 }
 #endif

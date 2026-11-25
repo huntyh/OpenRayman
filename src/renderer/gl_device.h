@@ -39,46 +39,46 @@ namespace openrayman
 		void set_dialog_sampler() const override;
 		void draw(int first_vertex, int count) const override;
 		// Pass-level blend transitions are counted even when a pass issues no draws.
-		void apply_pipeline_blend(pipeline_handle pipeline);
+		void apply_pipeline_blend(pipeline_handle pipeline) override;
 
-		void set_level_additive(float value) const;
-		void set_level_alpha_cut(float value) const;
-		void set_level_angular_sky(float value) const;
-		void set_level_camera(const glm::vec3& value) const;
-		void set_level_camera_forward(const glm::vec3& value) const;
-		void set_level_edge_clamp(float value) const;
-		void set_level_falls(const glm::vec4& value) const;
-		void set_level_fog(const glm::vec4& value) const;
-		void set_level_fog_color(const glm::vec4& value) const;
-		void set_level_fog_infinite(float value) const;
-		void set_level_fog_model(const glm::mat4& value) const;
-		void set_level_lake(const glm::vec2& value) const;
-		void set_level_light_alpha(float value) const;
-		void set_level_lighting(level_lighting value) const;
-		void set_level_lightning(float value) const;
-		void set_level_luminosity(float value) const;
-		void set_level_material_ambient(const glm::vec4& value) const;
-		void set_level_material_diffuse(const glm::vec4& value) const;
-		void set_level_model(const glm::mat4& value) const;
-		void set_level_part_alpha(float value) const;
-		void set_level_sharpen(float value) const;
-		void set_level_sky_eye(const glm::vec3& value) const;
-		void set_level_sky_haze(float value) const;
-		void set_level_sky_haze_color(const glm::vec3& value) const;
-		void set_level_star_floor(const glm::vec2& value) const;
-		void set_level_swirl(const glm::vec2& value) const;
-		void set_level_twinkle(float value) const;
-		void set_level_uv_offset(const glm::vec2& value) const;
-		void set_level_view_projection(const glm::mat4& value) const;
-		void set_level_well(const glm::vec4& value) const;
-		void set_level_lights(const level_light_parameters& lights) const;
+		void set_level_additive(float value) const override;
+		void set_level_alpha_cut(float value) const override;
+		void set_level_angular_sky(float value) const override;
+		void set_level_camera(const glm::vec3& value) const override;
+		void set_level_camera_forward(const glm::vec3& value) const override;
+		void set_level_edge_clamp(float value) const override;
+		void set_level_falls(const glm::vec4& value) const override;
+		void set_level_fog(const glm::vec4& value) const override;
+		void set_level_fog_color(const glm::vec4& value) const override;
+		void set_level_fog_infinite(float value) const override;
+		void set_level_fog_model(const glm::mat4& value) const override;
+		void set_level_lake(const glm::vec2& value) const override;
+		void set_level_light_alpha(float value) const override;
+		void set_level_lighting(level_lighting value) const override;
+		void set_level_lightning(float value) const override;
+		void set_level_luminosity(float value) const override;
+		void set_level_material_ambient(const glm::vec4& value) const override;
+		void set_level_material_diffuse(const glm::vec4& value) const override;
+		void set_level_model(const glm::mat4& value) const override;
+		void set_level_part_alpha(float value) const override;
+		void set_level_sharpen(float value) const override;
+		void set_level_sky_eye(const glm::vec3& value) const override;
+		void set_level_sky_haze(float value) const override;
+		void set_level_sky_haze_color(const glm::vec3& value) const override;
+		void set_level_star_floor(const glm::vec2& value) const override;
+		void set_level_swirl(const glm::vec2& value) const override;
+		void set_level_twinkle(float value) const override;
+		void set_level_uv_offset(const glm::vec2& value) const override;
+		void set_level_view_projection(const glm::mat4& value) const override;
+		void set_level_well(const glm::vec4& value) const override;
+		void set_level_lights(const level_light_parameters& lights) const override;
 
 		drawable_extent drawable_size() const override;
 		drawable_extent begin_frame(int scene_samples) override;
-		bool multisampled_scene() const { return m_scene_active; }
+		bool multisampled_scene() const override { return m_scene_active; }
 		void resolve_scene() override;
 		void clear_frame(float red, float green, float blue) override;
-		void clear_depth();
+		void clear_depth() override;
 		// Rectangle coordinates start at the bottom left of the drawable.
 		void clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue) override;
 		// Returns a top-down RGBA8 surface owned by the caller, or null on allocation failure.
@@ -90,27 +90,27 @@ namespace openrayman
 		texture_handle create_texture(rgba8_image base, texture_sampler sampler = {},
 			std::span<const rgba8_image> mips = {}) const override;
 		void destroy_texture(texture_handle texture) const override;
-		void set_texture_wrap(texture_handle texture, texture_wrap u, texture_wrap v) const;
+		void set_texture_wrap(texture_handle texture, texture_wrap u, texture_wrap v) const override;
 		void use_texture_unit_zero() const override;
 		void bind_texture(texture_handle texture) const override;
 
 		vertex_buffer_handle create_vertex_buffer() const override;
-		index_buffer_handle create_index_buffer() const;
+		index_buffer_handle create_index_buffer() const override;
 		// An empty layout is for gl_VertexID draws. Defining attributes binds the layout and buffer.
 		vertex_layout_handle create_vertex_layout(vertex_buffer_handle buffer = {}, std::size_t stride = 0,
 			std::span<const vertex_attribute> attributes = {}) override;
 		void destroy_vertex_buffer(vertex_buffer_handle buffer) const override;
-		void destroy_index_buffer(index_buffer_handle buffer) const;
+		void destroy_index_buffer(index_buffer_handle buffer) const override;
 		void destroy_vertex_layout(vertex_layout_handle layout) override;
 		void bind_vertex_buffer(vertex_buffer_handle buffer) const override;
-		void bind_index_buffer(index_buffer_handle buffer) const;
+		void bind_index_buffer(index_buffer_handle buffer) const override;
 		void bind_vertex_layout(vertex_layout_handle layout) override;
 
 		// Uploads use the current binding. In GL the index binding belongs to the active layout.
 		void set_vertex_data(std::span<const std::byte> bytes, buffer_usage usage) const override;
-		void update_vertex_data(std::size_t offset, std::span<const std::byte> bytes) const;
-		void stream_indices(std::span<const std::uint32_t> indices) const;
-		void draw_indexed_triangles(std::size_t first_index, int count) const;
+		void override_vertex_range(std::size_t offset, std::span<const std::byte> bytes, bool restore) const override;
+		void stream_indices(std::span<const std::uint32_t> indices) const override;
+		void draw_indexed_triangles(std::size_t first_index, int count) const override;
 
 		// Collects completed samples without waiting, then starts a new sample if a slot is free.
 		std::chrono::nanoseconds begin_gpu_timer() override;
