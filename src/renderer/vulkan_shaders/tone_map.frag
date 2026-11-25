@@ -11,7 +11,8 @@ void main()
 {
     vec4 pixel = texelFetch(scene, ivec2(gl_FragCoord.xy), 0);
     // Scene shaders still produce the original authored RGB values in this experiment.
-    vec3 rgb = max(pixel.rgb, vec3(0.0));
+    // Many overlapping additive sprites can overflow half floats to +Inf; Inf * 0 would be a NaN (black).
+    vec3 rgb = clamp(pixel.rgb, vec3(0.0), vec3(65504.0));
     float luminance = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
     float mapped = tone_map_luminance(luminance);
     if (luminance > 0.0)

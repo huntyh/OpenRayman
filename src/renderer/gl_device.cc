@@ -183,7 +183,8 @@ namespace openrayman
 			};
 			const int colour_samples = attach(GL_COLOR_ATTACHMENT0, GL_RGBA8, m_scene_colour);
 			const int depth_samples = attach(GL_DEPTH_ATTACHMENT, GL_DEPTH_COMPONENT24, m_scene_depth);
-			if(colour_samples >= 2 && colour_samples <= requested && colour_samples == depth_samples &&
+			// A driver may round a count up to the next one it supports (2x as 4x): GL allows "at least".
+			if(colour_samples >= 2 && colour_samples == depth_samples &&
 				glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
 			{
 				effective = colour_samples;

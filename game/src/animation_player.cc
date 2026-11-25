@@ -774,6 +774,7 @@ namespace openrayman::game
 				vm.generated().release(self);
 			}
 		}
+		profiler::working_on.store(0, std::memory_order_relaxed); // no actor past here: a hang in drawing names none
 		profiler::scope timed(profiler::zone::particles);
 		vm.particles().set_paused(vm.effects_paused);
 		vm.particles().update(vm.clock() / 1000.0, vm.frame_ms() / 1000.0);

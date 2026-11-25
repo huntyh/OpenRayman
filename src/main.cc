@@ -123,7 +123,8 @@ namespace hang_watch
 					if(reported) write(std::format("hang: the main loop came back after {:.1f} s", stalled));
 					seen = now_beats; changed = now; reported = false;
 				}
-				else if(!reported && stalled > 3.0)
+				// Not before the first frame: start-up (SDL, the game data, the first level) is no hang.
+				else if(!reported && seen != 0 && stalled > 3.0)
 				{
 					std::string name;
 					{
@@ -880,7 +881,7 @@ namespace
 			a.input->release_pad(found->pad);
 		if(found->handle)
 		{
-			if(a.rumble_until) SDL_RumbleGamepad(found->handle, 0, 0, 0);
+			if(a.rumble_until) { SDL_RumbleGamepad(found->handle, 0, 0, 0); SDL_RumbleGamepadTriggers(found->handle, 0, 0, 0); }
 			SDL_CloseGamepad(found->handle);
 		}
 		a.pads.erase(found);
@@ -2521,8 +2522,7 @@ namespace
 						for(std::size_t i = 0; i < 6; ++i)
 							if(auto label = game::resolve_dialog_value(vm, game::value::of(game::value_type::id, labels[i])))
 							{
-								const auto slot = vm.screen_text().at(i);
-								vm.screen_text().set(i, slot.x, slot.y, *label, slot.alpha, slot.size, slot.owner);
+								vm.screen_text().set_text(i, *label); // keeps the slot's wobble and flags
 								vm.screen_text().set_field(i, 7, i == 3 ? 3.0f : 1.0f);
 								vm.screen_text().set_field(i, 1, i == 3 ? 1.0f : 0.0f);
 							}
@@ -2584,10 +2584,7 @@ namespace
 								for(std::size_t i = 0; i < 6; ++i)
 									if(labels[i])
 										if(auto label = game::resolve_dialog_value(vm, game::value::of(game::value_type::id, labels[i])))
-										{
-											const auto slot = vm.screen_text().at(i);
-											vm.screen_text().set(i, slot.x, slot.y, *label, slot.alpha, slot.size, slot.owner);
-										}
+											vm.screen_text().set_text(i, *label); // keeps highlight and wobble; skips unused slots
 							a.options_releasing = true;
 						}
 						return true;
@@ -2984,9 +2981,9 @@ namespace
 					override_fog = &override_light;
 				}
 				a.level->draw(view, projection, override_fog, override_fog ? std::max(a.vm->fog_override().infinite, override_light.far) : 0.0f);
-				a.device->end_gpu_timer();
 			}
 			a.device->resolve_scene();
+			a.device->end_gpu_timer(); // after the resolve: F8's GPU time includes the MSAA resolve and HDR tone-map
 			// Not while a cutscene skip runs: the drawn view is held, and the skip's ticks refresh
 			// visibility from the game camera themselves (update_game_camera_visibility).
 			if(a.scripts && !a.cutscene_skip.running())

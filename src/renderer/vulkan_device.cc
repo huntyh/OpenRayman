@@ -310,7 +310,7 @@ namespace openrayman
 		VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
 		int requested_samples{};
 		bool scene_active{};
-		bool hdr_requested{}, hdr_active{};
+		bool hdr_requested{}, hdr_active{}, hdr_ready{}; // hdr_ready: this frame's float image is in attachment layout
 		int hdr_sample_request = -1;
 		VkRenderPass hdr_pass{};
 		VkSampleCountFlagBits hdr_samples = VK_SAMPLE_COUNT_1_BIT;
@@ -343,7 +343,7 @@ namespace openrayman
 		bool rebuild(drawable_extent size);
 		void release_swapchain();
 		void release_pipelines();
-		VkSampleCountFlagBits choose_samples(int requested) const;
+		VkSampleCountFlagBits choose_samples(int requested, VkFormat colour_format) const;
 		VkRenderPass make_render_pass(VkSampleCountFlagBits pass_samples, VkFormat colour_format);
 		void configure_hdr(int requested);
 		void release_hdr();
@@ -439,6 +439,7 @@ namespace openrayman
 
 	void vulkan_device::state::init(const char* title, int width, int height)
 	{
+		device_lost = false; // the flag is file-wide (check() sets it): a new device starts healthy
 		if(!SDL_Vulkan_LoadLibrary(nullptr))
 			throw render_device_error(SDL_GetError());
 		library_loaded = true;
@@ -746,7 +747,7 @@ namespace openrayman
 		}
 		check(result, "create Vulkan swapchain");
 		if(!render_pass) render_pass = make_render_pass(VK_SAMPLE_COUNT_1_BIT, target_format);
-		samples = choose_samples(requested_samples);
+		samples = choose_samples(requested_samples, target_format);
 		if(samples > VK_SAMPLE_COUNT_1_BIT) msaa_pass = make_render_pass(samples, target_format);
 		const auto handles = enumerate<VkImage>([&](auto n, auto out) {
 			return vk.GetSwapchainImagesKHR(device, swapchain, n, out);
@@ -787,11 +788,12 @@ namespace openrayman
 		return true;
 	}
 
-	VkSampleCountFlagBits vulkan_device::state::choose_samples(int requested) const
+	// The highest count, at most the one asked for, that both the colour format and the depth take.
+	VkSampleCountFlagBits vulkan_device::state::choose_samples(int requested, VkFormat colour_format) const
 	{
 		if(requested <= 1) return VK_SAMPLE_COUNT_1_BIT;
 		VkImageFormatProperties colour{}, depth{};
-		check(vk.GetPhysicalDeviceImageFormatProperties(physical, target_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+		check(vk.GetPhysicalDeviceImageFormatProperties(physical, colour_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
 			VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 0, &colour), "query Vulkan colour sample counts");
 		check(vk.GetPhysicalDeviceImageFormatProperties(physical, depth_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
 			VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, 0, &depth), "query Vulkan depth sample counts");
@@ -873,7 +875,6 @@ namespace openrayman
 			release_hdr();
 		}
 		hdr_sample_request = requested;
-		hdr_samples = requested > 1 ? VkSampleCountFlagBits(requested) : VK_SAMPLE_COUNT_1_BIT;
 
 		try
 		{
@@ -883,6 +884,8 @@ namespace openrayman
 				VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
 			if((properties.optimalTilingFeatures & required) != required)
 				throw render_device_error("RGBA16F needs colour attachment, blending and sampling support");
+			// Clamp like the SDR scene: a GPU with 8x for 8-bit colour may take less for RGBA16F.
+			hdr_samples = choose_samples(requested, hdr_format);
 
 			const auto require_image = [&](VkFormat format, VkImageUsageFlags usage, VkSampleCountFlagBits count,
 				const char* name) {
@@ -1089,8 +1092,13 @@ namespace openrayman
 		const auto command = current->command;
 		const auto& image = images[image_index];
 		if(hdr_active)
-			transition(command, image.hdr_colour.pixels.handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-				colour_stage, colour_stage, 0, colour_access);
+		{
+			// Once a frame, like target_ready: a pass ended and begun again mid-scene keeps what it drew.
+			if(!hdr_ready)
+				transition(command, image.hdr_colour.pixels.handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+					colour_stage, colour_stage, 0, colour_access);
+			hdr_ready = true;
+		}
 		else if(!target_ready)
 		{
 			transition(command, colour_image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -1730,7 +1738,7 @@ namespace openrayman
 			m->requested_samples = scene_samples;
 			// A zero-sample frame may be loading UI or the browser. Keep the scene
 			// attachments until a different nonzero sample count is requested.
-			if(scene_samples > 1 && m->swapchain && m->choose_samples(scene_samples) != m->samples)
+			if(scene_samples > 1 && m->swapchain && m->choose_samples(scene_samples, m->target_format) != m->samples)
 				m->recreate = true;
 		}
 		if(m->recreate || size.width != m->window_size.width || size.height != m->window_size.height)
@@ -1769,8 +1777,9 @@ namespace openrayman
 		m->current = &frame;
 		m->acquire_pending = true;
 		m->target_ready = false;
+		m->hdr_ready = false;
 		m->hdr_active = level_samples.has_value() && m->hdr_pass;
-		m->scene_active = scene_samples > 1 && (m->hdr_active ? m->hdr_pass : m->msaa_pass);
+		m->scene_active = scene_samples > 1 && (m->hdr_active ? m->hdr_samples > VK_SAMPLE_COUNT_1_BIT : m->msaa_pass != VK_NULL_HANDLE);
 		m->bound_pipeline = 0;
 		m->bound_vertex = 0;
 		m->bound_index = 0;
@@ -1809,8 +1818,10 @@ namespace openrayman
 
 	void vulkan_device::resolve_scene()
 	{
-		if(std::exchange(m->hdr_active, false))
+		if(m->hdr_active)
 		{
+			m->begin_pass(); // an empty level frame still clears and transitions the float image first
+			m->hdr_active = false;
 			m->end_pass();
 			m->scene_active = false;
 			const auto command = m->current->command;

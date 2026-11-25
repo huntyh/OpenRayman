@@ -68,6 +68,13 @@ namespace openrayman::game
 		return true;
 	}
 
+	bool screen_text::set_text(std::size_t index, std::string text)
+	{
+		if(index >= m_slots.size() || !m_slots[index].used) return false;
+		m_slots[index].text = std::move(text);
+		return true;
+	}
+
 	bool screen_text::set_field(std::size_t index, int what, float value)
 	{
 		if(!in_range(index))

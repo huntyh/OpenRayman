@@ -423,7 +423,7 @@ namespace openrayman::game
 			}
 		};
 		settings();
-		session->automatic_actor = 0;
+		session->automatic_actor = 0; session->loaded_actor = 0; session->loaded_behaviour = 0;
 		session->confirmation = false; session->confirmation_answer.reset();
 		auto current_behaviour = [&vm](std::uint32_t actor) {
 			auto& m = vm.memory();
@@ -644,7 +644,7 @@ namespace openrayman::game
 			// A list position (0x410FF0 maps it through 0x4081D0; the Delete lists start at position 2,
 			// so the newest save is never offered). 0 means the first.
 			const int asked = arg.as_int();
-			const unsigned slot = slot_at(root, asked > 0 ? asked : 1);
+			const unsigned slot = asked < 0 ? 0 : slot_at(root, asked ? asked : 1); // a negative argument names nothing
 			out = value::integer(0);
 			if(slot < 1 || slot > max_save_slots) return c.args;
 			try

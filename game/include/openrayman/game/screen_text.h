@@ -57,6 +57,9 @@ namespace openrayman::game
 		// procedure 506 (0x465AA0): the field setter, switching on `what` like the exe does.
 		// `value` is passed as a float; the integer cases truncate it.
 		bool set_field(std::size_t index, int what, float value);
+		// Ours: replace only the text of a slot that holds one, keeping its place, wobble, flags and
+		// colour (a relabel after a language change). False when the slot is past the table or unused.
+		bool set_text(std::size_t index, std::string text);
 		// procedure 507 (0x465BE0): write one character, the menu's typing effect. Ignored when the
 		// slot has no string, exactly as the exe checks the text pointer first.
 		bool put_char(std::size_t index, std::size_t at, char c);
