@@ -3849,6 +3849,24 @@ try
 					case SDLK_F5:
 						step_actor_state(a, event->key.key == SDLK_F5 ? 1 : -1, (event->key.mod & SDL_KMOD_SHIFT) != 0);
 						return SDL_APP_CONTINUE;
+					case SDLK_B:
+						// Ours, a test aid (user, 2026-11-25): put Rayman where the fly camera is, as the
+						// scripts' own teleport does (procedure 200); Tab then plays from there.
+						if(a.vm && a.live && a.vm->main_actor())
+						{
+							const openrayman::vec3 where{ a.camera.position.x, a.camera.position.y, a.camera.position.z };
+							openrayman::game::teleport_actor(*a.vm, a.vm->main_actor(), where);
+							if(auto placed = openrayman::game::global_placement(*a.live, a.vm->main_actor()))
+							{
+								for(int axis = 0; axis < 3; axis++)
+									placed->m[axis][3] = where[axis];
+								openrayman::game::set_global_placement(*a.live, a.vm->main_actor(), *placed);
+							}
+							a.actor_note = std::format("Rayman moved to {:.1f}, {:.1f}, {:.1f}", where[0], where[1], where[2]);
+							SDL_Log("%s", a.actor_note.c_str());
+							update_title(a);
+						}
+						return SDL_APP_CONTINUE;
 					case SDLK_C:
 						a.show_collision = !a.show_collision;
 						if(a.level)

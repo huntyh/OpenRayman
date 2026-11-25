@@ -5683,33 +5683,38 @@ namespace openrayman::game
 			return c.args;
 		}
 
-		// 200 (0x46BF20): move an actor (the first argument, not the usual target) to a position.
-		std::uint32_t teleport(call& c)
+		// The actor's dynamics block, or 0 (dynamics_base without a call).
+		std::uint32_t dynamics_base(interpreter& vm, std::uint32_t self, std::uint32_t size)
 		{
-			value who, where;
-			next_arg(c, who);
-			next_arg(c, where);
-			std::uint32_t so = c.vm.super_object_of(actor_value(c.vm, who));
-			live_memory& m = c.vm.memory();
+			live_memory& m = vm.memory();
+			std::uint32_t dynamics = actor_part(vm, self, actor_field::dynamics);
+			std::uint32_t base = dynamics && m.contains(dynamics, 4) ? m.u32(dynamics) : 0;
+			return base && m.contains(base, size) ? base : 0;
+		}
+
+		// 0x46BF20's work: put a super object at a position (see teleport_actor).
+		void move_super_object(interpreter& vm, std::uint32_t so, vec3 where)
+		{
+			live_memory& m = vm.memory();
 			// Set a transform's position; an identity (type 1) becomes a translation (0x446590).
 			auto place = [&](std::uint32_t t) {
 				if(!t || !m.contains(t, 0x58))
 					return;
-				write3(m, t + 4, vec_of(where));
+				write3(m, t + 4, where);
 				if(m.u32(t) == 1)
 					m.write<std::uint32_t>(t, 2);
 			};
-			place(transform_of(c.vm, so));
+			place(transform_of(vm, so));
 			// 0x432DA0: an actor with dynamics gets the position in the dynamics' own matrices too
 			// (+0xD0 and +0x78, and +0x288/+0x2E0 with flag 4), unless flag 0x80.
 			// The exe maintains full dynamics matrices on every movement/turn; our mechanics
 			// instead uses the super object's current matrix. Synchronize that authoritative
 			// frame into the dynamics caches, rather than copying their stale saved axes back
 			// over the actor (Jail_20's combined Globox actor otherwise collapses to zero scale).
-			if(std::uint32_t base = dynamics_base(c, so, 0x2E0 + 0x58); base && !(m.u8(base + 0xC) & 0x80))
+			if(std::uint32_t base = dynamics_base(vm, so, 0x2E0 + 0x58); base && !(m.u8(base + 0xC) & 0x80))
 			{
 				auto sync = [&](std::uint32_t offset) {
-					if(std::uint32_t t = transform_of(c.vm, so); t && m.contains(t, 0x58))
+					if(std::uint32_t t = transform_of(vm, so); t && m.contains(t, 0x58))
 						for(std::uint32_t i = 0; i < 0x58; i += 4)
 							m.write<std::uint32_t>(base + offset + i, m.u32(t + i));
 				};
@@ -5723,9 +5728,18 @@ namespace openrayman::game
 			}
 			// 0x432DA0: the dynamics forgets the speed it had (base +0x3C and +0x6C), so a held
 			// actor doesn't gather a fall.
-			if(std::uint32_t base = dynamics_base(c, so, 0x78))
+			if(std::uint32_t base = dynamics_base(vm, so, 0x78))
 				for(std::uint32_t at : { 0x3Cu, 0x40u, 0x44u, 0x6Cu, 0x70u, 0x74u })
-					c.vm.memory().write<float>(base + at, 0.0f);
+					m.write<float>(base + at, 0.0f);
+		}
+
+		// 200 (0x46BF20): move an actor (the first argument, not the usual target) to a position.
+		std::uint32_t teleport(call& c)
+		{
+			value who, where;
+			next_arg(c, who);
+			next_arg(c, where);
+			move_super_object(c.vm, c.vm.super_object_of(actor_value(c.vm, who)), vec_of(where));
 			return c.args;
 		}
 
@@ -7191,6 +7205,11 @@ namespace openrayman::game
 			c.vm.change_behaviour(c.vm.memory().u32(mind + mind_field::normal), behaviour.word(), from_reflex);
 			return next;
 		}
+	}
+
+	void teleport_actor(interpreter& vm, std::uint32_t super_object, vec3 where)
+	{
+		if(super_object) move_super_object(vm, super_object, where);
 	}
 
 	void register_handlers(interpreter& vm)
