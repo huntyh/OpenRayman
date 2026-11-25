@@ -297,7 +297,7 @@ namespace openrayman::game
 	{
 		return highest_surface(m_geometry->triangles, under(x, y), x, y, top, bottom, [this](const collision_triangle& t) {
 			return accepts(t) && t.normal[2] <= -floor_normal && !(t.flags & surface::no_contact);
-		}, true);
+		}, true, m_actor_geometry); // with the owner, as floor_at: a ceiling on an actor reports it (slot +0x24)
 	}
 
 	std::optional<world_collision::segment_hit> world_collision::first_hit(const std::array<float, 3>& start, const std::array<float, 3>& end,
@@ -453,8 +453,12 @@ namespace openrayman::game
 				if(f >= 0 && f <= nearest)
 				{
 					vec p = vsub(vadd(start, vmul(d, f)), vmul(t.normal, radius));
-					q = closest_on_triangle(p, t.corners[0], t.corners[1], t.corners[2]);
-					if(vdot(vsub(p, q), vsub(p, q)) < 1e-10f) contact(f, q, t.normal, false);
+					// p lies on the plane by construction: inside the face is the test. The distance alone
+					// failed far from the origin (float rounding puts p 1e-5..1e-4 off the plane at
+					// coordinates of a few hundred), and the edges don't catch an interior hit: tunnelling.
+					bool on_face = false;
+					q = closest_on_triangle(p, t.corners[0], t.corners[1], t.corners[2], &on_face);
+					if(on_face || vdot(vsub(p, q), vsub(p, q)) < 1e-10f) contact(f, q, t.normal, false);
 				}
 			}
 			if(radius == 0) continue;
@@ -647,7 +651,7 @@ namespace openrayman::game
 		// below the surface; reporting the underside instead places him in the air.
 		return highest_surface(m_geometry->triangles, under(x, y), x, y, top, bottom, [this](const collision_triangle& t) {
 			return accepts(t) && (t.flags & surface::water) && t.normal[2] >= floor_normal;
-		});
+		}, false, m_actor_geometry);
 	}
 
 	const std::vector<std::uint32_t>& world_collision::under(float x, float y) const
@@ -1096,8 +1100,11 @@ namespace openrayman::game
 			key.animated_parts = has_geometry;
 			if(!has_geometry) key.frame = 0;
 			if(!cached.triangles.empty() || cached.sector)
+				// Script-edited channels (moved, scaled, transformed) aren't in the key: such an actor's
+				// parts can move with nothing above changing, so it is posed afresh each time.
 				if(cached.placement == key.placement && cached.state == key.state && cached.frame == key.frame && cached.objects == key.objects
-					&& cached.zones == key.zones && cached.group == key.group && cached.modes == key.modes)
+					&& cached.zones == key.zones && cached.group == key.group && cached.modes == key.modes
+					&& vm.scaled_channels(self).empty() && vm.moved_channels(self).empty() && vm.edited_channels(self).empty())
 					return cached;
 			cached = std::move(key);
 			cached.sector = vm.sector_at({ frame.m[0][3], frame.m[1][3], frame.m[2][3] });
@@ -1260,7 +1267,14 @@ namespace openrayman::game
 	{
 		std::uint32_t dynamics = m.u32(actor + 8);
 		std::uint32_t b = dynamics && m.contains(dynamics, 4) ? m.u32(dynamics) : 0;
-		if(!b || !m.contains(b, base::size) || ms <= 0)
+		if(!b || !m.contains(b, 0x154) || ms <= 0)
+			return;
+		// The block's size follows its kind (end flags 2 and 4, 0x419B90): basic 0x154 bytes, medium
+		// 0x1DC, complex 0x338. +0x154.. (inertia factors, the carried move at +0x1B4) exist from medium
+		// on, +0x284 (the support) only in complex: past a basic block lies the next structure.
+		const std::uint32_t block_kind = m.u32(b + base::end_flags);
+		const bool medium_block = (block_kind & 6) != 0, complex_block = (block_kind & 4) != 0;
+		if(!m.contains(b, complex_block ? 0x338 : medium_block ? 0x1DC : 0x154))
 			return;
 		std::uint32_t t = m.u32(super_object + 0x24);
 		if(!t || !m.contains(t, 0x58))
@@ -1416,8 +1430,21 @@ namespace openrayman::game
 			return;
 		}
 		bool gravity =(flags & has_gravity) && !(m.u32(b + base::end_flags) & no_gravity);
-		if(!gravity && !(flags & (has_animation_motion | uses_imposed | uses_proposed | uses_third | 0x20000000)) && !(vm && (vm->supports().contains(super_object) || vm->attachments().contains(super_object))))
-			return;
+		{
+			// 0x437BB0: nothing to do when still, with no gravity flag (the flag itself, not
+			// no_gravity), no script or animation motion, in a medium block no inertia (0x400, 0x800,
+			// 0x3800000), and nothing carrying it. 0x431AD0 runs the tick anyway after an outside
+			// placement (end 0x80) or with end 0x1000. Before, a moving actor whose gravity was only
+			// suppressed counted as idle and froze with its old speed.
+			const std::uint32_t endf = m.u32(b + base::end_flags);
+			const vec still_speed = read_vec(m, b + base::speed);
+			const bool still = still_speed[0] == 0 && still_speed[1] == 0 && still_speed[2] == 0;
+			const bool idle = still && !(flags & (has_gravity | has_animation_motion | uses_imposed | uses_proposed | 0x20000000))
+				&& (!(endf & 2) || !(flags & (has_inertia | 0x800 | uses_third)))
+				&& !(vm && (vm->supports().contains(super_object) || vm->attachments().contains(super_object)));
+			if(idle && !external_placement && !(endf & 0x1000))
+				return;
+		}
 		auto actor_triangles = vm && (flags & collides) && !basic_sweep_enabled(m, b, flags) ? actor_collision_triangles(*vm, super_object) : std::vector<collision_triangle>{};
 		bool support_active = false;
 		if(vm && vm->supports().contains(super_object))
@@ -1481,7 +1508,7 @@ namespace openrayman::game
 				else if(!explicit_attachment) map.erase(it);
 			}
 		}
-		if(placed && vm && m.contains(b + 0x1B4, 12)) write_vec(m, b + 0x1B4, {});
+		if(placed && vm && medium_block) write_vec(m, b + 0x1B4, {});
 
 		// A script speed (units per second) sets the axes of this tick's move the script chose (one
 		// bit each, `x_bit` and the next two), replacing what gravity or an earlier speed made of
@@ -1553,7 +1580,7 @@ namespace openrayman::game
 			vec last = read_vec(m, b + base::speed);
 			for(float& c : last)
 				c *= dt;
-			if(!(m.u32(b + base::end_flags) & 0x10))
+			if(!(m.u32(b + base::end_flags) & 0x10) && medium_block)
 			{
 				vec carried = read_vec(m, b + 0x1B4);
 				for(int i = 0; i < 3; i++)
@@ -1573,14 +1600,14 @@ namespace openrayman::game
 			float keep = 1 - f;
 			return f <= 0 ? 0.0f : f >= 1 ? f : 1 - keep * keep * keep * keep;
 		};
-		if(flags & has_inertia)
+		if((flags & has_inertia) && medium_block)
 		{
 			vec factors = read_vec(m, b + 0x154);
 			for(float& f : factors)
 				f = corrected_factor(f);
 			inertia(factors);
 		}
-		if((flags & 0x20) && (m.u32(b + base::end_flags) & 0x20000))
+		if((flags & 0x20) && (m.u32(b + base::end_flags) & 0x20000) && medium_block)
 		{
 			// 0x43DF70 passes both through 0x4370A0, which always applies 1 - (1 - k)^4 (its flag
 			// only adds the frame-time pow): the slide's 0.65 keeps 98.5% of the sideways speed.
@@ -1594,7 +1621,7 @@ namespace openrayman::game
 		if(gravity)
 		{
 			float vertical = m.f32(b + base::speed + 8);
-			if(!(m.u32(b + base::end_flags) & 0x10) && m.contains(b + 0x1BC, 4))
+			if(!(m.u32(b + base::end_flags) & 0x10) && medium_block)
 				vertical -= m.f32(b + 0x1BC) / dt;
 			target[2] = current[2] + dt * (vertical - m.f32(b + base::gravity) * dt);
 		}
@@ -1643,7 +1670,7 @@ namespace openrayman::game
 		// first); counting the turn's shift flipped the climb script between left and right on the
 		// Learn_31 tree's angled faces (F10 2026-11-24).
 		std::optional<vec> held_move;
-		if((flags & 0x40) && !(flags & 0x10) && has_collision && !placed)
+		if((flags & 0x40) && !(flags & 0x10) && has_collision && !placed && medium_block)
 		{
 			vec n = read_vec(m, b + 0x1CC);
 			vec d = move();
@@ -1793,7 +1820,7 @@ namespace openrayman::game
 		// and those below the height at +0x1EC (0x43EEC0 -> 0x4377F0), so the ledge's own face
 		// doesn't hold the actor back while the climb animation carries it over the edge.
 		const bool climbing = (m.u32(b + base::end_flags) & 0x400000) != 0;
-		const float climb_height = climbing ? m.f32(b + 0x1EC) : 0.0f;
+		const float climb_height = climbing && complex_block ? m.f32(b + 0x1EC) : 0.0f;
 		if(!swept && (flags & collides) && has_collision && !placed)
 		{
 			const float radius = body_radius(zones);
@@ -1947,8 +1974,9 @@ namespace openrayman::game
 			if(ceiling)
 			{
 				ceiling_point = {target[0], target[1], ceiling->height};
-				std::uint32_t report = m.u32(b + base::contacts);
-				const bool grounded = report && m.contains(report + 4, 4) && (m.u32(report + 4) & on_ground);
+				// Last tick's ground: this tick's contact word was cleared at the start (end flag 0x4000),
+				// so reading it here always said "in the air" and the stop below never ran.
+				const bool grounded = stood_last_tick;
 				if(rising || !grounded)
 					target[2] = std::min(target[2], ceiling->height - head_height);
 				else
@@ -2167,13 +2195,13 @@ namespace openrayman::game
 				if(auto placement = global_placement(m, support)) vm->supports()[super_object] = { support, *placement };
 			}
 			else vm->supports().erase(super_object);
-			if(m.contains(b + 0x284, 4))
+			if(complex_block)
 				m.write<std::uint32_t>(b + 0x284, vm->attachments().contains(super_object) ? vm->attachments().at(super_object).actor : (vm->supports().contains(super_object) ? vm->supports().at(super_object).actor : 0));
 		}
 		// 0x431AD0 -> 0x437AF0: end flag 2 records the pivot translation
 		// with external motion at +0x1B4. 0x43DDA0 removes it from the next
 		// inertia input; otherwise leveling a swimmer adds lasting velocity.
-		if(m.contains(b + 0x1B4, 12))
+		if(medium_block)
 			write_vec(m, b + 0x1B4, vadd(carried, (m.u32(b + base::end_flags) & 2) ? pivot_move : vec{}));
 		write_vec(m, b + base::speed, speed);
 		write_vec(m, t + 4, target);
@@ -2275,5 +2303,8 @@ namespace openrayman::game
 		// 0x4327D9: the newly-installed mechanics' 0x10 lasts one tick. Thereafter inertia must
 		// leave out the previous carry displacement (0x43DDA0), rather than accelerating with it.
 		set_bit(m, b + base::end_flags, 0x10, false);
+		// 0x431AD0 clears no_gravity once the tick has read it: a suppression lasts one tick (a level
+		// saved with the bit set kept the actor weightless for good).
+		set_bit(m, b + base::end_flags, no_gravity, false);
 	}
 }
