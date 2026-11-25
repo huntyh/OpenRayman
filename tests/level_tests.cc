@@ -1255,6 +1255,197 @@ TEST_CASE("function 313 returns camera placement without a recovery request")
 	CHECK(result.component(2) == doctest::Approx(7));
 }
 
+TEST_CASE("camera script queries leave the target samples and still timer alone")
+{
+	handler_fixture f;
+	auto cam = f.m.allocate(0x180);
+	auto current = f.m.allocate(0x7C), override = f.m.allocate(0x7C);
+	auto transform = f.m.allocate(0x58), report = f.m.allocate(0x16C);
+	f.m.write(f.actor + 0x10, cam);
+	f.m.write(f.so + 0x24, transform);
+	f.m.write(f.base + 0x150, report);
+	f.m.write(cam + 4, current);
+	f.m.write(cam + 0xC, override);
+	f.m.write(current + 0x68, f.so);
+	f.m.write<float>(current + 0x18, 8);
+	f.m.write<float>(current + 0x1C, 8);
+	f.m.write<float>(current + 0x60, -100);
+	f.m.write<float>(current + 0x64, 100);
+	f.m.write(cam + 0xD8, vec3{2, 0, 0});
+	f.m.write<float>(cam + 0x138, 0.03f);
+	f.m.write<float>(cam + 0x70, 25);
+	f.m.write(report + 0x14C, vec3{3, 0, 0});
+	f.m.write<float>(transform + 4, 3);
+	f.vm.camera_motion().valid = true;
+	auto history = f.m.span(cam + 0x78, 0xE0);
+	std::vector<std::byte> before(history.begin(), history.end());
+	SUBCASE("function 310 reads the existing offset") {
+		CHECK(f.function(310).component(0) == doctest::Approx(2));
+	}
+	SUBCASE("function 313 can run its requested recovery query") {
+		f.m.write<std::uint8_t>(cam + 0x17C, 1);
+		f.function(313);
+	}
+	CHECK(std::ranges::equal(history, before));
+	CHECK(f.m.f32(cam + 0x70) == 25);
+	CHECK((f.m.u8(cam + 0x74) & 4) == 0);
+	CHECK(f.vm.camera_motion().tracked_target == 0);
+}
+
+TEST_CASE("camera solve handles arrival, fixed positions and two targets")
+{
+	handler_fixture f;
+	auto cam = f.m.allocate(0x180);
+	auto current = f.m.allocate(0x7C), spare = f.m.allocate(0x7C), override = f.m.allocate(0x7C);
+	auto transform = f.m.allocate(0x58);
+	f.m.write(f.actor + 0x10, cam);
+	f.m.write(f.so + 0x24, transform);
+	f.m.write(cam + 4, current);
+	f.m.write(cam + 8, spare);
+	f.m.write(cam + 0xC, override);
+	f.m.write<std::uint8_t>(cam + 0x74, 1);
+	f.m.write<std::uint8_t>(cam + 0x75, 4 | 8);
+	f.m.write<std::int8_t>(cam + 0x76, -2);
+	f.m.write<int>(cam + 0x60, 1);
+	f.m.write<float>(cam + 0x10, 3);
+	f.m.write<float>(cam + 0x1C, 7);
+	f.m.write<float>(cam + 0x64, 120);
+	f.m.write<float>(cam + 0x6C, 360);
+	f.m.write<std::uint16_t>(current + 0x72, 0x40);
+	f.m.write<std::uint16_t>(override + 0x72, 0x40);
+	auto& motion = f.vm.camera_motion();
+	motion.valid = true;
+	motion.tracked_target = f.so;
+	f.m.write(override + 0x68, f.so);
+	f.m.write<float>(override + 0x60, -100);
+	f.m.write<float>(override + 0x64, 100);
+	// Isolate the arrival/cleanup gates from the periodic obstruction checks.
+	f.m.write<std::uint16_t>(override + 0x72, 0x40 | 8 | 4);
+	SUBCASE("arriving clears the centre hold and swing") {
+		f.m.write<float>(override + 0x18, 0.01f);
+		f.m.write<float>(override + 0x1C, 0.01f);
+		game::solve_camera(f.vm, f.so);
+		CHECK((f.m.u8(cam + 0x75) & 4) == 0);
+		CHECK((f.m.u32(current + 0x72) & 0x40) == 0);
+		CHECK((f.m.u32(override + 0x72) & 0x40) == 0);
+		CHECK(f.m.u8(cam + 0x76) == 0);
+	}
+	SUBCASE("moving-target arrival restores only a saved current block") {
+		bool saved = false;
+		SUBCASE("with a valid spare") { saved = true; }
+		SUBCASE("with stale spare contents") {}
+		f.m.write<std::uint8_t>(cam + 0x75, 4 | 8 | (saved ? 2 : 0));
+		f.m.write<float>(spare + 0x18, 17);
+		f.m.write<float>(current + 0x18, 8);
+		f.m.write<float>(override + 0x18, 4);
+		f.m.write<float>(cam + 0x78, 1);
+		f.m.write<float>(cam + 0x138, 0.03f);
+		f.vm.camera().values[0xB0] = 0x10;
+		f.m.write<std::uint16_t>(override + 0x72, 0x2000 | 0x40);
+		game::solve_camera(f.vm, f.so);
+		CHECK(f.m.f32(current + 0x18) == (saved ? 17 : 8));
+		CHECK(f.m.f32(override + 0x18) == 4);
+		CHECK((f.m.u8(cam + 0x74) & 1) == 0);
+		CHECK((f.m.u8(cam + 0x75) & 14) == 0);
+		CHECK(f.m.u32(cam + 0x60) == 0);
+		CHECK((motion.trace.flags72 & 0x2000) != 0);
+	}
+	SUBCASE("a fixed eye clears the recovery timers") {
+		f.m.write<std::uint16_t>(override + 0x72, 0x2000 | 0x40);
+		f.m.write(cam + 0x34, vec3{20, 0, 0});
+		game::solve_camera(f.vm, f.so);
+		CHECK(f.m.f32(cam + 0x10) == 0);
+		CHECK(f.m.f32(cam + 0x1C) == 0);
+		CHECK(f.m.f32(cam + 0x64) == 0);
+		CHECK(f.m.f32(cam + 0x6C) == 0);
+		CHECK((f.m.u8(cam + 0x75) & 8) == 0);
+	}
+	SUBCASE("two targets bypass search and swing even with a collision report") {
+		f.m.write(override + 0x6C, f.so);
+		f.m.write(cam + 0xD8, vec3{3, 0, 0});
+		f.m.write<float>(cam + 0x138, 0.03f);
+		f.m.write<std::uint16_t>(override + 0x72, 0);
+		f.m.write<float>(override + 0x18, 8);
+		f.m.write<float>(override + 0x1C, 8);
+		f.m.write<float>(override + 0x28, 3);
+		auto report = f.m.allocate(0x16C);
+		f.m.write(f.base + 0x150, report);
+		f.m.write<std::uint8_t>(report + 0x168, 3);
+		f.m.write<std::int8_t>(cam + 0x76, 0);
+		game::solve_camera(f.vm, f.so);
+		CHECK((f.m.u32(override + 0x72) & 10) == 10);
+		CHECK(motion.look_at[0] == 0);
+		CHECK(f.m.u32(cam + 0x60) == 0);
+		CHECK(motion.trace.search_candidates == 0);
+		CHECK(motion.trace.candidates == 0);
+	}
+}
+
+TEST_CASE("camera mechanics carries the realised angle and limits an opposed orbit")
+{
+	handler_fixture f;
+	auto transform = f.m.allocate(0x58);
+	f.m.write(f.so + 0x24, transform);
+	affine eye{};
+	eye.m[0][3] = 2;
+	game::set_global_placement(f.m, f.so, eye);
+	game::camera_state state;
+	state.valid = true;
+	state.speed = 4;
+	SUBCASE("clear direct movement still updates the carry") {
+		state.flags = 4 | 0x40;
+		state.move = {-2, 2, 0};
+		game::move_camera(f.m, f.so, state, 1000, f.vm.world());
+		CHECK(state.carry_angle == doctest::Approx(1.5707963f));
+	}
+	SUBCASE("a half turn uses the original direction with a degenerate axis") {
+		state.move = {-4, 0, 0};
+		state.turn_speed = 1;
+		// Take the whole position step so the orbit directions are opposed.
+		state.speed = 8;
+		game::move_camera(f.m, f.so, state, 500, f.vm.world());
+		CHECK(f.m.f32(transform + 4) == doctest::Approx(2 * std::cos(0.5f)));
+		CHECK(state.carry_angle == doctest::Approx(0));
+	}
+}
+
+TEST_CASE("camera collision decides head-on recovery using the look-at point")
+{
+	handler_fixture f;
+	auto transform = f.m.allocate(0x58), report = f.m.allocate(0x16C);
+	f.m.write(f.so + 0x24, transform);
+	f.m.write(f.base + 0x150, report);
+	auto list = f.m.allocate(4), node = f.m.allocate(8), zone = f.m.allocate(0x18);
+	auto kinds = f.m.allocate(4), data = f.m.allocate(4), entry = f.m.allocate(4), radius = f.m.allocate(4);
+	f.m.write(f.collision + 8, list);
+	f.m.write(list, node);
+	f.m.write(node + 4, zone);
+	f.m.write(zone + 0x10, kinds);
+	f.m.write(zone + 0x14, data);
+	f.m.write<std::uint16_t>(kinds, 7);
+	f.m.write(data, entry);
+	f.m.write(entry, radius);
+	f.m.write<float>(radius, 0.35f);
+
+	collision_triangle wall;
+	wall.corners = {vec3{0, -4, -4}, vec3{0, 4, -4}, vec3{0, 0, 4}};
+	wall.normal = {-1, 0, 0};
+	f.vm.set_world(game::world_collision({wall}));
+	affine eye{};
+	eye.m[0][3] = -1;
+	game::set_global_placement(f.m, f.so, eye);
+
+	game::camera_state state;
+	state.valid = true;
+	state.flags = 4;
+	state.move = {2, 0, 0};
+	state.speed = 2;
+	state.look_at = {1, 0, 0};
+	state.aim = {-1, 2, 0};
+	game::move_camera(f.m, f.so, state, 1000, f.vm.world());
+	CHECK((f.m.u8(report + 0x168) & 3) == 3);
+}
+
 TEST_CASE("procedure 135 integrates rotation and respects the dynamics lock")
 {
 	handler_fixture f;
@@ -3103,7 +3294,7 @@ TEST_CASE("real data: Learn_10 portal camera lands with a clear view")
 	m.write<std::uint16_t>(block + 0x72, 2);
 	auto& camera = vm.camera_motion();
 	camera.tracked_target = rayman;
-	camera.swing = 0;
+	m.write<std::uint8_t>(camera_object + 0x76, 0);
 	game::solve_camera(vm, camera_so);
 	CHECK(camera.trace.candidates == 2);
 	CHECK(camera.trace.rejected[0] == 1);
@@ -3125,11 +3316,11 @@ TEST_CASE("real data: Learn_10 portal camera lands with a clear view")
 
 	// A collision report blocks a new swing unless global option bit 0 allows it.
 	m.write<std::uint8_t>(report + 0x168, 1);
-	camera.swing = 0;
+	m.write<std::uint8_t>(camera_object + 0x76, 0);
 	game::solve_camera(vm, camera_so);
 	CHECK(camera.swing == -2);
 	CHECK(camera.trace.candidates == 0);
-	camera.swing = 0;
+	m.write<std::uint8_t>(camera_object + 0x76, 0);
 	vm.camera().values[0xB0] |= 1;
 	game::solve_camera(vm, camera_so);
 	CHECK(camera.trace.candidates == 1);
@@ -3143,7 +3334,7 @@ TEST_CASE("real data: Learn_10 portal camera lands with a clear view")
 		m.write<float>(camera_object + 0x40 + i * 4, i == 0 ? 1.0f : 0.0f);
 		m.write<float>(camera_object + 0x4C + i * 4, i == 2 ? 1.0f : 0.0f);
 	}
-	camera.swing = 0;
+	m.write<std::uint8_t>(camera_object + 0x76, 0);
 	game::solve_camera(vm, camera_so);
 	CHECK(camera.trace.candidates == 1);
 	CHECK(camera.trace.rejected[0] == 0);
@@ -3220,7 +3411,11 @@ TEST_CASE("real data: Bast_20 director cuts back to Rayman at the scene handoff"
 			auto hero = *game::global_placement(m, rayman);
 			vec3 at{hero.m[0][3], hero.m[1][3], hero.m[2][3]};
 			CHECK(distance(eye, at) < 10);
-			CHECK(distance(vm.camera_motion().aim, at) < 2);
+			// The cut takes the offset from stored history. The following commit can
+			// already have a newer sample in its offset, so check framing and aim separately.
+			const auto& motion = vm.camera_motion();
+			CHECK(distance(motion.off, at) < 2);
+			CHECK(distance(motion.aim, motion.off) < 0.3f);
 			CHECK(m.u32(cam + 0x60) == 1);
 			CHECK(m.u8(cam + 0x17C) == 0);
 		}

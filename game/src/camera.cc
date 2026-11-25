@@ -541,7 +541,11 @@ namespace openrayman::game
 			// closer to the transition's starting point while still moving.
 			bool may_leave(const vec3& p, float dt) const {
 				if(mode() && m.f32(cam + 0x70) < count(0x7C) * 1000 * dt && (m.u8(cam + 0x75) & 8))
-					return length(sub(p, read3(m, cam + 0x10))) > length(sub(read3(m, cam + 0x1C), read3(m, cam + 0x10)));
+				{
+					// 0x4876BC subtracts the double at 0x49CDD0 (-0.5) from the waypoint distance.
+					vec3 start = read3(m, cam + 0x10);
+					return length(sub(p, start)) > length(sub(read3(m, cam + 0x1C), start)) + 0.5;
+				}
 				return true;
 			}
 			// 0x486710 followed by 0x4864D0; the former uses the instantaneous
@@ -715,16 +719,17 @@ namespace openrayman::game
 		state.trace = {};
 		state.trace.focus = state.focus_pending;
 		state.focus_pending = false;
-		for(unsigned i = 0; i < 8; ++i) state.trace.block[i] = m.f32(block + 0x18 + i * 4);
-		state.trace.flags70 = m.read<std::uint16_t>(block + 0x70);
-		state.trace.flags72 = flags_72;
-		state.trace.mode = m.read<std::int32_t>(cam + 0x60);
 		auto word = [&](std::uint32_t at) { return m.contains(at, 4) ? m.u32(at) : 0u; };
 		std::uint32_t dynamics = word(actor + 8), camera_base = dynamics ? word(dynamics) : 0;
 		std::uint32_t camera_report = camera_base ? word(camera_base + 0x150) : 0;
 		state.trace.report = camera_report && m.contains(camera_report + 0x168, 1) ? m.u8(camera_report + 0x168) : 0;
 		std::memcpy(&state.trace.global_flags, &vm.camera().values[0xB0], 4);
-		if(target != state.tracked_target && m.contains(cam, 0x158))
+		const bool read_only_history = offset_only || query;
+		const bool commit = !read_only_history && !immediate_cut;
+		// 0x4855D0 reads the signed swing latch and its gap from the camera object.
+		state.swing = m.read<std::int8_t>(cam + 0x76);
+		state.swing_gap = m.f32(cam + 0x5C);
+		if(!read_only_history && target != state.tracked_target && m.contains(cam, 0x158))
 		{
 			for(std::uint32_t i = 0; i < 8; i++)
 				m.write<float>(cam + 0x138 + i * 4, 0);
@@ -743,7 +748,7 @@ namespace openrayman::game
 			bool empty = true;
 			for(std::uint32_t i = 0; i < 8; i++)
 				empty = empty && m.f32(cam + 0x138 + i * 4) == 0;
-			if(empty)
+			if(!read_only_history && empty)
 				for(std::uint32_t i = 0; i < 8; i++)
 				{
 					for(std::uint32_t k = 0; k < 3; k++)
@@ -757,7 +762,7 @@ namespace openrayman::game
 			std::uint32_t dyn = target_actor && m.contains(target_actor + 8, 4) ? m.u32(target_actor + 8) : 0;
 			std::uint32_t base = dyn && m.contains(dyn, 4) ? m.u32(dyn) : 0;
 			std::uint32_t report = base && m.contains(base + 0x150, 4) ? m.u32(base + 0x150) : 0;
-			if(!immediate_cut && report && m.contains(report, 0x158) && length(read3(m, report + 0x14C)) > 0)
+			if(commit && report && m.contains(report, 0x158) && length(read3(m, report + 0x14C)) > 0)
 			{
 				for(std::uint32_t i = 0; i < 7; i++)
 				{
@@ -796,7 +801,7 @@ namespace openrayman::game
 			// teleported there. Discard the old samples in that case: following their
 			// average would immediately undo the cut and send the camera back across
 			// the level. This is an approximation pending the executable's full reset.
-			if(target == vm.main_actor() && have_tracked_position &&
+			if(!read_only_history && target == vm.main_actor() && have_tracked_position &&
 				length(sub(position, target_pos)) < 10.0f && length(sub(tracked_position, target_pos)) > 10.0f)
 			{
 				for(std::uint32_t i = 0; i < 8; i++)
@@ -813,91 +818,139 @@ namespace openrayman::game
 				state.look_at = add(target_pos, rotate(m, target_transform, read3(m, block + camera_field::vector_b)));
 			}
 		}
-		vec3 aim{};
-		if(target_transform)
-			aim = add(have_tracked_position && !(flags_72 & 0x2) && !(m.u8(cam + 0x74) & 0x2) ? tracked_position : read3(m, target_transform + 4), rotate(m, target_transform, read3(m, block + camera_field::vector_b)));
-
-		// 0x483F90: blend the two tracked points when procedure 468 supplies a second target.
-		auto second = m.u32(block + 0x6c);
-		auto second_transform = second ? global_transform(m, second) : 0;
-		if(target_transform && second_transform)
+		vec3 aim{}, off{}, want{}, back{};
+		bool two_targets = false;
+		while(true)
 		{
-			auto second_point = add(read3(m, second_transform + 4), rotate(m, second_transform, read3(m, block + camera_field::vector_b)));
-			aim = add(aim, mul(sub(second_point, aim), m.f32(cam + 0x58)));
-		}
+			// 0x485810 maintains this timer even while a script fixes the eye.
+			if(state.valid && commit)
+			{
+				float still = m.f32(cam + 0x70);
+				if(length(state.previous_move) >= setting(0x54)) still = 0;
+				else
+				{
+					std::uint16_t frames;
+					std::memcpy(&frames, &vm.camera().values[0x7C], 2);
+					if(still < float(frames) * float(vm.frame_ms())) still += float(vm.frame_ms());
+					m.write<std::uint8_t>(cam + 0x74, m.u8(cam + 0x74) | 4);
+				}
+				m.write<float>(cam + 0x70, still);
+			}
 
-		// The offset point (0x4840A0): vector A from the aim point, in the target's orientation, or
-		// the vector a script fixed in the camera object (495).
-		vec3 off{};
-		if(flags_72 & fixed_vector_a)
-			off = read3(m, cam + camera_object_field::vectors);
-		else if(target_transform)
-			off = second_transform ? aim : add(aim, rotate(m, target_transform, read3(m, block + camera_field::vector_a)));
+			// 0x485943: the two-target solve skips both obstacle handling and the swing.
+			two_targets = commit && m.u32(block + 0x68) && m.u32(block + 0x6C);
+			if(two_targets)
+			{
+				m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) & ~8u);
+				flags_72 |= 8 | 2; // 0x483F90 uses the two instantaneous target positions.
+				m.write<std::uint16_t>(block + 0x72, flags_72);
+				m.write<int>(cam + 0x60, 5);
+			}
+			aim = {};
+			if(target_transform)
+				aim = add(have_tracked_position && !(flags_72 & 0x2) && !(m.u8(cam + 0x74) & 0x2) ? tracked_position : read3(m, target_transform + 4), rotate(m, target_transform, read3(m, block + camera_field::vector_b)));
 
-		if(offset_only) { state.off = off; return; }
+			// 0x483F90: blend the two tracked points when procedure 468 supplies a second target.
+			auto second = m.u32(block + 0x6c);
+			auto second_transform = second ? global_transform(m, second) : 0;
+			if(target_transform && second_transform)
+			{
+				auto second_point = add(read3(m, second_transform + 4), rotate(m, second_transform, read3(m, block + camera_field::vector_b)));
+				aim = add(aim, mul(sub(second_point, aim), m.f32(cam + 0x58)));
+			}
 
-		// 0x485810 maintains this timer even while a script fixes the eye.
-		if(state.valid && !immediate_cut)
-		{
-			float still = m.f32(cam + 0x70);
-			if(length(state.previous_move) >= setting(0x54)) still = 0;
+			// The offset point (0x4840A0): vector A from the aim point, in the target's orientation, or
+			// the vector a script fixed in the camera object (495).
+			off = {};
+			if(flags_72 & fixed_vector_a)
+				off = read3(m, cam + camera_object_field::vectors);
+			else if(target_transform)
+				off = second_transform ? aim : add(aim, rotate(m, target_transform, read3(m, block + camera_field::vector_a)));
+
+			if(offset_only) { state.off = off; return; }
+
+			// The wanted position (0x4847D0).
+			back = { 0, 0, 1 };
+			if(flags_72 & fixed_position)
+			{
+				// A: a script fixed the position outright (496, 499).
+				want = read3(m, cam + camera_object_field::vectors + 0x0C);
+			}
+			else if(!target_transform)
+			{
+				// B: nothing to look at, so stay where we are. The exe leaves the look-at and the offset
+				// point at zero here, which would swing the camera round to face the world origin; no
+				// game camera runs that way (its scripts always name a target or fix the position), so
+				// keep the view instead, aimed at a point in front of the wanted position.
+				want = position;
+			}
 			else
 			{
-				std::uint16_t frames;
-				std::memcpy(&frames, &vm.camera().values[0x7C], 2);
-				if(still < float(frames) * float(vm.frame_ms())) still += float(vm.frame_ms());
-				m.write<std::uint8_t>(cam + 0x74, m.u8(cam + 0x74) | 4);
+				// C: on the sphere of the clamped distance around the aim point, in the direction the
+				// block's angles ask for, measured from a reference axis (0x4847D0).
+				vec3 d = sub(position, aim);
+				float len = length(d);
+				float near = m.f32(block + camera_field::min_distance), far = m.f32(block + camera_field::max_distance);
+				float r = len;
+				if(len < near)
+					r = near;
+				else if(len > far)
+					r = far;
+				r = std::max(r, 0.01f);
+				float low = m.f32(block + camera_field::min_height), high = m.f32(block + camera_field::max_height);
+				auto wanted_along = [&](const vec3& way) {
+					vec3 w = add(aim, mul(way, r));
+					w[2] = std::clamp(w[2], low, std::max(low, high));
+					return w;
+				};
+				direction dir = fitted_direction(vm, cam, block, target_transform, d, flags_72, {}, immediate_cut || !(m.u8(cam + 0x75) & 8));
+				state.trace.yaw = dir.yaw;
+				state.trace.gap = dir.gap;
+				back = dir.back;
+				want = wanted_along(back);
 			}
-			m.write<float>(cam + 0x70, still);
-		}
+			if(!target_transform)
+			{
+				aim = front_point(m, camera_transform);
+				off = aim;
+			}
+			if(!commit) break;
 
-		// The wanted position (0x4847D0).
-		vec3 want{}, back{ 0, 0, 1 };
-		if(flags_72 & fixed_position)
-		{
-			// A: a script fixed the position outright (496, 499).
-			want = read3(m, cam + camera_object_field::vectors + 0x0C);
-		}
-		else if(!target_transform)
-		{
-			// B: nothing to look at, so stay where we are. The exe leaves the look-at and the offset
-			// point at zero here, which would swing the camera round to face the world origin; no
-			// game camera runs that way (its scripts always name a target or fix the position), so
-			// keep the view instead, aimed at a point in front of the wanted position.
-			want = position;
-		}
-		else
-		{
-			// C: on the sphere of the clamped distance around the aim point, in the direction the
-			// block's angles ask for, measured from a reference axis (0x4847D0).
-			vec3 d = sub(position, aim);
-			float len = length(d);
-			float near = m.f32(block + camera_field::min_distance), far = m.f32(block + camera_field::max_distance);
-			float r = len;
-			if(len < near)
-				r = near;
-			else if(len > far)
-				r = far;
-			r = std::max(r, 0.01f);
-			float low = m.f32(block + camera_field::min_height), high = m.f32(block + camera_field::max_height);
-			auto wanted_along = [&](const vec3& way) {
-				vec3 w = add(aim, mul(way, r));
-				w[2] = std::clamp(w[2], low, std::max(low, high));
-				return w;
-			};
-			direction dir = fitted_direction(vm, cam, block, target_transform, d, flags_72, {}, immediate_cut || !(m.u8(cam + 0x75) & 8));
-			state.trace.yaw = dir.yaw;
-			state.trace.gap = dir.gap;
-			back = dir.back;
-			want = wanted_along(back);
+			const bool fixed = (flags_72 & 0x3000) || (m.u8(cam + 0x74) & 2);
+			const bool arrived = length(sub(position, want)) <= setting(0x68);
+			// 0x4859F6 releases the held centres in both blocks and clears the swing latch.
+			if(((m.u8(cam + 0x75) & 4) || (flags_72 & 0x40)) && (fixed || arrived))
+			{
+				for(auto b : { m.u32(cam + 4), m.u32(cam + 0xC) })
+					if(b && m.contains(b, camera_field::block_size))
+						m.write<std::uint16_t>(b + 0x72, m.read<std::uint16_t>(b + 0x72) & ~0x40u);
+				flags_72 &= ~0x40u;
+				m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) & ~4u);
+				state.swing = 0;
+			}
+			if(m.read<int>(cam + 0x60) != 1 || !(state.trace.global_flags & 0x10) ||
+				length(tracked_speed) <= setting(0x58) || !arrived)
+				break;
 
-
+			// 0x485A91 -> 0x414100: restore only current, then solve again with
+			// the same context block. 0x474270 keeps its override pointer across the loop.
+			if(m.u8(cam + 0x75) & 2)
+			{
+				auto current = m.u32(cam + 4), spare = m.u32(cam + 8);
+				if(current && spare && current != spare)
+					std::memcpy(m.span(current, 0x7C).data(), m.span(spare, 0x7C).data(), 0x7C);
+				m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) & ~2u);
+			}
+			m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) & ~8u);
+			m.write<std::uint8_t>(cam + 0x74, m.u8(cam + 0x74) & ~1u);
+			m.write<int>(cam + 0x60, 0);
+			flags_72 = m.read<std::uint16_t>(block + 0x72);
+			target = target_super_object(vm, block);
+			target_transform = global_transform(m, target);
 		}
-		if(!target_transform)
-		{
-			aim = front_point(m, camera_transform);
-			off = aim;
-		}
+		for(unsigned i = 0; i < 8; ++i) state.trace.block[i] = m.f32(block + 0x18 + i * 4);
+		state.trace.flags70 = m.read<std::uint16_t>(block + 0x70);
+		state.trace.flags72 = flags_72;
 
 		// Ours: a look-at point that jumped far in one frame (the target was teleported, as Rayman
 		// is to the portal when the level starts) cuts to the new view instead of travelling there.
@@ -906,7 +959,7 @@ namespace openrayman::game
 		constexpr float teleported = 10;
 		// Only for Rayman: the menu's camera follows a marker (node 7) that jumps from waypoint to
 		// waypoint, and the real game pans there (user 2026-11-04), so other targets travel.
-		bool cut = !immediate_cut && state.valid && target_transform && target == vm.main_actor() &&
+		bool cut = commit && !two_targets && state.valid && target_transform && target == vm.main_actor() &&
 			length(sub(aim, state.look_at)) > teleported &&
 			length(sub(position, read3(m, target_transform + 4))) > teleported;
 		// A cut need not travel from the old position. If its destination is hidden from the
@@ -989,7 +1042,7 @@ namespace openrayman::game
 			}
 			return;
 		}
-		if(target_transform && state.valid && !cut && !(flags_72 & 0x2000) && !(m.u8(cam + 0x74) & 2))
+		if(!two_targets && target_transform && state.valid && !cut && !(flags_72 & 0x2000) && !(m.u8(cam + 0x74) & 2))
 		{
 			vec3 up = flags_72 & 0x4000 ? normalised(read3(m, cam + 0x4C)) : vec3{ 0, 0, 1 };
 			vec3 ref = flags_72 & 0x4000 ? normalised(read3(m, cam + 0x40)) : normalised(read3(m, target_transform + 0x1C));
@@ -999,20 +1052,11 @@ namespace openrayman::game
 			obstacle_search search{ vm, m, state, cam, block, target_transform, anchor, aim, position, want, off, ref, up, flags_72, state.trace.global_flags };
 			float dt = float(vm.frame_ms()) * 0.001f;
 			if(m.read<int>(cam + 0x60) <= 1) {
-				// 0x485810: while moving, arriving at the fitted follow point
-				// restores the spare block and resumes the ordinary follow solve.
-				if(search.mode() == 1 && (search.globals & 0x10) && length(tracked_speed) > setting(0x58) && search.near(position, want)) {
-					search.finish();
-				}
 				want = search.follow(dt);
 				// Mode 2 may have changed the eye before mechanics runs.
 				position = search.position;
 			}
 			state.trace.waypoint = search.mode() == 1;
-		}
-		else if((flags_72 & 0x3000) || (m.u8(cam + 0x74) & 2))
-		{
-			m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) & ~12u);
 		}
 		state.trace.mode = m.read<int>(cam + 0x60);
 		// The obstruction handlers precede the swing handler in 0x485810.
@@ -1075,6 +1119,18 @@ namespace openrayman::game
 						state.swing = -2;
 				}
 			}
+		}
+
+		// 0x485B21 resets mode 5 before the common transition cleanup at 0x485B30.
+		if(two_targets)
+			m.write<int>(cam + 0x60, 0);
+		if((m.read<std::uint16_t>(block + 0x72) & 0x3000) || (m.u8(cam + 0x74) & 2) || m.read<int>(cam + 0x60) == 0)
+		{
+			for(unsigned at = 0x10; at <= 0x24; at += 4)
+				m.write<std::uint32_t>(cam + at, 0);
+			m.write<float>(cam + 0x64, 0);
+			m.write<float>(cam + 0x6C, 0);
+			m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) & ~8u);
 		}
 
 		m.write<std::uint8_t>(cam + 0x76, static_cast<std::uint8_t>(state.swing));
@@ -1247,11 +1303,15 @@ namespace openrayman::game
 				vec3 from = normalised(sub(state.look_at, position));
 				vec3 v2 = mul(to, 1.0f / dist);
 				vec3 axis = cross(from, v2);
-				float sine = length(axis);
-				if(sine > 1e-6f)
+				// 0x4407A0 returns pi and keeps the small cross product for opposed
+				// directions. 0x434070 rotates the old direction with that axis.
+				constexpr float axis_tolerance = 1e-5f; // 0x49C830
+				bool small_axis = std::ranges::all_of(axis, [](float c) { return std::fabs(c) < axis_tolerance; });
+				float cosine = dot(from, v2);
+				if(!small_axis || cosine < 0)
 				{
-					float angle = std::acos(std::max(-1.0f, std::min(1.0f, dot(from, v2))));
-					axis = mul(axis, 1.0f / sine);
+					float angle = small_axis ? pi : std::acos(std::clamp(cosine, -1.0f, 1.0f));
+					if(!small_axis) axis = normalised(axis);
 					// 0x433CD0: the turn a tick, bounded by a rate that builds on `carry_angle`.
 					float most = float(state.turn_speed * dt);
 					float step = std::min(angle, most);
@@ -1260,14 +1320,11 @@ namespace openrayman::game
 					if(!(state.flags & 8) && state.turn_ramp != 0)
 						step = std::min(step, most / state.turn_ramp + state.carry_angle);
 					if(angle < 0.001f) step = angle;
-					state.carry_angle = step;
 					// 0x433CD0 accepts sub-tolerance angles outright, but a zero
 					// allowed turn must retain the old direction (0x43405C).
 					if(angle >= 0.001f)
 						v2 = rotate_about(from, axis, step);
 				}
-				else
-					state.carry_angle = 0;
 				pos = sub(state.look_at, mul(v2, dist));
 			}
 		}
@@ -1294,35 +1351,44 @@ namespace openrayman::game
 			if(float radius = camera_radius(m, super_object); radius > 0)
 			{
 				vec3 contact{};
-				vec3 moved = world.slide_sphere(position, pos, radius, &contact);
+				bool wedged = false;
+				vec3 moved = world.slide_sphere(position, pos, radius, &contact, &wedged);
 				if(objects && !objects->empty())
 				{
 					vec3 object_contact{};
-					vec3 object_move = objects->slide_sphere(position, moved, radius, &object_contact);
+					bool object_wedged = false;
+					vec3 object_move = objects->slide_sphere(position, moved, radius, &object_contact, &object_wedged);
+					wedged |= object_wedged;
 					if(object_move != moved)
 					{
 						if(length(contact) == 0) contact = object_contact;
 						// Recheck scenery after sliding along an actor at a shared corner.
-						moved = world.slide_sphere(position, object_move, radius);
+						bool scenery_wedged = false;
+						moved = world.slide_sphere(position, object_move, radius, nullptr, &scenery_wedged);
+						wedged |= scenery_wedged;
 					}
 				}
-				if(moved != pos)
+				if(have_report && (moved != pos || wedged))
 				{
-					if(have_report)
-					{
-						// 0x434660: bit 1 distinguishes a head-on obstruction while
-						// travelling towards the aim point (0x49C710/0x49C714).
-						vec3 direction = normalised(sub(pos, position));
-						unsigned bits = m.u8(report + 0x168) & ~2u;
-						if(dot(direction, contact) < -0.7f && dot(direction, normalised(sub(state.aim, position))) > 0.7f) bits |= 2;
-						m.write<std::uint8_t>(report + 0x168, bits | 1);
-					}
-					pos = moved;
-					vec3 from = normalised(sub(state.look_at, position)), to = normalised(sub(state.look_at, pos));
-					state.carry_angle = std::acos(std::clamp(dot(from, to), -1.0f, 1.0f));
+					// 0x4349AE reads the look-at copied by 0x474420. 0x435388 also
+					// requests rescue if the sphere cannot slide past a repeated contact.
+					vec3 direction = normalised(sub(pos, position));
+					auto bits = std::uint8_t(m.u8(report + 0x168) & ~2u);
+					if(wedged || (dot(direction, contact) < -0.7f &&
+						dot(direction, normalised(sub(state.look_at, position))) > 0.7f)) bits |= 2;
+					m.write<std::uint8_t>(report + 0x168, bits | 1);
 				}
+				pos = moved;
 			}
 		}
+
+		// 0x43538F: carry the turn actually made, including smoothing on clear paths.
+		vec3 before = sub(state.look_at, position), after = sub(state.look_at, pos);
+		auto has_direction = [](const vec3& v) {
+			return std::ranges::any_of(v, [](float c) { return std::fabs(c) >= 0.001f; }); // 0x49C6F8
+		};
+		state.carry_angle = has_direction(before) && has_direction(after)
+			? std::atan2(length(cross(before, after)), dot(before, after)) : 0;
 
 		// 4. The aim point the camera looks at: the same kind of step towards the offset point
 		//    (0x434230..0x434380, 0x433B00 at 0x434314), unless the scripts take it from the camera's
