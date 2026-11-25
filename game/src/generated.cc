@@ -40,17 +40,19 @@ namespace openrayman::game
 	{
 		if(!model || !m.contains(model, actor_size))
 			return 0;
-		// A free slot, preferring one that held the same template (its memory fits as it is).
-		std::size_t index = m_slots.size();
+		// A free slot that held the same template (its memory fits as it is); else a new slot while
+		// there is room, so each template keeps its own blocks (the run-time heap has no free: taking
+		// another template's slot dropped its blocks for good); only when full a free slot of another.
+		std::size_t index = m_slots.size(), other = m_slots.size();
 		for(std::size_t i = 0; i < m_slots.size(); i++)
 		{
 			if(m_slots[i].creator)
 				continue;
-			if(index == m_slots.size() || m_slots[i].model == model)
-				index = i;
-			if(m_slots[i].model == model)
-				break;
+			if(m_slots[i].model == model) { index = i; break; }
+			if(other == m_slots.size()) other = i;
 		}
+		if(index == m_slots.size() && m_slots.size() >= capacity)
+			index = other;
 		if(index == m_slots.size())
 		{
 			if(m_slots.size() >= capacity)

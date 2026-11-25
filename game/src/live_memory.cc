@@ -1,3 +1,4 @@
+#include <iterator>
 #include <openrayman/game/live_memory.h>
 #include <openrayman/error.h>
 
@@ -26,7 +27,11 @@ namespace openrayman::game
 				r.data.resize(std::min(block->reserved_end - block->base, max_runtime_block));
 			if(r.data.empty())
 				continue;
-			if(auto next = m_regions.lower_bound(r.base); next != m_regions.end() && next->first < r.base + r.data.size())
+			// Neither the block after it may start inside it, nor may it start inside the one before.
+			const auto next = m_regions.lower_bound(r.base);
+			const bool into_next = next != m_regions.end() && next->first < r.base + r.data.size();
+			const bool into_previous = next != m_regions.begin() && std::prev(next)->first + std::prev(next)->second.data.size() > r.base;
+			if(into_next || into_previous)
 				throw format_error(std::format("block {} overlaps another block in memory", block->id.to_string()));
 			m_regions.emplace(r.base, std::move(r));
 		}

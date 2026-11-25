@@ -57,6 +57,10 @@ namespace openrayman
 
 	void sound_player::request(std::uint32_t id, std::uint32_t source, float gain, float pan, std::int32_t selector)
 	{
+		// Load the bank before taking the lock the audio callback shares: reading and parsing a bank
+		// from disk under it starved feed() (a crackle on a level's first sounds). m_banks is only
+		// used from the game thread.
+		bank(bnm_id::of(id).bank);
 		std::lock_guard lock(m_mutex);
 		auto key = bnm_id::of(id);
 		const auto* b = bank(key.bank);
@@ -104,6 +108,9 @@ namespace openrayman
 		}
 		if(resource->type == bnm_resource_type::sample)
 		{
+			// Skipping: only loops (ambience that belongs to after the scene) start.
+			if(m_skipping && resource->flag30 == 0)
+				return;
 			if(bnm_bank::is_external(*resource) || resource->data_format != bnm_data_format::pcm ||
 				resource->bits() != 16 || resource->channels() < 1 || resource->channels() > 2 || resource->rate == 0)
 				return;
@@ -287,11 +294,14 @@ namespace openrayman
 		std::lock_guard lock(m_mutex);
 		m_skip_serial = m_theme_serial;
 		m_cut_to_next = false;
+		m_skipping = true;
+		std::erase_if(m_voices, [](const voice& v) { return !v.loop; }); // the scene's lines stop with it
 	}
 
 	void sound_player::end_skip()
 	{
 		std::lock_guard lock(m_mutex);
+		m_skipping = false;
 		if(m_theme_serial == m_skip_serial) return; // the scene asked for no other music
 		if(m_loading_theme) m_cut_to_next = true; // still decoding: it starts when installed
 		else if(m_pending_theme)
@@ -309,7 +319,7 @@ namespace openrayman
 		{
 			const music_segment* segment = m_music_tail ? m_theme.tail.get() : m_theme.segments[m_music_index].get();
 			const double count = segment && segment->channels ? double(segment->samples.size() / segment->channels) : 0;
-			if(!segment || !segment->channels || m_music_position >= count)
+			if(!segment || !segment->channels || !segment->rate || m_music_position >= count)
 			{
 				next_music_segment();
 				continue;
@@ -459,7 +469,8 @@ namespace openrayman
 		else
 		{
 			if(m_pause_group > 1) --m_pause_group;
-			for(auto& v : m_voices) if(v.suspended <= m_pause_group) v.suspended = 0;
+			// Resume only the voices this level paused (tagged m_pause_group); outer pauses stay.
+			for(auto& v : m_voices) if(v.suspended >= m_pause_group) v.suspended = 0;
 		}
 	}
 
@@ -489,6 +500,11 @@ namespace openrayman
 			return;
 		auto& player = *static_cast<sound_player*>(self);
 		std::lock_guard lock(player.m_mutex);
+		for(auto& v : player.m_voices)
+		{
+			const auto factor = player.m_source_factors.find(v.source);
+			v.source_gain = factor == player.m_source_factors.end() ? 1.0f : float(std::clamp(factor->second, 0, 127)) / 127.0f;
+		}
 		std::size_t frames = (static_cast<std::size_t>(additional) + 3) / 4;
 		std::vector<std::int16_t> output(frames * 2);
 		for(std::size_t frame = 0; frame < frames; ++frame)
@@ -539,14 +555,13 @@ namespace openrayman
 				}
 				std::size_t a = static_cast<std::size_t>(v.position);
 				std::size_t b = a + 1 < count ? a + 1 : (v.loop ? 0 : a);
+				const float source_gain = v.source_gain;
 				float fraction = static_cast<float>(v.position - a);
 				for(unsigned channel = 0; channel < 2; ++channel)
 				{
 					unsigned input = v.channels == 1 ? 0 : channel;
 					float sample = v.samples[a * v.channels + input] * (1 - fraction) + v.samples[b * v.channels + input] * fraction;
 					float balance = channel == 0 ? 1 - std::max(0.0f, v.pan) : 1 + std::min(0.0f, v.pan);
-					auto factor = player.m_source_factors.find(v.source);
-					float source_gain = factor == player.m_source_factors.end() ? 1.0f : float(std::clamp(factor->second, 0, 127)) / 127.0f;
 					mix[channel] += sample * v.volume * v.gain * balance * effects_gain * player.m_effects_gain * source_gain;
 				}
 				v.position += v.step;

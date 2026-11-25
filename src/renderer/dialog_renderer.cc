@@ -101,7 +101,10 @@ namespace openrayman
 
 	texture_handle dialog_renderer::texture_for(const texture_info& info)
 	{
-		auto [it, inserted] = m_textures.try_emplace(info.cnt_path());
+		// Keyed by what decode() bakes in too: the same .gf with another colour key or additive flag
+		// is another texture.
+		const auto key = std::format("{}|{:x}|{:x}", info.cnt_path(), info.flags & (texture_flag::color_key | texture_flag::additive), info.color_key);
+		auto [it, inserted] = m_textures.try_emplace(key);
 		if(!inserted) return it->second;
 		if(auto image = decode(info))
 			it->second = m_device.create_texture({image->width, image->height, image->rgba},

@@ -345,7 +345,9 @@ namespace openrayman
 				continue;
 			const bool authored_alpha = actor_transparent == false && part.opacity != 0xFF;
 			bool transparent = actor_transparent.value_or(false) || authored_alpha;
-			float level = authored_alpha ? part.opacity / 255.0f : alpha_level;
+			// The actor's alpha only when the actor itself is see-through: an opaque actor's +0x38 can be 0,
+			// and a part made transparent by procedure 14 alone (no 16) would vanish; it keeps its own.
+			float level = actor_transparent.value_or(false) ? alpha_level : part.opacity / 255.0f;
 			if(auto draw = draws.parts.find(part.id); draw != draws.parts.end())
 			{
 				transparent = draw->second.transparent.value_or(transparent);

@@ -182,13 +182,9 @@ namespace openrayman::game
 				return c.vm.skip(c.args);
 			value character; argument(c, character);
 			text->insert(text->begin() + at, char(character.word()));
-			if(dest.type == value_type::id) store(c.vm, state, dest, *text);
-			else if(dest.type == value_type::text && c.vm.memory().contains(dest.word(), text->size() + 1))
-			{
-				auto bytes = c.vm.memory().span(dest.word(), text->size() + 1);
-				std::copy(text->begin(), text->end(), reinterpret_cast<char*>(bytes.data()));
-				bytes[text->size()] = std::byte{};
-			}
+			// Through store(), like every other write: a text in the level's memory can't grow past its
+			// terminator (the byte after it belongs to something else), so there the insert is dropped.
+			store(c.vm, state, dest, *text);
 			return c.args;
 		}
 

@@ -61,6 +61,7 @@ namespace openrayman
 			float pan = 0;
 			bool loop = false;
 			unsigned suspended = 0;
+			float source_gain = 1; // its actor's volume factor, looked up once per feed() call
 		};
 
 		struct music_segment
@@ -124,6 +125,9 @@ namespace openrayman
 		bool m_music_tail = false, m_music_log = false;
 		bool m_cut_to_next = false;
 		std::uint64_t m_skip_serial = 0;
+		// A cutscene skip runs: one-shot samples (voices, effects) aren't started, or the minutes of
+		// scene they belong to would all sound at once when the volume comes back (card 187).
+		bool m_skipping = false;
 		// The loader thread and its one waiting job (a newer request replaces it); the serial drops
 		// themes that a stop or a newer request made stale while they were decoding.
 		std::thread m_loader;

@@ -36,7 +36,8 @@ layout(location = 7) flat out float v_culled;
 void main()
 {
 	vec4 world = u_model * vec4(a_position, 1.0);
-	vec3 normal = normalize(mat3(u_model) * a_normal);
+	vec3 normal = mat3(u_model) * a_normal;
+	normal = dot(normal, normal) > 1e-12 ? normalize(normal) : vec3(0.0); // a zero normal: no N.L light, not NaN
 	if(u_lighting == 3)
 		v_light = vec4(1.0);
 	else if(u_lighting == 4)

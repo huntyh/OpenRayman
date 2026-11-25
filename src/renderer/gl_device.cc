@@ -458,6 +458,9 @@ namespace openrayman
 			glGenerateMipmap(GL_TEXTURE_2D);
 		for(std::size_t i = 0; i < mips.size(); ++i)
 			upload_rgba8(GLint(i + 1), mips[i]);
+		// A supplied chain may stop before 1x1: without this GL calls the texture incomplete (black);
+		// Vulkan likewise samples only the levels given (maxLod).
+		if(!mips.empty()) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, GLint(mips.size()));
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, trilinear ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, sampler.mag == texture_mag_filter::linear ? GL_LINEAR : GL_NEAREST);
 		if(sampler.anisotropic && m_anisotropy > 1.0f)
