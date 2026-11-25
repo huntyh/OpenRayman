@@ -353,6 +353,12 @@ namespace openrayman::game
 		return true;
 	}
 
+	void forget_animation_events(std::uint32_t data)
+	{
+		event_gates().erase(data);
+		leaving_sounds().erase(data);
+	}
+
 	std::size_t install_level_events(live_memory& m, const animation_bank& bank)
 	{
 		// A new level: no countdowns or leaving sounds carry over (the addresses repeat on a reload).
@@ -433,6 +439,13 @@ namespace openrayman::game
 				play_events(m, data, 0, false, point, sound);
 				return;
 			}
+			else if(after == s)
+				// 0x40E9E0: a state that follows itself starts over, its passes counted again.
+				m.write<std::uint8_t>(data + data_3d::loops, m.u8(s + state::repeats));
+			// Another pass starts: our +0x8E marked the end of the one before (for conditions 77 and
+			// 106); left set, the check at the top froze the last pass on its first frame once no pass
+			// was left (0x40E9E0 clears it whenever a pass or state starts).
+			m.write<std::uint8_t>(data + data_3d::finished, 0);
 			// Loop: keep the time past the end.
 			std::uint32_t length = std::uint32_t(frames) * 1000 / rate;
 			elapsed = length ? elapsed % length : 0;
@@ -455,8 +468,15 @@ namespace openrayman::game
 		m.write<std::uint32_t>(data + data_3d::elapsed, rate ? std::uint32_t(frame) * 1000 / rate : 0);
 		m.write<std::uint8_t>(data + data_3d::finished, 0);
 		m.write<std::uint8_t>(data + data_3d::reached_end, 0);
-		m.write<std::uint8_t>(data + data_3d::event_cursor, 0);
-		play_events(m, data, std::uint32_t(frame), false, {}, {});
+		// 0x40FD30 sets the last event frame (+0xC8) to frame - 1: the events before the new frame are
+		// passed over, not fired (walking them counted their sound gates down and armed their markers
+		// with no point). The ones at the frame fire on the next update.
+		std::uint8_t cursor = 0;
+		const std::uint32_t reference = s ? m.u32(s + state::animation) : 0;
+		if(const std::uint32_t events = reference ? m.u32(reference + reference_events) : 0)
+			for(const std::uint8_t total = m.u8(reference + reference_event_count);
+				cursor < total && m.read<std::uint16_t>(events + cursor * event_size + event_frame) < std::uint32_t(frame); ++cursor) {}
+		m.write<std::uint8_t>(data + data_3d::event_cursor, cursor);
 	}
 
 	void set_playback_rate(live_memory& m, std::uint32_t data, std::uint8_t rate)

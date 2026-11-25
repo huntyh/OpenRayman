@@ -7,6 +7,8 @@ namespace openrayman::game
 {
 	float particles::random(float from, float to)
 	{
+		// A script's negative number turns a range around (kinds 45, 46, 55); the distribution needs from <= to.
+		if(from > to) std::swap(from, to);
 		return std::uniform_real_distribution<float>(from, to)(m_random);
 	}
 
@@ -647,21 +649,22 @@ namespace openrayman::game
 				continue;
 			float x0 = bar.first[0], y0 = bar.first[1], x1 = bar.second[0], y1 = bar.second[1];
 			float a = float(bar.alpha);
+			const float fill = std::clamp(float(bar.fill), 0.0f, 100.0f); // a script value past 0..100 drew outside the bar
 			auto image = [&](float ax, float ay, float bx, float by, std::uint32_t material) {
 				if(material) out.push_back({ vec3{ ax, ay, 0 }, vec3{ bx, by, a }, material, bar.slot, 0, bar.owner, true });
 			};
 			if(x1 - x0 <= y1 - y0)
 			{
 				// Taller than wide: fills up from the bottom.
-				float top = y1 - (y1 - y0) * bar.fill * 0.01f;
+				float top = y1 - (y1 - y0) * fill * 0.01f;
 				image(x0, top, x1, y1, bar.material);
-				if(bar.fill < 100) image(x0, y0, x1, top, bar.track);
+				if(fill < 100) image(x0, y0, x1, top, bar.track);
 			}
 			else
 			{
-				float right = x0 + (x1 - x0) * bar.fill * 0.01f;
+				float right = x0 + (x1 - x0) * fill * 0.01f;
 				image(x0, y0, right, y1, bar.material);
-				if(bar.fill < 100) image(right, y0, x1, y1, bar.track);
+				if(fill < 100) image(right, y0, x1, y1, bar.track);
 			}
 		}
 		return out;

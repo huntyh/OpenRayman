@@ -89,7 +89,7 @@ namespace openrayman::game
 		void set_water_materials(std::uint32_t drops, std::uint32_t foam) { m_drop_material = drops; m_foam_material = foam; } // Visual improvements: drops and foam on running ripples (card 53)
 		// A kind-163 beam (flags 0x60000000): the exe draws it as a ribbon between `position` and
 		// `end` instead of a camera-facing square (0x460A10 case 0x60000000).
-		static bool is_segment(const particle& p) { return (p.flags & 0x60000000) == 0x60000000; }
+		static bool is_segment(const particle& p) { return (p.flags & 0xF0000000) == 0x60000000; } // draw mode 6 (top nibble), not 7, 0xE, 0xF
 		// One tick: moves and fades every particle, and drops those that are done.
 		void update(double now, double seconds);
 		// Kind 110 is consumed by a draw (0x460A10), independent of game time.

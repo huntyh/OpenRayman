@@ -82,6 +82,9 @@ namespace openrayman::game
 	void set_playback_rate(live_memory& memory, std::uint32_t data, std::uint8_t rate);
 	// 0x40FD30: choose a frame of the current animation; -32768 chooses at random.
 	void seek_animation(live_memory& memory, std::uint32_t data, std::int32_t frame);
+	// Forgets one 3D data's event countdowns and queued leaving sounds: a generated actor reusing a
+	// slot's memory starts with its own, not the previous actor's.
+	void forget_animation_events(std::uint32_t data);
 
 	// Where a super object is in the world as the game keeps it (its global transform, +0x24), or
 	// nothing if it has none.

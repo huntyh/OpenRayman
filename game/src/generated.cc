@@ -100,6 +100,7 @@ namespace openrayman::game
 		if(std::uint32_t from = m.u32(model + 0x00))
 		{
 			std::uint32_t data = copy(from, data_3d_size);
+			forget_animation_events(data); // the slot's last actor may have left countdowns and sounds here
 			for(std::uint32_t off : { 0x90u, 0x98u, 0x9Cu, 0xB8u })
 				m.write<std::uint32_t>(data + off, 0);
 			m.write<std::uint16_t>(data + 0x82, 0);

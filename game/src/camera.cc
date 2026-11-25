@@ -333,7 +333,8 @@ namespace openrayman::game
 			vec3 flat = normalised(sub(ref, mul(normal, dot(ref, normal))));
 			if(length(flat) < 0.5f) return pitch;
 			float tilt = (std::acos(std::clamp(flat[2], -1.0f, 1.0f)) - pi / 2) * dot(mul(back, -1), flat);
-			float centre = m.u8(cam + 0x75) & 2 ? m.f32(m.u32(cam + 8) + 0x30) : pitch;
+			const std::uint32_t spare = m.u8(cam + 0x75) & 2 ? m.u32(cam + 8) : 0; // the saved block, when there is one
+			float centre = spare && m.contains(spare + 0x30, 4) ? m.f32(spare + 0x30) : pitch;
 			if(centre * tilt >= 0) {
 				if(std::fabs(tilt) < std::fabs(centre)) return pitch;
 				tilt -= centre;
