@@ -54,6 +54,12 @@ scene goes quiet and Rayman should regain control in the cell with Globox, with 
 music, not the scene's. Repeat with `--level Learn_10 --start intro` and check that control returns
 in the woods. Switch **Options → Game → Cutscene skip** off to disable the prompt.
 
+### When the game freezes
+
+If the game stops responding for more than 3 seconds, it writes a line to `hangs.txt` next to
+`openrayman.exe`: which part of the frame it was in, which actor, the level and the tick. It adds
+another line if the game recovers. Mention or paste that file when you report a freeze.
+
 ### F10: record just the moment something goes wrong
 
 While the game runs (playing or flying), press **F10** to start a debug recording and **F10** again to
