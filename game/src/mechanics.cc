@@ -62,6 +62,11 @@ namespace openrayman::game
 		constexpr float hang_height = 2.34f;
 		constexpr float wall_touch = 0.05f; // how near a wall counts as touching it
 		constexpr float grip_height = 0.9f, grip_reach = 0.45f;
+		// Rayman must face a vine to report it as his wall: the cosine between its normal and his back
+		// (+Y; forward is -Y). The real game's grabs on the Learn_31 tree vine all came at 0.51 or more
+		// (H:/r2export/live/vine_jump/real.txt): its wall zones sit at his front, so the vine behind him
+		// after a jump-off isn't touched. Ours tests a sphere round his middle (user, 2026-11-25).
+		constexpr float vine_facing = 0.4f;
 		constexpr float floor_normal = 0.5f; // cos 60°, the support limit of 0x43A260
 
 		using vec = std::array<float, 3>;
@@ -1851,6 +1856,14 @@ namespace openrayman::game
 				wall_contact = hit;
 				wall_normal = { touch[0] / length, touch[1] / length, 0 };
 			}
+			// A vine Rayman isn't facing (just after jumping off it, turning away) isn't his wall;
+			// otherwise the jump's grab test (macro 29, after 80 ms) catches it again.
+			if(!holding && !climbing && vm && super_object == vm->main_actor() && wall_normal != vec{}
+				&& (material_flags(m, wall_contact.material) & climbable_wall) && vdot(wall_normal, axes[1]) < vine_facing)
+			{
+				wall_normal = {};
+				wall_contact = {};
+			}
 			if(wall_normal == vec{})
 			{
 				// Rayman's scripts read slot 2 before selecting the wall-hold resolver.
@@ -1859,7 +1872,7 @@ namespace openrayman::game
 				{
 					const vec grip_centre = vadd(target, vmul(axes[2], grip_height));
 					const auto holdable = [&](const world_collision::segment_hit& s) {
-						return std::abs(s.normal[2]) < floor_normal && vdot(s.normal, axes[1]) >= -0.707f;
+						return std::abs(s.normal[2]) < floor_normal && vdot(s.normal, axes[1]) >= vine_facing;
 					};
 					if(auto grip = world.sphere_touch(grip_centre, radius + grip_reach, climbable_wall, holdable))
 						wall_grip = world_collision::wall_hit{ grip->point, grip->normal, grip->material };
