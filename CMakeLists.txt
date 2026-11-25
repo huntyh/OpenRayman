@@ -9,6 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(OPENRAYMAN_BUILD_ENGINE "Build the openrayman engine executable" ON)
 option(OPENRAYMAN_BUILD_TOOLS "Build the ortool command line tool" ON)
 option(OPENRAYMAN_BUILD_TESTS "Build the unit tests" ON)
+option(OPENRAYMAN_VULKAN "Build the experimental Vulkan renderer (card 180); GL stays the default" OFF)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
