@@ -277,6 +277,15 @@ TEST_CASE("real data: scripted new game saves successfully and registered fields
 	CHECK(restored.eval(learn_header.main_actor->address(), script, result) == script + 16);
 	CHECK(result.as_int() == 0);
 	CHECK_FALSE(session->error.empty());
+	// 92 deletes the slot its argument names also when the Menu's (row + 1) + page * 5 arrives as
+	// a real (the user's "save slot does not exist", 2026-11-25).
+	REQUIRE(std::filesystem::exists(root / "Slot1/General.sav"));
+	restored_memory.write<std::uint32_t>(script, 92);
+	restored_memory.write<float>(script + 8, 1.0f);
+	restored_memory.write<std::uint8_t>(script + 15, std::uint8_t(node_type::real));
+	CHECK(restored.eval(learn_header.main_actor->address(), script, result) == script + 16);
+	CHECK(result.as_int() == 1);
+	CHECK_FALSE(std::filesystem::exists(root / "Slot1/General.sav"));
 	std::filesystem::remove_all(root);
 }
 

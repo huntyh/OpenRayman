@@ -583,7 +583,11 @@ namespace openrayman::game
 		// 92 (0x47D830 case 0x5C -> 0x410FF0/0x4083D0): delete a slot.
 		vm.on_function(92, [=](call& c, value& out) {
 			value arg; c.args = c.vm.eval(c.self, c.args, arg);
-			unsigned slot = arg.word() ? arg.word() : 1;
+			// The Menu computes the slot as (row + 1) + page * 5, which can arrive as a real: read the
+			// value, not the raw word (a real 1.0 read as bits named slot 1065353216, "does not exist",
+			// user 2026-11-25). 0 still means the first slot.
+			const int asked = arg.as_int();
+			unsigned slot = asked > 0 ? unsigned(asked) : 1;
 			out = value::integer(0);
 			if(slot < 1 || slot > max_save_slots) return c.args;
 			try
