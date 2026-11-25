@@ -74,7 +74,7 @@ namespace openrayman
 		void set_level_lights(const level_light_parameters& lights) const override;
 
 		drawable_extent drawable_size() const override;
-		drawable_extent begin_frame(int scene_samples) override;
+		drawable_extent begin_frame(std::optional<int> scene_samples) override;
 		bool multisampled_scene() const override { return m_scene_active; }
 		void resolve_scene() override;
 		void clear_frame(float red, float green, float blue) override;

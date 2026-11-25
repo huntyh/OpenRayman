@@ -72,6 +72,10 @@
 #include <set>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace fs = std::filesystem;
 using namespace openrayman;
@@ -241,7 +245,7 @@ namespace
 
 		Uint64 last_title_update = 0;
 
-		// --screenshot <file>: render one frame, save it as BMP and quit. Used for smoke tests.
+		// --screenshot <file|->: render one frame as BMP and quit. "-" streams RGBA to stdout.
 		std::optional<fs::path> screenshot;
 		int benchmark_frames = 1; // Frozen screenshot frames; finish naturally, without killing a process.
 		std::optional<fs::path> snapshot;
@@ -2855,6 +2859,28 @@ namespace
 		SDL_ShowOpenFolderDialog(&folder_picked, &a, a.window(), nullptr, false);
 	}
 
+	// A seekable stream lets SDL write the BMP headers before sending it through a pipe.
+	bool write_capture_stdout(SDL_Surface* surface)
+	{
+		auto* stream = SDL_IOFromDynamicMem();
+		if(!stream) return false;
+		bool saved = SDL_SaveBMP_IO(surface, stream, false);
+		if(saved)
+		{
+			const auto size = SDL_GetIOSize(stream);
+			const auto* bytes = SDL_GetPointerProperty(SDL_GetIOProperties(stream),
+				SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER, nullptr);
+#ifdef _WIN32
+			saved = _setmode(_fileno(stdout), _O_BINARY) != -1;
+#endif
+			saved = saved && size > 0 && bytes && std::fwrite(bytes, 1, std::size_t(size), stdout) == std::size_t(size)
+				&& std::fflush(stdout) == 0;
+			if(!saved) SDL_SetError("Could not write BMP to standard output");
+		}
+		SDL_CloseIO(stream);
+		return saved;
+	}
+
 	void make_capture_opaque(SDL_Surface& surface)
 	{
 		// The window shows colour only, regardless of the alpha that each pass wrote.
@@ -2894,7 +2920,7 @@ namespace
 				a.recording.frames << block;
 		}
 		const bool level_view = a.game && a.mode == app::view::level;
-		const auto size = a.device->begin_frame(level_view ? a.options.antialiasing : 0);
+		const auto size = a.device->begin_frame(level_view ? std::optional(a.options.antialiasing) : std::nullopt);
 		const auto [w, h] = size;
 		if(w <= 0 || h <= 0) return false;
 		// What the level view shows: the fly camera normally, and while the scripts run the game's own
@@ -3169,9 +3195,15 @@ namespace
 		if(screenshot && a.benchmark_frames <= 1)
 		{
 			SDL_Surface* surface = a.device->read_rgba8(size);
-			if(surface)
+			bool saved = false;
+			if(surface && *screenshot == "-")
+				saved = write_capture_stdout(surface);
+			else if(surface)
+			{
 				make_capture_opaque(*surface);
-			if(!surface || !SDL_SaveBMP(surface, screenshot->string().c_str()))
+				saved = SDL_SaveBMP(surface, screenshot->string().c_str());
+			}
+			if(!saved)
 				SDL_Log("Could not save screenshot: %s", SDL_GetError());
 			SDL_DestroySurface(surface);
 		}

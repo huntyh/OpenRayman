@@ -487,3 +487,40 @@ less host-visible memory and drivers on other platforms still need validation.
 These dependency licenses fit the engine's GPLv3 distribution with their notices retained. Record pinned versions and notices in `THIRD_PARTY_LICENSES.md` if the prototype adds them. [Apache Software Foundation on GPLv3 compatibility](https://www.apache.org/licenses/GPL-compatibility.html)
 
 The largest risks are preserving blending and colour encoding, matching depth and winding for shadows/sky, streaming without overwriting data still in use, and driver/lifecycle variation on Android. Time pipeline creation and upload churn on mobile. Allocate descriptors and streamed data from reusable pools, and keep validation and the GL screenshot suite available while bringing up Vulkan. Select the Vulkan version and optional features after measuring the intended devices. Keep HDR and modern lighting under #48 after the SDR baseline is working.
+
+### SDR reference for the HDR work (card #191)
+
+The RGBA8 check requires Pillow and a release build with Vulkan enabled. Use a local
+manifest for each GPU and driver. The check renders Learn_10's waterfall, tablet and
+Lums, Jail_10's intro clouds, the Menu's main screen and Jail_10's animated title
+logo at both aspect ratios, and a loading preview. Level scenes use MSAA Off and 2x.
+Loading uses the single-sample 2D pass. The script reports the effective MSAA and
+rejects a Vulkan run that fell back to GL.
+
+```powershell
+$work = 'H:\r2export\research\hdr\work'
+python tools/renderer_baseline.py --sdr --manifest "$work\baseline.txt"
+python tools/renderer_baseline.py --sdr --check "$work\baseline.txt" --manifest "$work\repeat.txt"
+```
+
+Add `--output "$work\captures"` to retain BMPs outside the worktree. Without
+`--output`, the engine streams the screenshot through `--screenshot -` and
+the script hashes its decoded RGBA8 bytes in memory. This stream preserves the
+readback alpha. Ordinary screenshot files still force opaque alpha for viewing.
+
+### Vulkan float scene on an SDR display (card #192)
+
+Set `OPENRAYMAN_HDR=1` and use `--renderer vulkan` to render the level into
+RGBA16F. The resolve and fixed-exposure luminance shoulder run before the SDR
+overlays. The scene uses its existing RGB values and blend modes. The shoulder
+starts at luminance 0.8 and rolls off existing bright values as well as overbright
+blends. OpenGL ignores the switch. Vulkan logs an SDR fallback if it cannot set
+up the float target, including when the requested float MSAA is unavailable.
+
+```powershell
+$env:OPENRAYMAN_HDR = '1'
+.\build\windows-release\bin\openrayman.exe --game 'F:\Games\Rayman 2' --renderer vulkan --level Learn_10 --camera '-100,280.4,-12.6,169,-2.1' --place '-100,280.4,-13.4,0@12' --time 12.3 --window-size 1280x720 --antialiasing 2 --screenshot "$work\hdr-vulkan-learn10_lum_river-msaa2.bmp"
+```
+
+Run the SDR check against the original local manifest after renderer changes.
+The check removes inherited OpenRayman switches, including `OPENRAYMAN_HDR`.

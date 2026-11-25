@@ -215,8 +215,9 @@ namespace openrayman
 		SDL_Log("MSAA: requested %dx, using %d samples (%dx%d)", requested, effective, size.width, size.height);
 	}
 
-	drawable_extent gl_device::begin_frame(int scene_samples)
+	drawable_extent gl_device::begin_frame(std::optional<int> level_samples)
 	{
+		const int scene_samples = level_samples.value_or(0);
 		m_bound_pipeline = {};
 		const auto size = drawable_size();
 		if(size.width > 0 && size.height > 0)

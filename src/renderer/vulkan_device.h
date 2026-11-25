@@ -26,7 +26,7 @@ namespace openrayman
 		void set_dialog_sampler() const override {}
 		void draw(int first_vertex, int count) const override;
 		drawable_extent drawable_size() const override;
-		drawable_extent begin_frame(int scene_samples) override;
+		drawable_extent begin_frame(std::optional<int> scene_samples) override;
 		void resolve_scene() override;
 		void clear_frame(float red, float green, float blue) override;
 		void clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue) override;

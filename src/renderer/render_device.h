@@ -7,6 +7,7 @@
 #include <SDL3/SDL_video.h>
 #include <glm/glm.hpp>
 #include <chrono>
+#include <optional>
 #include <stdexcept>
 
 struct SDL_Surface;
@@ -39,7 +40,8 @@ namespace openrayman
 		virtual void set_dialog_sampler() const = 0;
 		virtual void draw(int first_vertex, int count) const = 0;
 		virtual drawable_extent drawable_size() const = 0;
-		virtual drawable_extent begin_frame(int scene_samples) = 0;
+		// A level passes its requested sample count (0 for off). A 2D-only frame passes nullopt.
+		virtual drawable_extent begin_frame(std::optional<int> scene_samples) = 0;
 		virtual void resolve_scene() = 0;
 		virtual void clear_frame(float red, float green, float blue) = 0;
 		virtual void clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue) = 0;
