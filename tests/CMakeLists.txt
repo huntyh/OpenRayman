@@ -71,3 +71,6 @@ set_tests_properties(ortool_bast_20_timed_lums PROPERTIES SKIP_REGULAR_EXPRESSIO
 add_test(NAME ortool_jail_20_fan_scale
 	COMMAND ${CMAKE_COMMAND} -DORTOOL=$<TARGET_FILE:ortool> -P ${CMAKE_CURRENT_SOURCE_DIR}/ortool_fan_scale.cmake)
 set_tests_properties(ortool_jail_20_fan_scale PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")
+add_test(NAME ortool_next_levels_handlers
+	COMMAND ${CMAKE_COMMAND} -DORTOOL=$<TARGET_FILE:ortool> -P ${CMAKE_CURRENT_SOURCE_DIR}/ortool_next_levels_handlers.cmake)
+set_tests_properties(ortool_next_levels_handlers PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")
