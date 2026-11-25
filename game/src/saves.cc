@@ -602,7 +602,9 @@ namespace openrayman::game
 				};
 				auto dest = path(slot);
 				check(dest);
-				if(!fs::exists(dest / "General.sav")) throw format_error("save slot does not exist");
+				if(!fs::exists(dest / "General.sav"))
+					throw format_error(std::format("save slot {} does not exist (delete argument type {}, word 0x{:08X}, row var17 {}, page var31 {})",
+						slot, unsigned(arg.type), arg.word(), c.vm.get_variable(c.self, 17).as_int(), c.vm.get_variable(c.self, 31).as_float()));
 				unsigned last = slot;
 				for(unsigned i = slot + 1; i <= max_save_slots; ++i)
 				{

@@ -205,3 +205,39 @@ TEST_CASE("real data: a failed Delete shows the game's error and Enter goes back
 	CHECK_FALSE(session->confirmation);
 	std::filesystem::remove_all(root);
 }
+
+TEST_CASE("real data: Delete removes the chosen save among six, with one loaded")
+{
+	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+	auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
+	game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
+	game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
+	auto root=std::filesystem::temp_directory_path()/("openrayman-delete-six-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
+	const char* names[]={"RAY","AAA","8AA","9AA","98C","TES"};
+	for(unsigned i=0;i<6;++i) game::write_save_slot(root,*dir,i+1,{}, {}, names[i],0);
+	auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
+	session->slot=1;
+	std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
+	vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); const auto controller=tree.node(6).at.address();
+	game::menu_back_entry back; game::install_menu_back_routing(vm,keys,controller);
+	vm.before_think=[&](std::uint32_t actor) {return actor==controller && back.update(vm,keys,controller);};
+	bool asked=false;
+	for(int tick=0;tick<2600;++tick) {
+		if(tick==550) { REQUIRE(game::script_menu_entry(vm,controller,2,false)); game::select_script_menu_entry(vm,controller,2,false); }
+		if(!asked && session->confirmation) {
+			asked=true;
+			INFO("row var17 ",vm.get_variable(controller,17).as_int()," page var31 type ",vm.get_variable(controller,31).type," word ",vm.get_variable(controller,31).word());
+			game::update_save_ui(*session,root,false,false,false); session->confirmation_choice=true;
+			game::update_save_ui(*session,root,false,false,true);
+		}
+		const bool enter=tick==240 || tick==600 || (!asked && tick>=700 && tick%100==0);
+		keys.set_key(0x1c,enter); keys.step();
+		game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
+	}
+	INFO("error: ",session->error);
+	CHECK(asked);
+	CHECK(session->error.empty());
+	unsigned left=0; for(unsigned i=1;i<=6;++i) left+=std::filesystem::exists(root/("Slot"+std::to_string(i))/"General.sav");
+	CHECK(left==5);
+	std::filesystem::remove_all(root);
+}
