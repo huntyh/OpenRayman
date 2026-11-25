@@ -249,6 +249,10 @@ Behaviour 1 calls 431, 94, 216 and 90; success displays text **0x183**, and beha
 waits for Enter before restoring the clock, screen-object stack and world. Menu node 6 uses
 the same success text after name confirmation. These original branches now run.
 
+Ours: after a successful Load (function 91) the Menu shows text **0x184**, "the game has been loaded
+successfully", and behaviour 15 waits for Enter before `procedure_87`. OpenRayman hides that text and
+answers the Enter test once behaviour 15 runs, so the game starts at once (user, 2026-11-25).
+
 ## Optional autosave (card 40, ours)
 
 Ours: the first new-game success text (0x183) is replaced by **Enable autosave?** (a replaced text takes its slot as an empty string, so the name screen's text doesn't stay behind). Yes then shows the saving Lum with a short explanation until Enter. Left/right selects Yes/No

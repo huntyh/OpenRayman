@@ -38,6 +38,8 @@ namespace openrayman::game
 		std::map<std::string, std::vector<std::byte>> levels;
 		// Function 91 loaded a slot: its level files replace this run's progress at the next level change.
 		bool loaded = false;
+		// Ours: the Menu actor whose "game loaded successfully" (0x184) is hidden and acknowledged for the player.
+		std::uint32_t loaded_actor = 0, loaded_behaviour = 0;
 	};
 	// Autosave is chosen per save slot: autosave_SlotN.txt beside the slot folders (a save replaces
 	// the slot folder itself, so the choice lives next to it).

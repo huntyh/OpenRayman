@@ -589,7 +589,9 @@ namespace openrayman::game
 		const auto state = it == systems.end() ? nullptr : it->second.lock();
 		if(!state) return false;
 		for(const auto& [actor, page] : state->actors)
-			if(!page.visible.text.empty() && !vm.removed(actor) && page.event == 9 && page.cursor >= page.visible.prepared.size())
+			// Stopped on a /E9: (the blue arrow), also between the pages of one long string: a
+			// conversation can hold several pages, so the end of the text is no condition (user, 2026-11-25).
+			if(!page.visible.text.empty() && !vm.removed(actor) && page.event == 9)
 				return true;
 		return false;
 	}

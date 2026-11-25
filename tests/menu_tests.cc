@@ -147,3 +147,24 @@ TEST_CASE("real data: Load and Delete Back return through the same branch as Esc
 		}
 	}
 }
+
+TEST_CASE("real data: the Menu's 'game loaded successfully' is skipped and its Enter pressed for the player")
+{
+	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+	auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
+	game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
+	game::register_handlers(vm);
+	auto root=std::filesystem::temp_directory_path()/("openrayman-loaded-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
+	auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
+	const auto controller=tree.node(6).at.address();
+	const auto confirm=read_input_actions(files).first.address()+9*input_action_size;
+	// Menu behaviour 10/12 shows text 0x184 after function 91, then behaviour 15 waits for Enter.
+	CHECK(vm.on_screen_text(controller,game::value::of(game::value_type::id,0x184)));
+	CHECK_FALSE(vm.on_input_condition(controller,45,confirm).has_value()); // the showing behaviour isn't answered
+	const auto mind=memory.u32(memory.u32(memory.u32(controller+4)+0xC));
+	const auto intelligence=memory.u32(mind+4);
+	memory.write<std::uint32_t>(intelligence+8,memory.u32(intelligence+8)+12); // behaviour 15 now runs
+	CHECK(vm.on_input_condition(controller,45,confirm)==std::optional<bool>(true));
+	CHECK_FALSE(vm.on_input_condition(controller,45,confirm).has_value()); // once
+	std::filesystem::remove_all(root);
+}

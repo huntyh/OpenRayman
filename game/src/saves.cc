@@ -453,6 +453,14 @@ namespace openrayman::game
 				if(hall_question) vm.set_variable(actor, 7, value::integer(1));
 				return true;
 			}
+			// Ours: "The game has been loaded successfully / press Enter" (0x184, Menu behaviour 15) is
+			// skipped; its Enter is pressed for the player on the next check (user, 2026-11-25).
+			if(id == 0x184 && level == "Menu")
+			{
+				session->loaded_actor = actor;
+				session->loaded_behaviour = current_behaviour(actor);
+				return true;
+			}
 			if(id == 0x183)
 			{
 				if(session->automatic_actor == actor) { session->automatic_saved = true; return true; }
@@ -513,6 +521,12 @@ namespace openrayman::game
 				return false;
 			}
 			if((session->question || session->explaining) && actor == session->question_actor) return false;
+			if(session->loaded_actor == actor && condition == 45 && action == confirm_action
+				&& current_behaviour(actor) != session->loaded_behaviour) // once behaviour 15 waits
+			{
+				session->loaded_actor = 0;
+				return true;
+			}
 			if(session->automatic_actor == actor && condition == 45 && action == confirm_action)
 			{
 				if(session->automatic_saved) session->automatic_actor = 0;
