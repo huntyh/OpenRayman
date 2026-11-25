@@ -583,6 +583,17 @@ namespace openrayman::game
 		return showing ? dialog_page::showing : dialog_page::absent;
 	}
 
+	bool dialog_waiting(interpreter& vm)
+	{
+		const auto it = systems.find(&vm);
+		const auto state = it == systems.end() ? nullptr : it->second.lock();
+		if(!state) return false;
+		for(const auto& [actor, page] : state->actors)
+			if(!page.visible.text.empty() && !vm.removed(actor) && page.event == 9 && page.cursor >= page.visible.prepared.size())
+				return true;
+		return false;
+	}
+
 	std::vector<dialog_text> visible_dialogs(interpreter& vm)
 	{
 		std::vector<dialog_text> result;
