@@ -23,6 +23,9 @@ TEST_CASE("Rumble detects changes and gives death precedence")
 	CHECK_FALSE(detect_rumble(healthy, {13, false, 7, 1}, 0));
 	CHECK_FALSE(detect_rumble({12, false, 7, 0}, healthy, 0)); // chapter initialized
 	CHECK_FALSE(detect_rumble(healthy, {12, false, 7, 0}, 0)); // counter reset
+	// Health that can't be read (-1) is neither a death nor a hit, either way round.
+	CHECK_FALSE(detect_rumble(healthy, {-1, false, 7, 1}, 0));
+	CHECK_FALSE(detect_rumble({-1, false, 7, 1}, healthy, 0));
 
 	auto moment = [](rumble_sample before, rumble_sample after, float speed = 0.0f) {
 		auto event = detect_rumble(before, after, speed);

@@ -40,19 +40,22 @@ namespace openrayman::game
 	{
 		auto& m = vm.memory();
 		auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+		// A field of a structure that may be missing: 0 when the structure is.
+		auto field = [&](std::uint32_t base, std::uint32_t offset) { return base ? word(base + offset) : 0u; };
 		const auto actor = vm.actor_of(rayman);
 		// Functions 43..45 (0x47C940) read/heal/damage this standard-game HP byte.
 		// Rayman's reaction behaviour also takes HP away with procedure 5 (0x494A30).
-		const auto standard = word(actor + 4);
-		const int health = standard && m.contains(standard + 0x21) ? m.u8(standard + 0x21) : 0;
+		// -1 when it can't be read, so a missing actor is neither a death nor a hit.
+		const auto standard = field(actor, 4);
+		const int health = standard && m.contains(standard + 0x21) ? m.u8(standard + 0x21) : -1;
 		// Fix Rayman's reaction behaviour 14 can enter the death/return branches with HP
 		// left. It sends most deaths (e.g. deadly water, var68=52) to behaviour 21,
 		// cases 53/54 to behaviour 23, and case 56 straight to procedure 79 or 92.
-		const auto mind = word(word(actor + 0xC));
+		const auto mind = word(field(actor, 0xC));
 		const auto list = word(word(mind));
 		const auto behaviours = word(list);
-		const auto normal = word(mind + 4);
-		const auto current = word(normal + 8);
+		const auto normal = field(mind, 4);
+		const auto current = field(normal, 8);
 		const bool death_behaviour = behaviours && m.contains(list + 4) &&
 			((m.u8(list + 4) > 21 && current == behaviours + 21 * 0xC) ||
 			 (m.u8(list + 4) > 23 && current == behaviours + 23 * 0xC));
@@ -72,7 +75,7 @@ namespace openrayman::game
 		if(after.cages_freed_total > before.cages_freed_total &&
 			after.cages_freed_chapter > before.cages_freed_chapter)
 			return rumble_event{rumble_moment::cage};
-		if(after.health < before.health)
+		if(before.health >= 0 && after.health >= 0 && after.health < before.health)
 			return rumble_event{rumble_moment::hit};
 		if(const float intensity = landing_intensity(landing_speed); intensity > 0)
 			return rumble_event{rumble_moment::landing, intensity};

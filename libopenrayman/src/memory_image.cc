@@ -59,7 +59,7 @@ namespace openrayman
 				throw format_error("relocation table refers to block " + id.to_string() + ", which this file doesn't load");
 			for(const relocation& reloc : list)
 			{
-				if(reloc.address < block->base || reloc.address + 4 > block->base + block->data.size())
+				if(reloc.address < block->base || std::uint64_t(reloc.address) + 4 > std::uint64_t(block->base) + block->data.size())
 					throw format_error(std::format("pointer slot 0x{:08X} lies outside block {}", reloc.address, id.to_string()));
 				m_pointers[key(id, reloc.address)] = reloc.target;
 			}

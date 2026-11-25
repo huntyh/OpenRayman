@@ -180,9 +180,10 @@ namespace openrayman
 
 			if(area_of(resource) == data_area::extra)
 			{
-				const std::size_t stride = entry_stride(resource.type);
-				const std::size_t count = entry_count(resource);
-				const std::size_t begin = m_extra_begin + resource.offset;
+				// 64-bit sums: on 32-bit builds (Android) a bad header could wrap size_t.
+				const std::uint64_t stride = entry_stride(resource.type);
+				const std::uint64_t count = entry_count(resource);
+				const std::uint64_t begin = std::uint64_t(m_extra_begin) + resource.offset;
 				if(begin > r[region_pcm] || count * stride * 4 > r[region_pcm] - begin)
 					throw format_error("BNM group entries run past the extra area");
 			}
@@ -287,11 +288,12 @@ namespace openrayman
 		if(!stride || area_of(resource) != data_area::extra)
 			return result;
 
-		const std::size_t count = entry_count(resource);
-		const std::size_t begin = m_extra_begin + resource.offset;
-		const std::size_t bytes = count * stride * 4;
-		if(begin > m_header.regions[region_pcm] || bytes > m_header.regions[region_pcm] - begin)
+		const std::uint64_t count = entry_count(resource);
+		const std::uint64_t begin_wide = std::uint64_t(m_extra_begin) + resource.offset;
+		const std::uint64_t bytes_wide = count * stride * 4;
+		if(begin_wide > m_header.regions[region_pcm] || bytes_wide > m_header.regions[region_pcm] - begin_wide)
 			throw format_error("BNM group entries run past the extra area");
+		const auto begin = std::size_t(begin_wide), bytes = std::size_t(bytes_wide);
 
 		binary_reader reader(area(begin, begin + bytes));
 		result.reserve(count);
@@ -312,9 +314,10 @@ namespace openrayman
 
 		// FUN_00459840 takes the entry block as its base and adds the +0x28 offset to it, so the
 		// tail follows this theme's own entries rather than the start of the extra area.
-		const std::size_t begin = m_extra_begin + resource.offset + resource.group4_count;
-		if(begin + 4 > m_header.regions[region_pcm])
+		const std::uint64_t begin_wide = std::uint64_t(m_extra_begin) + resource.offset + resource.group4_count;
+		if(begin_wide + 4 > m_header.regions[region_pcm])
 			throw format_error("BNM theme tail is outside the extra area");
+		const auto begin = std::size_t(begin_wide);
 		return binary_reader(area(begin, begin + 4)).u32();
 	}
 }

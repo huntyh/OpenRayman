@@ -29,10 +29,12 @@ namespace openrayman::game
 		if(!active || selected == back) return false;
 		selected = back;
 		const auto row = std::size_t(vm.get_variable(controller, 17).as_int());
+		const auto marked = back ? slot : row;
+		if(marked >= screen_text::slot_count) return false;
 		vm.screen_text().set_field(row, 7, back ? 1.0f : 3.0f);
 		vm.screen_text().set_field(row, 1, back ? 0.0f : 1.0f);
 		vm.set_variable(controller, 53, value::integer(500));
-		vm.set_variable(controller, 54, value::integer(int(vm.screen_text().at(back ? slot : row).y)));
+		vm.set_variable(controller, 54, value::integer(int(vm.screen_text().at(marked).y)));
 		return true;
 	}
 	bool menu_back_entry::update(interpreter& vm, input& keys, std::uint32_t controller)

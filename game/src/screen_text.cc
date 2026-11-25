@@ -139,7 +139,12 @@ namespace openrayman::game
 		slot& s = m_slots[index];
 		if(!s.used)
 			return false;
-		// The exe writes at a raw offset into the engine's buffer and grows nothing.
+		// The exe writes at a raw offset into the engine's buffer and grows nothing. Ours grows the
+		// text, but only up to a sane length: a bad offset from a script must not wrap or allocate
+		// gigabytes.
+		constexpr std::size_t longest = 256;
+		if(at >= longest)
+			return false;
 		if(at >= s.text.size())
 			s.text.resize(at + 1, '\0');
 		s.text[at] = c;

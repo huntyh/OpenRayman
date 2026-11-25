@@ -145,7 +145,8 @@ namespace openrayman
 		for(std::size_t s = 0; s < sectors.size(); s++)
 		{
 			const sector& c = sectors[s];
-			if(c.is_virtual || c.min[0] > c.max[0])
+			// An empty or inverted box (on any axis) holds nothing; its negative volume would win ties.
+			if(c.is_virtual || c.min[0] > c.max[0] || c.min[1] > c.max[1] || c.min[2] > c.max[2])
 				continue;
 			float distance = 0, volume = 1;
 			for(int axis = 0; axis < 3; axis++)

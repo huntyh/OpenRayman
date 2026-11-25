@@ -6,6 +6,29 @@
 
 namespace openrayman::game
 {
+	// Each row's label is the ui_key of the same number (tr(static_cast<ui_key>(entry.id))): keep the
+	// two enums' first entries in the same order.
+	static_assert(int(option_id::sound) == int(ui_key::sound));
+	static_assert(int(option_id::display) == int(ui_key::display));
+	static_assert(int(option_id::game) == int(ui_key::game));
+	static_assert(int(option_id::back) == int(ui_key::back));
+	static_assert(int(option_id::music) == int(ui_key::music));
+	static_assert(int(option_id::effects) == int(ui_key::effects));
+	static_assert(int(option_id::fullscreen) == int(ui_key::fullscreen));
+	static_assert(int(option_id::display_mode) == int(ui_key::display_mode));
+	static_assert(int(option_id::vsync) == int(ui_key::vsync));
+	static_assert(int(option_id::fps) == int(ui_key::fps));
+	static_assert(int(option_id::loading) == int(ui_key::loading));
+	static_assert(int(option_id::language) == int(ui_key::language));
+	static_assert(int(option_id::autosave) == int(ui_key::autosave));
+	static_assert(int(option_id::visual_improvements) == int(ui_key::visual_improvements));
+	static_assert(int(option_id::cutscene_skip) == int(ui_key::cutscene_skip));
+	static_assert(int(option_id::rumble) == int(ui_key::rumble));
+	static_assert(int(option_id::rumble_strength) == int(ui_key::rumble_strength));
+	static_assert(int(option_id::antialiasing) == int(ui_key::antialiasing));
+	static_assert(int(option_id::renderer) == int(ui_key::renderer));
+	static_assert(int(option_id::graphics) == int(ui_key::graphics));
+
 	namespace
 	{
 		struct setting { const char* name; int engine_options::*member; int low, high; };
@@ -80,6 +103,9 @@ namespace openrayman::game
 	bool options_page::navigate(action input, engine_options& v, bool& autosave, bool has_slot)
 	{
 		const int count = int(entries(v).size());
+		if(count == 0) return false;
+		// The page can shrink under the cursor (the display page loses rows when the mode changes).
+		selected = std::clamp(selected, 0, count - 1);
 		if(input == action::up) { selected = (selected + count - 1) % count; return false; }
 		if(input == action::down) { selected = (selected + 1) % count; return false; }
 		auto id = entries(v)[std::size_t(selected)].id;

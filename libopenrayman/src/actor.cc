@@ -71,7 +71,10 @@ namespace openrayman
 		std::uint16_t count = reader_at(list + object_list_count, 2).u16();
 		if(!count)
 			return objects;
-		memory_location entries = *memory.follow(list + object_list_entries);
+		auto entries_at = memory.follow(list + object_list_entries);
+		if(!entries_at)
+			throw format_error("actor object list has entries but no entry array");
+		memory_location entries = *entries_at;
 		reader_at(entries, std::size_t(count) * object_entry_size); // bounds check
 		for(std::uint16_t i = 0; i < count; i++)
 		{

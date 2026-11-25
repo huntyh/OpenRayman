@@ -30,6 +30,10 @@ TEST_CASE("screen text: 505 sets a slot up and 507 types into it one character a
 	REQUIRE(text.put_char(17, 0, 'N'));
 	REQUIRE(text.put_char(17, 1, 'e'));
 	CHECK(text.at(17).text.size() == 8);
+	// A wild offset (a negative one from a script) is refused rather than wrapping or allocating.
+	CHECK_FALSE(text.put_char(17, std::size_t(-1), 'x'));
+	CHECK_FALSE(text.put_char(17, 100000, 'x'));
+	CHECK(text.at(17).text.size() == 8);
 }
 
 TEST_CASE("screen text: 507 does nothing to a slot that was never set")

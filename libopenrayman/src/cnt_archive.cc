@@ -45,7 +45,7 @@ namespace openrayman
 
 		std::int32_t directory_count = reader.i32();
 		std::int32_t file_count = reader.i32();
-		if(directory_count < 0 || file_count < 0 || file_count > 100000)
+		if(directory_count < 0 || file_count < 0 || directory_count > 100000 || file_count > 100000)
 			throw format_error("not a CNT archive (bad counts)");
 
 		bool xored = reader.u8() != 0;
