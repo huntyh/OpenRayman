@@ -166,17 +166,19 @@ Keep the first interface scoped to a single window target. Offscreen colour is a
 
 ### Shader data and Vulkan descriptors
 
-Five linked programs use nine distinct stage sources (the browser and profiler share a vertex shader). The level shader has 37 distinct uniform names, with two shared across both stages. World text, HUD and the loading screen do their placement on the CPU or in the existing 2D vertex shader as shown below.
+The browser and profiler programs share a vertex shader. Dialog and loading share a
+fragment shader. World text, HUD and the loading screen do their placement on the CPU
+or in the 2D vertex shader as shown below.
 
 | Program and stage | Uniforms |
 | --- | --- |
-| [Level vertex](../src/renderer/level_renderer.cc#L35), vertex only | `u_view_projection`, `u_model`, `u_fog_model` (mat4); `u_camera_forward`, `u_sky_eye` (vec3); `u_lighting`, `u_light_count` (int); `u_light_kind` (int[8]); `u_light_vector` (vec3[8]); `u_light_color` (vec4[8]); `u_light_range` (vec2[8]); `u_material_ambient`, `u_material_diffuse` (vec4); `u_luminosity` (float). |
-| Level, both stages | `u_camera` (vec3), `u_fog_infinite` (float). |
-| [Level fragment](../src/renderer/level_renderer.cc#L135), fragment only | `u_texture` (sampler2D); `u_alpha_to_coverage` (bool); `u_alpha_cut`, `u_edge_clamp`, `u_lightning`, `u_sky_haze`, `u_angular_sky`, `u_twinkle`, `u_additive`, `u_light_alpha`, `u_sharpen`, `u_part_alpha` (float); `u_sky_haze_color` (vec3); `u_uv_offset`, `u_lake`, `u_star_floor`, `u_swirl` (vec2); `u_well`, `u_falls`, `u_fog_color`, `u_fog` (vec4). |
-| [Dialog/HUD](../src/renderer/dialog_renderer.cc#L19) | Vertex has zero uniforms. Fragment uses `image` (sampler2D). |
-| [Loading](../src/renderer/loading_screen.cc#L18) | Vertex uses `size` (vec2, drawable pixels). Fragment uses `image` (sampler2D). |
-| [Texture browser](../src/main.cc#L75) | Vertex uses `u_rect` (vec4, clip-space rectangle). Fragment uses `u_texture` (sampler2D). |
-| [Profiler overlay](../src/main.cc#L101) | Same `u_rect` vertex uniform. Its own fragment shader uses `u_texture` (sampler2D). |
+| [Level vertex](../src/renderer/gl_shaders.cc#L69), vertex only | `u_view_projection`, `u_model`, `u_fog_model` (mat4); `u_camera_forward` (vec3); `u_lighting`, `u_light_count` (int); `u_light_kind` (int[8]); `u_light_vector` (vec3[8]); `u_light_color` (vec4[8]); `u_light_range` (vec2[8]); `u_material_ambient`, `u_material_diffuse` (vec4); `u_luminosity` (float). |
+| Level, both stages | `u_camera`, `u_sky_eye` (vec3), `u_fog_infinite` (float). |
+| [Level fragment](../src/renderer/gl_shaders.cc#L169), fragment only | `u_texture` (sampler2D); `u_alpha_to_coverage` (bool); `u_alpha_cut`, `u_edge_clamp`, `u_lightning`, `u_sky_haze`, `u_angular_sky`, `u_twinkle`, `u_additive`, `u_light_alpha`, `u_sharpen`, `u_part_alpha` (float); `u_sky_haze_color` (vec3); `u_uv_offset`, `u_lake`, `u_star_floor`, `u_swirl` (vec2); `u_well`, `u_falls`, `u_fog_color`, `u_fog` (vec4). |
+| [Dialog/HUD](../src/renderer/gl_shaders.cc#L46) | Vertex has zero uniforms. Fragment uses `image` (sampler2D). |
+| [Loading](../src/renderer/gl_shaders.cc#L54) | Vertex uses `size` (vec2, drawable pixels). Fragment uses `image` (sampler2D). |
+| [Texture browser](../src/renderer/gl_shaders.cc#L25) | Vertex uses `u_rect` (vec4, clip-space rectangle). Fragment uses `u_texture` (sampler2D). |
+| [Profiler overlay](../src/renderer/gl_shaders.cc#L39) | Same `u_rect` vertex uniform. Its own fragment shader uses `u_texture` (sampler2D). |
 
 A simple starting Vulkan layout uses a combined image sampler descriptor per texture/sampler pair and uniform buffer descriptors for level data. Split frame/view constants (projection, camera, forward, luminosity) from mutable data (model, fog and effects, materials and up to eight lights). Sky/backdrop draws also change some nominal view values, so write per-view slices or snapshot the changed values for each draw. Use aligned UBO slices with dynamic offsets from a per-frame upload arena. Define `std140` offsets and array strides explicitly, including the 16-byte stride for scalar and vec2 arrays. GL's `glUniform*` inputs are tightly packed. A whole level parameter record exceeds the guaranteed minimum Vulkan push-constant budget. The two small 2D values `size` and `u_rect` fit push constants. Keep GL and GLES compiling the existing shader profiles while introducing Vulkan declarations for blocks, descriptor sets/bindings and stage I/O locations, and use `gl_VertexIndex` for the strip. Build SPIR-V with host `glslang -V` or shaderc's `glslc` through CMake with explicit source dependencies and an explicit Vulkan target environment. Package the SPIR-V with the Vulkan build. [Vulkan shader interfaces](https://docs.vulkan.org/spec/latest/chapters/interfaces.html), [glslang](https://github.com/KhronosGroup/glslang), [shaderc](https://github.com/google/shaderc)
 
@@ -225,6 +227,25 @@ recording pictures read back the composited window at the usual point.
 For opaque cut-out batches and sprites, the level shader passes filtered alpha to the device's
 alpha-to-coverage state. Blended surfaces and their solid-core passes retain their existing
 alpha thresholds, blend modes and submission order.
+
+Renderer backend step 4 (card #178, migration rows 4 and 5) moves browser, profiler, loading,
+dialog/HUD and level draws onto pipeline handles created up front. A pipeline describes the
+shader, vertex layout, topology, blend, depth test and write, winding, colour writes, alpha to
+coverage and depth bias. `gl_device` binds that state and owns the linked programs, uniform
+locations and typed setters. The level renderer retains pass order and tracks current fog on
+the CPU so sky and additive sprites can suspend and restore it. Draws still use the existing
+submission cache and its per-pass counters. GL resolves scene MSAA before screen objects and
+the HUD as before. The level pipelines include `DST_COLOR, ONE` lightning, `EQUAL` shadows,
+both culling windings and the collision overlay's depth bias. Sky, backdrop and screen
+objects still clear depth at their original pass boundaries.
+
+On desktop GL (RTX 3090, driver 621.35), all 44 release BMPs matched byte for byte.
+Learn_10's counters matched in every pass with the cache enabled (217 draws) and disabled
+(631 draws). Learn_10 and Menu matched at 4? MSAA on the verification replay. One initial
+Menu capture differed across ten pixels by at most one value per channel. All 32
+subsequent Menu repeats (16 per executable) matched the reference. The debug build
+passed all 13 CTest entries with real game data, and the release build succeeded.
+Live checks for loading transitions, the texture browser and profiler are pending.
 
 ### Baseline
 

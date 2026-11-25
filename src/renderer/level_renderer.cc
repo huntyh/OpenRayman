@@ -11,7 +11,6 @@
 #include <openrayman/gf_texture.h>
 
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
 
 #include <SDL3/SDL_log.h>
 
@@ -26,413 +25,6 @@ namespace openrayman
 {
 	namespace
 	{
-		const char* vertex_shader = R"(
-			layout(location = 0) in vec3 a_position;
-			layout(location = 1) in vec2 a_uv;
-			layout(location = 2) in vec3 a_normal;
-			layout(location = 3) in vec4 a_uv_bounds;
-			layout(location = 4) in vec4 a_color; // the game's lights summed, worked out at load (static geometry)
-			layout(location = 5) in vec4 a_cull;  // xyz: the object's bounding-sphere centre; w 1 when known
-			uniform float u_fog_infinite;
-			uniform mat4 u_view_projection;
-			uniform mat4 u_model;
-			uniform mat4 u_fog_model; // undo the renderer-only sky stretch for the game's distance fog
-			uniform vec3 u_camera;
-			uniform vec3 u_camera_forward; // fog goes by depth along the view, like the game's (Glide's W)
-			// 0: a soft stand-in light from above. 1: the game's lights, from a_color. 2: the game's
-			// lights, from the u_light_* list below (actors, which move between lights). 3: unlit.
-			uniform int u_lighting;
-			const int max_lights = 8;
-			uniform int u_light_count;
-			uniform int u_light_kind[max_lights];    // 0 ambient, 1 parallel, 2 spherical, 3 spherical painting
-			uniform vec4 u_material_ambient, u_material_diffuse; // the surface's own colours and alpha
-			// The game's luminosity setting, as an offset from its middle (0.5): it brightens surfaces
-			// and strengthens the lights on them.
-			uniform float u_luminosity;
-			vec4 lit(vec4 sum)
-			{
-				// As the game turns light into vertex colours: doubled, then clamped, so a surface is
-				// fully lit at half and never brighter than its texture.
-				vec3 color = clamp(2.0 * (u_luminosity + u_material_ambient.rgb + sum.rgb * (u_luminosity + u_material_diffuse.rgb)), 0.0, 1.0);
-				// Lights also make surfaces more or less see-through (water, the waterfall's edges).
-				float alpha = clamp(2.0 * (u_material_ambient.a + sum.a * u_material_diffuse.a), 0.0, 1.0);
-				return vec4(color, alpha);
-			}
-			uniform vec3 u_light_vector[max_lights]; // parallel: the way it shines; spherical: its position
-			uniform vec4 u_light_color[max_lights];
-			uniform vec2 u_light_range[max_lights];  // spherical: near, far
-			out vec2 v_uv;
-			out vec3 v_local_position;
-			out vec3 v_world_position;
-			flat out vec4 v_uv_bounds;
-			out vec4 v_light;
-			out float v_distance;
-			out vec3 v_sky_direction;
-			uniform vec3 u_sky_eye;
-			flat out float v_culled;
-			void main()
-			{
-				vec4 world = u_model * vec4(a_position, 1.0);
-				vec3 normal = normalize(mat3(u_model) * a_normal);
-				if(u_lighting == 3)
-					v_light = vec4(1.0);
-				else if(u_lighting == 4)
-					v_light = u_material_diffuse;
-				else if(u_lighting == 5)
-					v_light = a_color; // as given: particle tints, collision overlay and backdrop
-				else if(u_lighting == 1)
-					v_light = lit(a_color);
-				else if(u_lighting == 2)
-				{
-					vec4 sum = a_color; // saved vertex colours initialize the light sum (0x42AAE0)
-					for(int i = 0; i < u_light_count; i++)
-					{
-						float strength = 1.0;
-						if(u_light_kind[i] == 1)
-							strength = max(0.0, -dot(normal, u_light_vector[i]));
-						else if(u_light_kind[i] >= 2)
-						{
-							vec3 to = u_light_vector[i] - world.xyz;
-							float d = length(to);
-							vec2 range = u_light_range[i];
-							vec2 range2 = range * range;
-							float falloff = d <= range.x || range2.y <= range2.x ? 1.0 : clamp((range2.y - d * d) / (range2.y - range2.x), 0.0, 1.0);
-							strength = falloff * (d > 1e-5 && u_light_kind[i] == 2 ? max(0.0, dot(normal, to / d)) : 1.0);
-						}
-						sum += u_light_color[i] * strength;
-					}
-					v_light = lit(sum);
-				}
-				else
-				{
-					// Stand-in lighting, to compare with: a soft light from above, so shapes are readable.
-					vec3 sun = normalize(vec3(0.3, 0.2, 0.9));
-					v_light = vec4(vec3(0.6 + 0.4 * abs(dot(normal, sun))), 1.0);
-				}
-				v_uv = a_uv;
-				v_local_position = a_position;
-				v_world_position = world.xyz;
-				v_uv_bounds = a_uv_bounds;
-				vec3 fog_world = (u_fog_model * world).xyz;
-				v_distance = dot(fog_world - u_camera, u_camera_forward);
-				v_sky_direction = world.xyz - u_sky_eye;
-				// 0x42AF70: with a fog on, an object whose bounding-sphere centre lies at or past the
-				// fog's infinite distance from the camera isn't drawn at all (straight-line distance).
-				v_culled = 0.0;
-				if(u_fog_infinite > 0.0 && a_cull.w > 0.5)
-					v_culled = distance((u_fog_model * u_model * vec4(a_cull.xyz, 1.0)).xyz, u_camera) >= u_fog_infinite ? 1.0 : 0.0;
-				gl_Position = u_view_projection * world;
-			}
-		)";
-
-		// Hard-edged alpha (leaves, ferns) is cut out; soft alpha is blended in a second pass.
-		const char* fragment_shader = R"(
-			in vec2 v_uv;
-			in vec3 v_local_position;
-			in vec3 v_world_position;
-			uniform vec3 u_camera;
-			uniform vec3 u_sky_eye;
-			in vec4 v_light;
-			in float v_distance;
-			in vec3 v_sky_direction;
-			flat in float v_culled;
-			flat in vec4 v_uv_bounds;
-			out vec4 o_color;
-			uniform sampler2D u_texture;
-			uniform float u_alpha_cut;
-			uniform bool u_alpha_to_coverage;
-			uniform float u_edge_clamp;
-			uniform float u_lightning;
-			uniform float u_sky_haze;
-			uniform vec3 u_sky_haze_color;
-			uniform vec2 u_uv_offset; // scrolling textures (water, mist, clouds)
-			uniform float u_angular_sky; // texture repeats per turn (0 uses the mesh UVs)
-			uniform vec4 u_well; // star depth: enabled, depth scale, slow drift u, v; zero for all other surfaces
-			uniform vec2 u_lake; // the star lake's ripples: enabled, seconds
-			uniform float u_twinkle; // the star layers' stars twinkle (Learn_10's well)
-			uniform vec4 u_falls; // the Hall's river below the waterfall: enabled, the fall's foot (x, y), seconds
-			uniform vec2 u_star_floor; // Hall of Doors: the star field's lowest height, texture tiles per world unit (0: follow the mesh)
-			// Ours (docs/IMPROVEMENTS.md): the star texture of the portal well and the Hall of Doors lake
-			// is seen as layers lying below the surface. Each pixel follows the view ray through the
-			// surface down to each layer, so the stars slide against the camera as it moves, like deep
-			// space seen through a hole. The texture coordinates' change per world unit comes from the
-			// screen derivatives, so it works on any surface (the well's floor and walls alike).
-			// The lake's surface: a sideways bend of the view (xy, in texture units) and a brightness factor.
-			vec3 lake_ripple(vec2 uv)
-			{
-				float t = u_lake.y;
-				vec2 p = uv * 6.2831853;
-				float a = sin(dot(p, vec2(3.0, 2.0)) + t * 0.9) + 0.6 * sin(dot(p, vec2(-2.0, 5.0)) + t * 1.3);
-				float b = sin(dot(p, vec2(-4.0, 1.0)) + t * 0.7) + 0.6 * sin(dot(p, vec2(1.0, -6.0)) + t * 1.1);
-				float shimmer = 1.0 + 0.1 * sin(dot(p, vec2(5.0, 3.0)) - t * 1.6) * sin(dot(p, vec2(-3.0, 4.0)) + t * 1.2);
-				return vec3(vec2(a, b) * 0.006, shimmer);
-			}
-			// A smooth random phase across the texture (value noise, no cell edges), so each star
-			// twinkles on its own; callers apply it only to bright texels (the stars), the dark sky stays still.
-			float twinkle_at(vec2 at, float t)
-			{
-				vec2 g = at * 12.0, i = floor(g), f = fract(g);
-				f = f * f * (3.0 - 2.0 * f);
-				float h00 = fract(sin(dot(i, vec2(12.9898, 78.233))) * 43758.5453);
-				float h10 = fract(sin(dot(i + vec2(1.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
-				float h01 = fract(sin(dot(i + vec2(0.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
-				float h11 = fract(sin(dot(i + vec2(1.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
-				float seed = mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
-				return 0.7 + 0.5 * sin(t * 1.8 + seed * 12.566);
-			}
-			// The star texture without its repeating pattern: each tile of it gets its own random shift,
-			// quarter-turn and mirroring, and the four tiles around a point are faded into each other
-			// near their edges. Taking the brightest of them keeps the stars bright (the sky between is
-			// black), so the joins don't show.
-			vec4 scrambled(vec2 st, vec2 dx, vec2 dy)
-			{
-				vec2 cell = floor(st), f = fract(st);
-				vec4 best = vec4(0.0);
-				for(int j = 0; j < 4; j++)
-				{
-					vec2 corner = vec2(float(j & 1), float(j >> 1));
-					vec2 c = cell + corner;
-					float h1 = fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453);
-					float h2 = fract(sin(dot(c, vec2(269.5, 183.3))) * 43758.5453);
-					float h3 = fract(sin(dot(c, vec2(419.2, 371.9))) * 43758.5453);
-					int turn = int(h3 * 4.0);
-					mat2 r = turn == 0 ? mat2(1.0, 0.0, 0.0, 1.0) : turn == 1 ? mat2(0.0, 1.0, -1.0, 0.0)
-						: turn == 2 ? mat2(-1.0, 0.0, 0.0, -1.0) : mat2(0.0, -1.0, 1.0, 0.0);
-					if(h1 > 0.5)
-						r = r * mat2(-1.0, 0.0, 0.0, 1.0);
-					// Each corner's tile owns the square of one tile around that corner point, at full
-					// strength, and fades out only in a narrow band at its borders (half-way lines).
-					vec2 w2 = mix(1.0 - f, f, corner);
-					float w = smoothstep(0.4, 0.6, w2.x) * smoothstep(0.4, 0.6, w2.y);
-					vec4 s = textureGrad(u_texture, r * st + vec2(h1, h2), r * dx, r * dy);
-					best = max(best, s * w);
-				}
-				return best;
-			}
-			// One star layer's colour, twinkling when u_twinkle is on.
-			vec3 star_layer(vec2 st, vec2 dx, vec2 dy)
-			{
-				vec3 c = scrambled(st, dx, dy).rgb;
-				if(u_twinkle > 0.5)
-					c *= mix(1.0, twinkle_at(st, u_lake.y), smoothstep(0.25, 0.7, max(c.r, max(c.g, c.b))));
-				return c;
-			}
-			// The overlay's stars twinkle each on its own, and a soft band of light glides slowly over
-			// the water: a few cells of the texture brighten together as it passes.
-			vec4 lake_overlay(vec2 uv, vec2 uv_dx, vec2 uv_dy)
-			{
-				vec3 r = lake_ripple(uv);
-				vec2 at = uv + r.xy;
-				vec4 texel = scrambled(at, uv_dx, uv_dy);
-				float t = u_lake.y;
-				float twinkle = twinkle_at(at, t);
-				vec2 p = at * 6.2831853;
-				float sheen = pow(max(0.0, sin(dot(p, vec2(0.7, 0.4)) - t * 0.35)), 12.0) * 0.6;
-				float star = smoothstep(0.25, 0.7, max(texel.r, max(texel.g, texel.b)));
-				float glow = mix(1.0, max(twinkle + sheen, 0.0), star) * r.z;
-				return vec4(texel.rgb * glow, texel.a * clamp(glow, 0.0, 1.0));
-			}
-			vec3 star_depth(vec2 uv, vec2 uv_dx, vec2 uv_dy)
-			{
-				vec3 dp1 = dFdx(v_world_position), dp2 = dFdy(v_world_position);
-				vec3 n = cross(dp1, dp2);
-				if(dot(n, n) < 1e-12)
-					return textureGrad(u_texture, uv, uv_dx, uv_dy).rgb;
-				n = normalize(n);
-				vec3 view = normalize(v_world_position - u_camera);
-				if(dot(n, view) > 0.0)
-					n = -n; // facing the camera
-				float det = dot(n, cross(dp1, dp2));
-				vec3 to_u = (cross(dp2, n) * uv_dx.x + cross(n, dp1) * uv_dy.x) / det;
-				vec3 to_v = (cross(dp2, n) * uv_dx.y + cross(n, dp1) * uv_dy.y) / det;
-				float slant = max(dot(-view, n), 0.2);
-				const vec3 depth = vec3(2.0, 8.0, 25.0);   // world units below the surface
-				const vec3 scale = vec3(1.0, 1.45, 2.1);   // farther layers: finer stars
-				const vec3 weight = vec3(1.0, 0.6, 0.45);
-				// The Hall of Doors lake (u_lake.x): slow ripples bend the view down to the stars, the
-				// deeper layers more, and the surface shimmers faintly. Nothing flows; it moves in place.
-				vec2 ripple = vec2(0.0);
-				float shimmer = 1.0;
-				if(u_lake.x > 0.5)
-				{
-					vec3 r = lake_ripple(uv);
-					ripple = r.xy;
-					shimmer = r.z;
-				}
-				vec3 sum = vec3(0.0);
-				if(u_star_floor.y > 0.0)
-				{
-					// The Hall's star field is a bowl whose sides curve up into view. Instead of its
-					// surface, every pixel of it is a window: the view ray goes on down to flat star
-					// planes below the bowl's lowest point, which reach as far as the eye can see.
-					for(int i = 0; i < 3; i++)
-					{
-						float plane = u_star_floor.x - depth[i] * u_well.y;
-						float down = max(-view.z, 0.03);
-						vec3 hit = v_world_position + view * ((v_world_position.z - plane) / down);
-						vec2 at = hit.xy * u_star_floor.y + ripple * float(i + 1);
-						vec2 drift = u_well.zw * float(i);
-						vec2 st = at * scale[i] + drift + u_uv_offset;
-						sum += star_layer(st, dFdx(st), dFdy(st)) * weight[i];
-					}
-					return sum * shimmer;
-				}
-				for(int i = 0; i < 3; i++)
-				{
-					vec3 step = view * (depth[i] * u_well.y / slant);
-					vec2 at = uv + vec2(dot(to_u, step), dot(to_v, step)) + ripple * float(i + 1);
-					vec2 drift = u_well.zw * float(i);
-					sum += star_layer(at * scale[i] + drift, uv_dx * scale[i], uv_dy * scale[i]) * weight[i];
-				}
-				return sum * shimmer;
-			}
-			uniform vec2 u_swirl; // optional pause-funnel centre: enabled, animation seconds
-			uniform vec4 u_fog_color;
-			uniform float u_fog_infinite;
-			uniform vec4 u_fog;       // near, far, how much fog covers at near and at far (0..1)
-			uniform float u_additive; // additive surfaces fade out in fog instead of taking its colour
-			uniform float u_light_alpha; // see-through surfaces: the lights' alpha counts
-			// Ours: screen objects (the intro's Ubisoft logo) stretch small cut-out textures over the
-			// screen, and bilinear filtering smears their edges over many pixels. Where the alpha
-			// jumps from one texel to the next (a hard edge in the picture) and the texture is
-			// magnified, redraw the edge about one pixel wide at the filtered alpha's half-way line.
-			// Soft gradients in the picture are left as they are.
-			uniform float u_sharpen;
-			uniform float u_part_alpha; // the actor's transparency level (procedures 11 and 12), 0..1
-			float sharpened(float a, vec2 uv)
-			{
-				vec2 texels = fwidth(uv * vec2(textureSize(u_texture, 0)));
-				float per_pixel = max(max(texels.x, texels.y), 1e-5); // texels a pixel covers
-				float change = fwidth(a);
-				float hard = smoothstep(0.25, 0.5, change / per_pixel) * (1.0 - smoothstep(0.75, 1.0, per_pixel));
-				float w = max(change, 1e-4) * 0.75;
-				return mix(a, smoothstep(0.5 - w, 0.5 + w, a), hard);
-			}
-			void main()
-			{
-				// A triangle that stays within one copy of its texture keeps half a texel inside
-				// that copy's edges, so filtering doesn't bring in the opposite edge as a line.
-				// From afar the smaller mipmap copies are used, whose texels are larger, so the margin
-				// follows the mip level in use (rounded up, as trilinear filtering blends two levels).
-				vec2 uv = v_uv;
-				vec2 uv_dx = dFdx(v_uv), uv_dy = dFdy(v_uv);
-				// 2: nothing outside the bounds shows (the shadow blob), instead of clamping to its edge
-				// texels, which stretched the blob's middle row and column out along the actor's axes.
-				if(u_edge_clamp > 1.5 && (any(lessThan(v_uv, v_uv_bounds.xy)) || any(greaterThan(v_uv, v_uv_bounds.zw))))
-					discard;
-				if(u_edge_clamp > 0.5)
-				{
-					vec2 size = vec2(textureSize(u_texture, 0));
-					vec2 dx = uv_dx * size, dy = uv_dy * size;
-					float lod = max(0.0, ceil(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))));
-					vec2 extent = v_uv_bounds.zw - v_uv_bounds.xy;
-					vec2 half_texel = min(0.5 * exp2(lod) / size, 0.5 * extent);
-					uv = clamp(uv, v_uv_bounds.xy + half_texel, v_uv_bounds.zw - half_texel);
-				}
-				// The level of detail comes from the unclamped coordinates, so clamping doesn't change it.
-				// Scrolling textures tile seamlessly, so their offset goes on after the clamp.
-				float core_fade = 1.0;
-				float polar_mix = 0.0;
-				vec2 polar_uv = vec2(0.0), polar_dx = vec2(0.0), polar_dy = vec2(0.0);
-				if(u_swirl.x > 0.5)
-				{
-					// The pause funnel narrows along local +Y. Its mesh maps the texture about as
-					// U = 0.24 (r - 1.37) along it and V = -8 turns - 0.156 r around it (read from its
-					// vertices near the tip: 8 repeats a turn, V falling as the angle grows, the lines
-					// twisting outward), but ring by ring, so the pinch shows seams. Near the axis the
-					// same mapping is computed smoothly per pixel and cross-faded in: the funnel's own
-					// spiral without the seams, carried by the same scroll (u_uv_offset). The point
-					// itself, where every line meets, fades dark.
-					float radius = length(v_local_position.xz);
-					float turn = atan(v_local_position.z, v_local_position.x) / 6.2831853;
-					// Plus a little more twist towards the point, the same way, so the lines keep curling.
-					float inward = 1.0 - smoothstep(0.0, 3.0, radius);
-					polar_uv = vec2(0.24 * (radius - 1.37), -8.0 * turn - 0.156 * radius + 0.8 * inward * inward);
-					// The angle jumps by a whole turn across one line; its derivatives must not.
-					polar_dx = dFdx(polar_uv);
-					polar_dy = dFdy(polar_uv);
-					polar_dx.y += 8.0 * round(dFdx(turn));
-					polar_dy.y += 8.0 * round(dFdy(turn));
-					polar_mix = 1.0 - smoothstep(1.5, 4.0, radius);
-					core_fade = mix(0.35, 1.0, smoothstep(0.0, 1.4, radius));
-				}
-				if(u_angular_sky > 0.0)
-				{
-					// The shell gives coverage. Only the direction of the ray locates the clouds.
-					const float radians_per_turn = 6.2831853;
-					vec3 ray = normalize(v_world_position - u_sky_eye);
-					float horizontal = length(ray.xy);
-					float turn = horizontal > 1e-5 ? atan(ray.y, ray.x) / radians_per_turn : 0.0;
-					float elevation = atan(ray.z, max(horizontal, 1e-5));
-					uv = vec2(turn, -elevation / radians_per_turn) * u_angular_sky;
-					// A whole turn wraps across the seam. Keep that jump out of mip selection.
-					uv_dx = dFdx(uv);
-					uv_dy = dFdy(uv);
-					uv_dx.x -= u_angular_sky * round(dFdx(turn));
-					uv_dy.x -= u_angular_sky * round(dFdy(turn));
-				}
-				vec4 texel = textureGrad(u_texture, uv + u_uv_offset, uv_dx, uv_dy);
-				if(u_falls.x > 0.5)
-				{
-					// The water spreads out from the waterfall's foot: the texture laid in rings around
-					// it (8 repeats a turn, the seam behind the fall), moving outward over time.
-					vec2 d = v_world_position.xy - u_falls.yz;
-					float turn = atan(-d.x, -d.y) / 6.2831853;
-					vec2 fuv = vec2(turn * 8.0, length(d) / 8.0 - u_falls.w * 0.25);
-					vec2 fdx = dFdx(fuv), fdy = dFdy(fuv);
-					fdx.x -= 8.0 * round(dFdx(turn));
-					fdy.x -= 8.0 * round(dFdy(turn));
-					texel = textureGrad(u_texture, fuv, fdx, fdy);
-				}
-				if(polar_mix > 0.0)
-					texel = mix(texel, textureGrad(u_texture, polar_uv + u_uv_offset, polar_dx, polar_dy), polar_mix);
-				if(u_well.x > 1.5)
-					texel = lake_overlay(uv + u_uv_offset, uv_dx, uv_dy);
-				else if(u_well.x > 0.0)
-					texel.rgb = star_depth(uv + u_uv_offset, uv_dx, uv_dy);
-				if(u_sharpen > 0.5)
-					texel.a = sharpened(texel.a, v_uv);
-				if(v_culled > 0.5)
-					discard;
-				float alpha = texel.a * (u_light_alpha > 0.5 ? v_light.a : 1.0) * u_part_alpha;
-				if(!u_alpha_to_coverage && alpha < u_alpha_cut)
-					discard;
-				vec3 color = texel.rgb * v_light.rgb;
-				if(u_sky_haze > 0.0)
-				{
-					// Z is up: fade over the lowest 12 degrees, independent of camera pitch.
-					float elevation = v_sky_direction.z / max(length(v_sky_direction), 1e-5);
-					float haze = u_sky_haze * (1.0 - smoothstep(0.0, 0.207912, elevation));
-					// Brightening cards fade away in haze rather than painting fog-coloured rectangles.
-					color = u_additive > 0.5 || u_lightning > 0.5 ? color * (1.0 - haze) : mix(color, u_sky_haze_color, haze);
-				}
-				if(u_fog.y > u_fog.x)
-				{
-					float fog = mix(u_fog.z, u_fog.w, clamp((v_distance - u_fog.x) / (u_fog.y - u_fog.x), 0.0, 1.0));
-					if(u_fog_infinite > 0.0 && v_distance > u_fog_infinite) fog = 1.0;
-					color = u_additive > 0.5 ? color * (1.0 - fog) : mix(color, u_fog_color.rgb, fog);
-				}
-				if(u_lightning > 0.5)
-				{
-					// Brighten the existing sky, preserving its cloud pattern. Fade over the
-					// outer fifth of the card, using unclamped coordinates.
-					const float edge_width = 0.20;
-					vec2 edge = min(v_uv, vec2(1.0) - v_uv);
-					float fade = smoothstep(0.0, edge_width, edge.x) * smoothstep(0.0, edge_width, edge.y);
-					// The dark sky needs extra gain for a visible flash when brightening by
-					// its existing colour. The animation's alpha still controls the pulse.
-					const float gain = 4.0;
-					color *= alpha * fade * gain;
-				}
-				if(core_fade < 1.0)
-				{
-					color *= core_fade;
-					alpha = mix(1.0, alpha, core_fade); // a dark opaque tip, rather than a transparent hole
-				}
-				o_color = vec4(color, !u_alpha_to_coverage && u_alpha_cut > 0.25 ? 1.0 : alpha);
-			}
-		)";
-
 		// Which surfaces the game blends isn't decoded yet, so guess from the texture: one where
 		// many pixels are partly transparent is a soft effect rather than a cut-out.
 		bool has_soft_alpha(const gf_texture& gf)
@@ -609,53 +201,9 @@ namespace openrayman
 		}
 	}
 
-	void level_renderer::draw_triangles(int first, int vertices) const
-	{
-		m_device.draw(primitive::triangles, first, vertices);
-		game::profiler::add(game::profiler::counter::triangles, std::uint64_t(vertices / 3));
-	}
-
 	level_renderer::level_renderer(gl_device& device) : m_device(device)
 	{
-		m_program = gl::create_program(m_device.shader_api(), vertex_shader, fragment_shader);
-		m_u_view_projection = glGetUniformLocation(m_program, "u_view_projection");
-		m_u_model = glGetUniformLocation(m_program, "u_model");
-		m_u_uv_offset = glGetUniformLocation(m_program, "u_uv_offset");
-		m_u_angular_sky = glGetUniformLocation(m_program, "u_angular_sky");
-		m_u_well = glGetUniformLocation(m_program, "u_well");
-		m_u_lake = glGetUniformLocation(m_program, "u_lake");
-		m_u_star_floor = glGetUniformLocation(m_program, "u_star_floor");
-		m_u_falls = glGetUniformLocation(m_program, "u_falls");
-		m_u_twinkle = glGetUniformLocation(m_program, "u_twinkle");
-		m_u_swirl = glGetUniformLocation(m_program, "u_swirl");
-		m_u_sky_haze = glGetUniformLocation(m_program, "u_sky_haze");
-		m_u_fog_model = glGetUniformLocation(m_program, "u_fog_model");
-		m_u_sky_eye = glGetUniformLocation(m_program, "u_sky_eye");
-		m_u_sky_haze_color = glGetUniformLocation(m_program, "u_sky_haze_color");
-		m_u_alpha_cut = glGetUniformLocation(m_program, "u_alpha_cut");
-		m_u_alpha_to_coverage = m_device.uniform_location(m_program, "u_alpha_to_coverage");
-		m_u_sharpen = glGetUniformLocation(m_program, "u_sharpen");
-		m_u_part_alpha = glGetUniformLocation(m_program, "u_part_alpha");
-		m_u_edge_clamp = glGetUniformLocation(m_program, "u_edge_clamp");
-		m_u_lightning = glGetUniformLocation(m_program, "u_lightning");
-		m_u_camera = glGetUniformLocation(m_program, "u_camera");
-		m_u_camera_forward = glGetUniformLocation(m_program, "u_camera_forward");
-		m_u_lighting = glGetUniformLocation(m_program, "u_lighting");
-		m_u_light_count = glGetUniformLocation(m_program, "u_light_count");
-		m_u_light_kind = glGetUniformLocation(m_program, "u_light_kind");
-		m_u_light_vector = glGetUniformLocation(m_program, "u_light_vector");
-		m_u_light_color = glGetUniformLocation(m_program, "u_light_color");
-		m_u_light_range = glGetUniformLocation(m_program, "u_light_range");
-		m_u_material_ambient = glGetUniformLocation(m_program, "u_material_ambient");
-		m_u_material_diffuse = glGetUniformLocation(m_program, "u_material_diffuse");
-		m_u_luminosity = glGetUniformLocation(m_program, "u_luminosity");
-		m_u_light_alpha = glGetUniformLocation(m_program, "u_light_alpha");
-		m_u_fog_color = glGetUniformLocation(m_program, "u_fog_color");
-		m_u_fog = glGetUniformLocation(m_program, "u_fog");
-		m_u_fog_infinite = glGetUniformLocation(m_program, "u_fog_infinite");
-		m_u_additive = glGetUniformLocation(m_program, "u_additive");
-		submission::UseProgram(m_program);
-		submission::Uniform1i(glGetUniformLocation(m_program, "u_texture"), 0);
+		m_device.prepare_shader(shader_id::level);
 
 		static constexpr vertex_attribute attributes[] = {
 			{0, 3, offsetof(vertex, position)},
@@ -670,6 +218,38 @@ namespace openrayman
 		m_deferred_ebo = m_device.create_index_buffer();
 		m_sprite_vbo = m_device.create_vertex_buffer();
 		m_sprite_vao = m_device.create_vertex_layout(m_sprite_vbo, sizeof(vertex), attributes);
+
+		for(std::size_t streamed = 0; streamed < m_pipelines.size(); ++streamed)
+		{
+			const auto layout = streamed ? m_sprite_vao : m_vao;
+			auto& by_blend = m_pipelines[streamed];
+			for(std::size_t mode = 0; mode < by_blend.size(); ++mode)
+			{
+				for(std::size_t faces = 0; faces < by_blend[mode].size(); ++faces)
+				{
+					auto& by_depth = by_blend[mode][faces];
+					for(std::size_t depth = 0; depth < by_depth.size(); ++depth)
+					{
+						raster_state raster{
+							.blend = pipeline_blend(mode),
+							.cull = pipeline_cull(faces),
+							.depth = depth == std::size_t(scene_depth::off) ? depth_compare::disabled : depth_compare::less,
+							.depth_write = depth == std::size_t(scene_depth::write)};
+						by_depth[depth][false] = m_device.create_pipeline({shader_id::level, layout, primitive::triangles, raster});
+						if(raster.blend == pipeline_blend::opaque && raster.depth != depth_compare::disabled)
+						{
+							raster.alpha_to_coverage = true;
+							by_depth[depth][true] = m_device.create_pipeline({shader_id::level, layout, primitive::triangles, raster});
+						}
+					}
+				}
+			}
+		}
+		m_shadow_pipeline = m_device.create_pipeline({shader_id::level, m_sprite_vao, primitive::triangles,
+			{.blend = pipeline_blend::alpha, .depth = depth_compare::equal}});
+		m_collision_pipeline = m_device.create_pipeline({shader_id::level, m_sprite_vao, primitive::triangles,
+			{.blend = pipeline_blend::alpha, .depth = depth_compare::less,
+				.depth_slope_bias = -1.0f, .depth_constant_bias = -2.0f}});
 		m_device.bind_vertex_layout({});
 
 		const std::uint8_t white[4] = { 255, 255, 255, 255 };
@@ -685,7 +265,6 @@ namespace openrayman
 		m_device.destroy_vertex_layout(m_vao);
 		m_device.destroy_vertex_buffer(m_sprite_vbo);
 		m_device.destroy_vertex_layout(m_sprite_vao);
-		glDeleteProgram(m_program);
 	}
 
 	void level_renderer::clear()
@@ -770,30 +349,6 @@ namespace openrayman
 			best = { glm::vec3(start.x, start.y, z), n };
 		}
 		return best;
-	}
-
-	void level_renderer::set_blend(blend mode) const
-	{
-		submission::blending(int(mode));
-		// See-through surfaces go over the solid scene, without hiding each other.
-		if(mode == blend::none)
-		{
-			submission::EnableBlend(false);
-			glDepthMask(GL_TRUE);
-			submission::Uniform1f(m_u_alpha_cut, 0.5f);
-			submission::Uniform1f(m_u_additive, 0.0f);
-			submission::Uniform1f(m_u_light_alpha, 0.0f);
-			return;
-		}
-		submission::EnableBlend(true);
-		glDepthMask(GL_FALSE);
-		submission::Uniform1f(m_u_alpha_cut, 0.01f);
-		submission::Uniform1f(m_u_additive, mode == blend::additive ? 1.0f : 0.0f);
-		submission::Uniform1f(m_u_light_alpha, 1.0f);
-		if(mode == blend::additive)
-			submission::BlendFunc(GL_SRC_ALPHA, GL_ONE);
-		else
-			submission::BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	}
 
 	void level_renderer::load_effect_materials(const std::map<std::uint32_t, visual_material>& materials,
@@ -1350,9 +905,9 @@ namespace openrayman
 		return m_background;
 	}
 
-	level_renderer::part_lights level_renderer::lights_for(const part& p) const
+	level_light_parameters level_renderer::lights_for(const part& p) const
 	{
-		part_lights out;
+		level_light_parameters out;
 		if(p.no_lights) return out; // 0x426BD0 switches sector lights off; saved colours still apply
 		if(p.screen)
 		{
@@ -1398,7 +953,7 @@ namespace openrayman
 		std::ranges::sort(candidates, [](const auto& a, const auto& b) { return a.first > b.first; });
 		for(const auto& [strength, l] : candidates)
 		{
-			if(out.count == max_part_lights)
+			if(out.count == level_light_parameters::capacity)
 				break;
 			std::size_t i = std::size_t(out.count++);
 			vec3 v = l->type == light_type::spherical ? l->position() : l->direction();
@@ -1520,42 +1075,70 @@ namespace openrayman
 	void level_renderer::draw(const glm::mat4& view, const glm::mat4& projection, const light* fog_override, float fog_infinite) const
 	{
 		submission::scope submissions(true);
-		glEnable(GL_DEPTH_TEST);
-		glDisable(GL_CULL_FACE); // which faces are double sided isn't decoded yet
-		submission::UseProgram(m_program);
-		bool coverage_enabled = false;
-		auto use_cutout_coverage = [&](bool opaque, texture_handle texture = {}) {
-			const bool enabled = opaque && m_device.multisampled_scene() && m_cutouts.contains(texture);
-			if(enabled == coverage_enabled)
-				return;
-			coverage_enabled = enabled;
-			m_device.set_alpha_to_coverage(enabled);
-			// The shader supplies the filtered alpha as a sample mask instead of cutting at 0.5.
-			m_device.set_uniform_int(m_u_alpha_to_coverage, enabled);
+		m_device.use_shader(shader_id::level);
+		pipeline_blend active_blend = pipeline_blend::opaque;
+		bool depth_write = true;
+		pipeline_cull winding = pipeline_cull::none;
+		auto set_blend = [&](blend mode) {
+			switch(mode)
+			{
+				case blend::none: active_blend = pipeline_blend::opaque; break;
+				case blend::alpha: active_blend = pipeline_blend::alpha; break;
+				case blend::additive: active_blend = pipeline_blend::additive; break;
+			}
+			depth_write = mode == blend::none;
+			// Keep the submission cache's blend transition at the same pass boundary.
+			m_device.apply_pipeline_blend(m_pipelines[0][std::size_t(active_blend)][0][0][false]);
+			m_device.set_level_alpha_cut(depth_write ? 0.5f : 0.01f);
+			m_device.set_level_additive(mode == blend::additive ? 1.0f : 0.0f);
+			m_device.set_level_light_alpha(depth_write ? 0.0f : 1.0f);
 		};
-		submission::Uniform4f(m_u_well, 0, 0, 0, 0);
-		submission::Uniform4f(m_u_falls, 0, 0, 0, 0);
-		submission::Uniform2f(m_u_swirl, 0, 0);
+		auto pipeline_for = [&](bool streamed, bool depth_test = true, bool coverage = false, bool lightning = false) {
+			// Solid cores keep blending disabled, including cores of lightning materials.
+			const auto mode = lightning && active_blend == pipeline_blend::alpha ? pipeline_blend::lightning : active_blend;
+			const auto depth = !depth_test ? scene_depth::off : depth_write ? scene_depth::write : scene_depth::read;
+			return m_pipelines[streamed][std::size_t(mode)][std::size_t(winding)][std::size_t(depth)][coverage];
+		};
+		auto draw_triangles = [&](pipeline_handle pipeline, int first, int count) {
+			m_device.bind_pipeline(pipeline);
+			m_device.draw(first, count);
+			game::profiler::add(game::profiler::counter::triangles, std::uint64_t(count / 3));
+		};
+		auto cutout_coverage = [&](blend mode, texture_handle texture) {
+			return mode == blend::none && m_device.multisampled_scene() && m_cutouts.contains(texture);
+		};
+		auto clear_depth = [&] {
+			m_device.clear_depth();
+			depth_write = true;
+		};
+		glm::vec4 current_fog(0.0f);
+		auto set_fog = [&](const glm::vec4& fog) {
+			current_fog = fog;
+			m_device.set_level_fog(fog);
+		};
+		m_device.set_level_well({0, 0, 0, 0});
+		m_device.set_level_falls({0, 0, 0, 0});
+		m_device.set_level_swirl({0, 0});
 		glm::mat4 view_projection = projection * view;
 		const glm::mat4 fog_identity(1.0f);
-		submission::UniformMatrix4fv(m_u_fog_model, 1, GL_FALSE, glm::value_ptr(fog_identity));
-		submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(view_projection));
-		submission::Uniform1f(m_u_edge_clamp, m_edge_clamp ? 1.0f : 0.0f);
+		m_device.set_level_fog_model(fog_identity);
+		m_device.set_level_view_projection(view_projection);
+		m_device.set_level_edge_clamp(m_edge_clamp ? 1.0f : 0.0f);
 		m_device.use_texture_unit_zero();
 
 		// Where everything goes this frame: cards turn towards the camera.
 		const glm::mat4 camera = glm::inverse(view);
 		const glm::vec3 eye(camera[3]);
-		submission::Uniform3f(m_u_camera, eye.x, eye.y, eye.z);
-		submission::Uniform3fv(m_u_sky_eye, 1, glm::value_ptr(eye));
+		m_device.set_level_camera({eye.x, eye.y, eye.z});
+		m_device.set_level_sky_eye(eye);
 		const glm::vec3 forward = -glm::normalize(glm::vec3(camera[2]));
-		submission::Uniform3f(m_u_camera_forward, forward.x, forward.y, forward.z);
-		submission::Uniform1f(m_u_luminosity, m_luminosity - 0.5f);
+		m_device.set_level_camera_forward({forward.x, forward.y, forward.z});
+		m_device.set_level_luminosity(m_luminosity - 0.5f);
 		// Uniforms keep their values between frames and start at 0: a part alpha of 0 on the first frame
 		// cut every solid surface away (the --screenshot frame showed no solid scenery).
-		submission::Uniform1f(m_u_part_alpha, 1.0f);
-		submission::Uniform1f(m_u_sharpen, 0.0f);
-		submission::Uniform1f(m_u_sky_haze, 0.0f);
+		m_device.set_level_part_alpha(1.0f);
+		m_device.set_level_sharpen(0.0f);
+		m_device.set_level_sky_haze(0.0f);
 		std::vector<part> parts;
 		parts.reserve(m_level_cards.size() + m_parts.size());
 		follow_camera(eye);
@@ -1577,7 +1160,7 @@ namespace openrayman
 		// (0x44B1B0) the exe sets the first fog light of that sector's own list, or none (0x44AE80).
 		// So from the cave the valley outside is fogged, though the cave has no fog. The camera's
 		// sector gives the background (and, here, what has no sector of its own).
-		submission::Uniform1f(m_u_fog_infinite, fog_override ? fog_infinite : 0.0f);
+		m_device.set_level_fog_infinite(fog_override ? fog_infinite : 0.0f);
 		std::optional<std::size_t> fogged = no_sector; // what the fog uniforms hold now
 		auto use_fog = [&](std::optional<std::size_t> sector) {
 			if(sector == fogged)
@@ -1586,11 +1169,11 @@ namespace openrayman
 			const light* fog = m_lighting ? (fog_override ? fog_override : (sector && *sector < m_lights.sectors.size() ? m_lights.fog(*sector) : nullptr)) : nullptr;
 			if(!fog)
 			{
-				submission::Uniform4f(m_u_fog, 0, 0, 0, 0);
+				set_fog({0, 0, 0, 0});
 				return;
 			}
-			submission::Uniform4f(m_u_fog_color, fog->color[0], fog->color[1], fog->color[2], 1);
-			submission::Uniform4f(m_u_fog, fog->near, fog->far, fog->fog_near_blend, fog->fog_far_blend);
+			m_device.set_level_fog_color({fog->color[0], fog->color[1], fog->color[2], 1});
+			set_fog({fog->near, fog->far, fog->fog_near_blend, fog->fog_far_blend});
 		};
 		use_fog(m_camera_sector);
 		if(m_world_hidden)
@@ -1621,22 +1204,20 @@ namespace openrayman
 					for(int corner : { y * 6 + x, y * 6 + x + 1, (y + 1) * 6 + x,
 						y * 6 + x + 1, (y + 1) * 6 + x + 1, (y + 1) * 6 + x })
 						triangles.push_back(grid[corner]);
-			glDisable(GL_DEPTH_TEST);
 			set_blend(blend::none);
-			glDepthMask(GL_FALSE);
-			submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(fog_identity));
-			submission::UniformMatrix4fv(m_u_model, 1, GL_FALSE, glm::value_ptr(fog_identity));
-			submission::Uniform1i(m_u_lighting, 5);
-			submission::Uniform4f(m_u_fog, 0, 0, 0, 0);
-			submission::Uniform2f(m_u_uv_offset, 0, 0);
+			depth_write = false;
+			m_device.set_level_view_projection(fog_identity);
+			m_device.set_level_model(fog_identity);
+			m_device.set_level_lighting(level_lighting::vertex_colour);
+			set_fog({0, 0, 0, 0});
+			m_device.set_level_uv_offset({0, 0});
 			m_device.bind_texture(m_white);
 			m_device.bind_vertex_layout(m_sprite_vao);
 			m_device.bind_vertex_buffer(m_sprite_vbo);
 			m_device.set_vertex_data(std::as_bytes(std::span(triangles)), buffer_usage::stream_draw);
-			draw_triangles(0, int(triangles.size()));
-			glEnable(GL_DEPTH_TEST);
-			glDepthMask(GL_TRUE);
-			submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(view_projection));
+			draw_triangles(pipeline_for(true, false), 0, int(triangles.size()));
+			depth_write = true;
+			m_device.set_level_view_projection(view_projection);
 			fogged = no_sector;
 			use_fog(m_camera_sector);
 		}
@@ -1660,13 +1241,13 @@ namespace openrayman
 				const bool use_v = std::abs(b.scroll.y) > std::abs(b.scroll.x);
 				const float along = use_v ? offset.y : offset.x;
 				if(recipe->rises)
-					submission::Uniform2f(m_u_uv_offset, 0.0f, std::abs(along));
+					m_device.set_level_uv_offset({0.0f, std::abs(along)});
 				else
-					submission::Uniform2f(m_u_uv_offset, along, 0.0f);
-				submission::Uniform1f(m_u_angular_sky, recipe->repeats_per_turn);
+					m_device.set_level_uv_offset({along, 0.0f});
+				m_device.set_level_angular_sky(recipe->repeats_per_turn);
 			}
 			else
-				submission::Uniform2f(m_u_uv_offset, offset.x, offset.y);
+				m_device.set_level_uv_offset({offset.x, offset.y});
 		};
 		submission::stage(submission::pass::sky);
 		// The sky first, behind everything: the camera's sector's, unlit and unfogged, centred on the
@@ -1679,32 +1260,27 @@ namespace openrayman
 			auto sky = s ? m_skies.find(*s) : m_skies.end();
 			if(sky != m_skies.end())
 			{
-				glm::vec4 fog_was(0.0f);
-				glGetUniformfv(m_program, m_u_fog, glm::value_ptr(fog_was));
-				submission::Uniform4f(m_u_fog, 0, 0, 0, 0);
+				const glm::vec4 fog_was = current_fog;
+				set_fog({0, 0, 0, 0});
 				set_blend(blend::none);
-				submission::Uniform1f(m_u_alpha_cut, -1.0f);
-				glDisable(GL_DEPTH_TEST);
-				glDepthMask(GL_FALSE);
-				submission::Uniform1i(m_u_lighting, 3);
+				m_device.set_level_alpha_cut(-1.0f);
+				m_device.set_level_lighting(level_lighting::unlit);
 				glm::mat4 model = glm::translate(glm::mat4(1.0f), eye) * glm::scale(glm::mat4(1.0f), glm::vec3(500.0f));
-				submission::UniformMatrix4fv(m_u_model, 1, GL_FALSE, glm::value_ptr(model));
+				m_device.set_level_model(model);
 				const batch& b = sky->second;
 				m_device.bind_vertex_layout(m_vao);
 				const texture_handle texture = texture_at(b.animation, b.texture);
 				m_device.bind_texture(texture);
 				const auto* recipe = angular_sky_for(texture, *s);
 				set_texture_scroll(b, recipe, m_time, 1.0);
-				draw_triangles(b.first, b.count);
-				if(recipe) submission::Uniform1f(m_u_angular_sky, 0.0f);
-				glEnable(GL_DEPTH_TEST);
-				glDepthMask(GL_TRUE);
-				submission::Uniform4fv(m_u_fog, 1, glm::value_ptr(fog_was));
+				draw_triangles(pipeline_for(false, false), b.first, b.count);
+				if(recipe) m_device.set_level_angular_sky(0.0f);
+				set_fog(fog_was);
 			}
 		}
 
 		// The lights on each part: its sector's, the strongest few where it stands.
-		std::vector<part_lights> part_light(parts.size());
+		std::vector<level_light_parameters> part_light(parts.size());
 		if(m_lighting)
 		{
 			for(std::size_t i = 0; i < parts.size(); i++)
@@ -1724,44 +1300,21 @@ namespace openrayman
 
 		m_device.bind_vertex_layout(m_vao);
 		const glm::mat4 identity(1.0f);
-		auto use_lights = [this](const part_lights& l) {
-			submission::Uniform1f(m_u_sharpen, l.sharpen ? 1.0f : 0.0f);
-			submission::Uniform1i(m_u_light_count, l.count);
-			if(l.count == 0)
-				return;
-			submission::Uniform1iv(m_u_light_kind, l.count, l.kind.data());
-			submission::Uniform3fv(m_u_light_vector, l.count, glm::value_ptr(l.vector[0]));
-			submission::Uniform4fv(m_u_light_color, l.count, glm::value_ptr(l.color[0]));
-			submission::Uniform2fv(m_u_light_range, l.count, glm::value_ptr(l.range[0]));
-		};
 		// One-sided surfaces (material flag 0x400): the drivers drop triangles by the sign of their
 		// projected area (GliVd1vf.dll 0x1000311B, 0x10003520/0x10003580; GliDX6vf.dll 0x1000237B).
 		// Keeping a positive area there is keeping counter-clockwise here (the other way round shows
 		// Rayman's face through the back of his head).
 		static const bool no_cull = std::getenv("OPENRAYMAN_NO_CULL") != nullptr;
-		cull culled = cull::none;
 		// A mirrored part (negative determinant: Rayman's left shoe is the right one with a
 		// negative scale) turns its triangles' winding over on screen, so the side kept swaps.
-		bool mirrored = false, culled_mirrored = false;
-		glDisable(GL_CULL_FACE);
+		bool mirrored = false;
 		auto use_cull = [&](cull faces) {
-			if(mirrored && faces != cull::none)
-				faces = faces == cull::keep_positive ? cull::keep_negative : cull::keep_positive;
-			if(no_cull || (faces == culled && mirrored == culled_mirrored))
-				return;
-			culled = faces;
-			culled_mirrored = mirrored;
-			if(faces == cull::none)
-			{
-				glDisable(GL_CULL_FACE);
-				return;
-			}
-			glEnable(GL_CULL_FACE);
-			glCullFace(GL_BACK);
-			glFrontFace(faces == cull::keep_positive ? GL_CCW : GL_CW);
+			winding = pipeline_cull::none;
+			if(!no_cull && faces != cull::none)
+				winding = (faces == cull::keep_positive) != mirrored ? pipeline_cull::keep_ccw : pipeline_cull::keep_cw;
 		};
 		auto set_model = [&](const glm::mat4& model) {
-			submission::UniformMatrix4fv(m_u_model, 1, GL_FALSE, glm::value_ptr(model));
+			m_device.set_level_model(model);
 			mirrored = glm::determinant(glm::mat3(model)) < 0.0f;
 		};
 		bool indexed_deferred = false;
@@ -1782,6 +1335,7 @@ namespace openrayman
 			return backdrop_pass ? is_backdrop(sector) && drawn(sector) : !sky && !is_backdrop(sector) && drawn(sector);
 		};
 		auto draw_batches = [&, this](std::span<const batch> batches, blend mode, bool cores = false, bool screen_depth = false) {
+			bool covered = false;
 			for(const batch& b : batches)
 			{
 				if(b.mode != mode || !visible(b.sector))
@@ -1794,19 +1348,17 @@ namespace openrayman
 				if(sky_pass && m_lighting && !sky_fog)
 					for(const auto sector : m_backdrop_skies)
 						if(drawn(sector) && (sky_fog = m_lights.fog(sector))) break;
-				submission::Uniform1f(m_u_sky_haze, sky_fog ? m_sky_haze : 0.0f);
+				m_device.set_level_sky_haze(sky_fog ? m_sky_haze : 0.0f);
 				if(sky_fog)
-					submission::Uniform3fv(m_u_sky_haze_color, 1, sky_fog->color.data());
+					m_device.set_level_sky_haze_color({sky_fog->color[0], sky_fog->color[1], sky_fog->color[2]});
 				use_cull(b.faces);
 				// Depth writes are independent of alpha blending (0x424A00; GliVd1vf 0x10007E18).
 				// Deferred triangles have depth writes cleared by the driver queue (0x1000125F).
-				glDepthMask(cores || ((mode == blend::none || screen_depth) && b.depth_write) ? GL_TRUE : GL_FALSE);
+				depth_write = cores || ((mode == blend::none || screen_depth) && b.depth_write);
 				const texture_handle texture = texture_at(b.animation, b.texture);
 				m_device.bind_texture(texture);
-				use_cutout_coverage(mode == blend::none, texture);
 				const bool lightning = mode == blend::alpha && m_soft_lightning && m_lightning_textures.contains(texture);
-				submission::Uniform1f(m_u_lightning, lightning ? 1.0f : 0.0f);
-				if(lightning) submission::BlendFunc(GL_DST_COLOR, GL_ONE);
+				m_device.set_level_lightning(lightning ? 1.0f : 0.0f);
 				// Lightning cards stay where the game puts them, seen from the real camera: drawn from
 				// the far sky eye they sank to the horizon, far ahead (user, 2026-11-13). They only
 				// brighten what is behind them, so the far clouds they light can stay far. No depth
@@ -1814,69 +1366,72 @@ namespace openrayman
 				const bool flash_near = lightning && sky_pass;
 				if(flash_near)
 				{
-					submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(view_projection));
-					submission::UniformMatrix4fv(m_u_model, 1, GL_FALSE, glm::value_ptr(fog_identity));
-					submission::UniformMatrix4fv(m_u_fog_model, 1, GL_FALSE, glm::value_ptr(fog_identity));
-					submission::Uniform3fv(m_u_sky_eye, 1, glm::value_ptr(eye));
-					submission::Uniform3fv(m_u_camera, 1, glm::value_ptr(eye));
-					glDisable(GL_DEPTH_TEST);
+					m_device.set_level_view_projection(view_projection);
+					m_device.set_level_model(fog_identity);
+					m_device.set_level_fog_model(fog_identity);
+					m_device.set_level_sky_eye(eye);
+					m_device.set_level_camera(eye);
 				}
 				// 0x424C00 wraps the current offset at a whole texture width, including mirrored textures.
 				const auto* angular_sky = b.sector != no_sector && mode == blend::none
 					? angular_sky_for(texture, b.sector) : nullptr;
 				// Ours: the Hall of Doors' river spreads out from the waterfall's foot (u_falls).
 				const bool falls = m_falls_reversed && b.well == 3 && m_fall_foot;
-				submission::Uniform4f(m_u_falls, falls ? 1.0f : 0.0f, falls ? m_fall_foot->x : 0.0f, falls ? m_fall_foot->y : 0.0f, falls ? float(std::fmod(m_time, 3600.0)) : 0.0f);
+				m_device.set_level_falls({falls ? 1.0f : 0.0f, falls ? m_fall_foot->x : 0.0f, falls ? m_fall_foot->y : 0.0f, falls ? float(std::fmod(m_time, 3600.0)) : 0.0f});
 				// The star materials keep counting past whole widths: their scrambled tiles are picked by
 				// position, so wrapping every width would reshuffle the whole field.
 				const double wrap = m_well && (b.well == 1 || b.well == 2) ? 1000.0 : 1.0;
 				set_texture_scroll(b, angular_sky, m_time * (sky_pass ? m_sky_drift : 1.0f), wrap);
-				submission::Uniform2f(m_u_swirl, m_swirl_centre && m_world_hidden && b.pause_swirl ? 1.0f : 0.0f, m_world_hidden && b.pause_swirl ? float(m_time) : 0.0f);
+				m_device.set_level_swirl({m_swirl_centre && m_world_hidden && b.pause_swirl ? 1.0f : 0.0f, m_world_hidden && b.pause_swirl ? float(m_time) : 0.0f});
 				if(m_lake && b.well == 2)
 				{
 					// The Hall of Doors' star overlay: it ripples in place and twinkles (no depth, no flow).
-					submission::Uniform4f(m_u_well, 2.0f, 0.0f, 0.0f, 0.0f);
-					submission::Uniform2f(m_u_lake, 1.0f, float(std::fmod(m_time, 6283.1853)));
+					m_device.set_level_well({2.0f, 0.0f, 0.0f, 0.0f});
+					m_device.set_level_lake({1.0f, float(std::fmod(m_time, 6283.1853))});
 				}
 				else if(m_well && b.well == 1)
 				{
 					// Star layers below the surface; the deeper ones also drift slowly on their own.
 					// The lake's deep layers drift at a quarter of the well's pace: a lake, not a river.
 					const double drift = m_lake ? 0.25 : 1.0;
-					submission::Uniform4f(m_u_well, 1.0f, m_well_depth, float(std::fmod(m_time * -0.02 * drift, 1000.0)), float(std::fmod(m_time * -0.05 * drift, 1000.0)));
-					submission::Uniform2f(m_u_lake, m_lake ? 1.0f : 0.0f, float(std::fmod(m_time, 6283.1853)));
-					submission::Uniform1f(m_u_twinkle, m_twinkle ? 1.0f : 0.0f);
+					m_device.set_level_well({1.0f, m_well_depth, float(std::fmod(m_time * -0.02 * drift, 1000.0)), float(std::fmod(m_time * -0.05 * drift, 1000.0))});
+					m_device.set_level_lake({m_lake ? 1.0f : 0.0f, float(std::fmod(m_time, 6283.1853))});
+					m_device.set_level_twinkle(m_twinkle ? 1.0f : 0.0f);
 					const bool flat = m_star_flat && m_star_texels > 0 && m_star_floor < 1e29f;
-					submission::Uniform2f(m_u_star_floor, flat ? m_star_floor : 0.0f, flat ? m_star_texels : 0.0f);
+					m_device.set_level_star_floor({flat ? m_star_floor : 0.0f, flat ? m_star_texels : 0.0f});
 				}
-				submission::Uniform4fv(m_u_material_ambient, 1, glm::value_ptr(b.ambient));
-				submission::Uniform4fv(m_u_material_diffuse, 1, glm::value_ptr(b.diffuse));
+				m_device.set_level_material_ambient(b.ambient);
+				m_device.set_level_material_diffuse(b.diffuse);
+				covered = cutout_coverage(mode, texture);
+				const auto pipeline = pipeline_for(false, !flash_near, covered, lightning);
 				if(indexed_deferred)
 				{
+					m_device.bind_pipeline(pipeline);
 					m_device.draw_indexed_triangles(std::size_t(b.first), b.count);
 					game::profiler::add(game::profiler::counter::triangles, std::uint64_t(b.count / 3));
 				}
 				else
-					draw_triangles(b.first, b.count);
-				if(angular_sky) submission::Uniform1f(m_u_angular_sky, 0.0f);
-				submission::Uniform2f(m_u_swirl, 0, 0);
-				glDepthMask(mode == blend::none || cores ? GL_TRUE : GL_FALSE);
-				submission::Uniform4f(m_u_well, 0, 0, 0, 0);
-				submission::Uniform4f(m_u_falls, 0, 0, 0, 0);
+					draw_triangles(pipeline, b.first, b.count);
+				if(angular_sky) m_device.set_level_angular_sky(0.0f);
+				m_device.set_level_swirl({0, 0});
+				depth_write = mode == blend::none || cores;
+				m_device.set_level_well({0, 0, 0, 0});
+				m_device.set_level_falls({0, 0, 0, 0});
 				if(flash_near)
 				{
 					const glm::mat4 sky_fog_now = glm::inverse(sky_model_now);
-					submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(sky_vp_now));
-					submission::UniformMatrix4fv(m_u_model, 1, GL_FALSE, glm::value_ptr(sky_model_now));
-					submission::UniformMatrix4fv(m_u_fog_model, 1, GL_FALSE, glm::value_ptr(sky_fog_now));
-					submission::Uniform3fv(m_u_sky_eye, 1, glm::value_ptr(sky_eye_now));
-					submission::Uniform3fv(m_u_camera, 1, glm::value_ptr(fog_override ? eye : sky_eye_now));
-					glEnable(GL_DEPTH_TEST);
+					m_device.set_level_view_projection(sky_vp_now);
+					m_device.set_level_model(sky_model_now);
+					m_device.set_level_fog_model(sky_fog_now);
+					m_device.set_level_sky_eye(sky_eye_now);
+					m_device.set_level_camera(fog_override ? eye : sky_eye_now);
 				}
-				if(lightning) submission::BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-				submission::Uniform1f(m_u_lightning, 0.0f);
+				if(lightning && active_blend == pipeline_blend::alpha)
+					m_device.bind_pipeline(pipeline_for(false));
+				m_device.set_level_lightning(0.0f);
 			}
-			use_cutout_coverage(false);
+			if(covered)
+				m_device.bind_pipeline(pipeline_for(false));
 		};
 		auto morph_geometry = [&](const part& p) -> const geometric_object* {
 			const auto& a = m_meshes[p.mesh].geometry;
@@ -1936,11 +1491,11 @@ namespace openrayman
 			auto draw_static_pass = [&](const glm::vec3& pass_eye, const glm::mat4& model) {
 				submission::stage(submission::pass::sky);
 				set_model(model);
-				submission::Uniform1i(m_u_lighting, m_lighting ? 1 : 0);
+				m_device.set_level_lighting(m_lighting ? level_lighting::scenery : level_lighting::stand_in);
 				set_blend(blend::none);
 				draw_batches(m_batches, blend::none);
-				submission::Uniform1f(m_u_alpha_cut, 0.9f);
-				submission::Uniform1f(m_u_light_alpha, 1.0f);
+				m_device.set_level_alpha_cut(0.9f);
+				m_device.set_level_light_alpha(1.0f);
 				for(const auto& s : m_see_through)
 					if(m_solid_cores.contains(s.b.texture))
 						draw_batches(std::span(&s.b, 1), blend::alpha, true);
@@ -1981,36 +1536,36 @@ namespace openrayman
 				sky_projection[3][2] = -2.0f * far * near / (far - near);
 			}
 			const glm::mat4 sky_vp = sky_projection * glm::inverse(sky_camera);
-			submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(sky_vp));
-			submission::Uniform3fv(m_u_camera, 1, glm::value_ptr(fog_override ? eye : sky_eye));
-			submission::Uniform3fv(m_u_sky_eye, 1, glm::value_ptr(sky_eye));
+			m_device.set_level_view_projection(sky_vp);
+			m_device.set_level_camera(fog_override ? eye : sky_eye);
+			m_device.set_level_sky_eye(sky_eye);
 			const glm::mat4 sky_model = glm::translate(identity, sky_anchor) *
 				glm::scale(identity, glm::vec3(m_sky_stretch, m_sky_stretch, 1)) * glm::translate(identity, -sky_anchor);
 			const glm::mat4 sky_fog_model = glm::inverse(sky_model);
 			sky_vp_now = sky_vp;
 			sky_model_now = sky_model;
 			sky_eye_now = sky_eye;
-			submission::UniformMatrix4fv(m_u_fog_model, 1, GL_FALSE, glm::value_ptr(sky_fog_model));
+			m_device.set_level_fog_model(sky_fog_model);
 			draw_static_pass(sky_eye, sky_model);
-			submission::UniformMatrix4fv(m_u_fog_model, 1, GL_FALSE, glm::value_ptr(identity));
-			submission::Uniform1f(m_u_sky_haze, 0.0f);
-			gl_device::clear_depth();
+			m_device.set_level_fog_model(identity);
+			m_device.set_level_sky_haze(0.0f);
+			clear_depth();
 			sky_pass = false;
 			backdrop_pass = true;
 			const glm::vec3 far_eye = m_backdrop_anchor + (eye - m_backdrop_anchor) * m_backdrop_parallax;
 			glm::mat4 far_camera = camera;
 			far_camera[3] = glm::vec4(far_eye, 1);
 			const glm::mat4 far_vp = projection * glm::inverse(far_camera);
-			submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(far_vp));
+			m_device.set_level_view_projection(far_vp);
 			// A scripted flash measures depth from the real eye. Parallax must not
 			// change its coverage on the distant scenery relative to the sky/world.
-			submission::Uniform3fv(m_u_camera, 1, glm::value_ptr(fog_override ? eye : far_eye));
-			submission::Uniform3fv(m_u_sky_eye, 1, glm::value_ptr(far_eye));
+			m_device.set_level_camera(fog_override ? eye : far_eye);
+			m_device.set_level_sky_eye(far_eye);
 			draw_static_pass(far_eye, identity);
-			gl_device::clear_depth();
-			submission::UniformMatrix4fv(m_u_view_projection, 1, GL_FALSE, glm::value_ptr(view_projection));
-			submission::Uniform3fv(m_u_camera, 1, glm::value_ptr(eye));
-			submission::Uniform3fv(m_u_sky_eye, 1, glm::value_ptr(eye));
+			clear_depth();
+			m_device.set_level_view_projection(view_projection);
+			m_device.set_level_camera(eye);
+			m_device.set_level_sky_eye(eye);
 			backdrop_pass = false;
 			use_fog(m_camera_sector);
 		}
@@ -2020,31 +1575,31 @@ namespace openrayman
 		blend current = blend::none;
 		set_blend(current);
 		set_model(identity);
-		submission::Uniform1i(m_u_lighting, m_lighting ? 1 : 0);
+		m_device.set_level_lighting(m_lighting ? level_lighting::scenery : level_lighting::stand_in);
 		draw_batches(m_batches, blend::none);
 		submission::stage(submission::pass::actors);
-		submission::Uniform1i(m_u_lighting, m_lighting ? 2 : 0);
+		m_device.set_level_lighting(m_lighting ? level_lighting::actors : level_lighting::stand_in);
 		for(std::size_t i = 0; i < parts.size(); i++)
 		{
 			if(parts[i].screen || parts[i].alpha < 1)
 				continue; // drawn blended, with the see-through ones
 			set_model(parts[i].model);
-			use_lights(part_light[i]);
+			m_device.set_level_lights(part_light[i]);
 			use_fog(part_sector[i]);
-			submission::Uniform1f(m_u_part_alpha, parts[i].alpha);
+			m_device.set_level_part_alpha(parts[i].alpha);
 			morph(parts[i], false);
 			draw_batches(m_meshes[parts[i].mesh].batches, blend::none);
 			morph(parts[i], true);
 		}
-		submission::Uniform1f(m_u_sharpen, 0.0f);
-		submission::Uniform1f(m_u_part_alpha, 1.0f);
+		m_device.set_level_sharpen(0.0f);
+		m_device.set_level_part_alpha(1.0f);
 		submission::stage(submission::pass::cores);
 		// The nearly opaque middle of cut-out-like soft surfaces (a leaf, not its fringe) is solid
 		// too: it hides whatever see-through things lie behind it, however they're sorted (sprites come
 		// last). Not for soft gradients like light rays, whose bright body must stay see-through.
-		submission::Uniform1f(m_u_alpha_cut, 0.9f);
-		submission::Uniform1f(m_u_light_alpha, 1.0f);
-		submission::Uniform1i(m_u_lighting, m_lighting ? 1 : 0);
+		m_device.set_level_alpha_cut(0.9f);
+		m_device.set_level_light_alpha(1.0f);
+		m_device.set_level_lighting(m_lighting ? level_lighting::scenery : level_lighting::stand_in);
 		set_model(identity);
 		auto draw_cores = [&](std::span<const batch> batches) {
 			for(const batch& b : batches)
@@ -2055,21 +1610,21 @@ namespace openrayman
 		};
 		for(const see_through& s : m_see_through)
 			draw_cores(std::span(&s.b, 1));
-		submission::Uniform1i(m_u_lighting, m_lighting ? 2 : 0);
+		m_device.set_level_lighting(m_lighting ? level_lighting::actors : level_lighting::stand_in);
 		for(std::size_t i = 0; i < parts.size(); i++)
 		{
 			if(parts[i].screen || parts[i].alpha < 1)
 				continue;
 			set_model(parts[i].model);
-			use_lights(part_light[i]);
+			m_device.set_level_lights(part_light[i]);
 			use_fog(part_sector[i]);
-			submission::Uniform1f(m_u_part_alpha, parts[i].alpha);
+			m_device.set_level_part_alpha(parts[i].alpha);
 			morph(parts[i], false);
 			draw_cores(m_meshes[parts[i].mesh].batches);
 			morph(parts[i], true);
 		}
-		submission::Uniform1f(m_u_sharpen, 0.0f);
-		submission::Uniform1f(m_u_part_alpha, 1.0f);
+		m_device.set_level_sharpen(0.0f);
+		m_device.set_level_part_alpha(1.0f);
 
 		use_fog(m_camera_sector);
 		use_cull(cull::none);
@@ -2125,19 +1680,19 @@ namespace openrayman
 			if(!quads.empty())
 			{
 				set_blend(current = blend::alpha);
-				submission::Uniform1i(m_u_lighting, 3);
+				m_device.set_level_lighting(level_lighting::unlit);
 				set_model(identity);
-				submission::Uniform2f(m_u_uv_offset, 0, 0);
-				submission::Uniform1f(m_u_edge_clamp, 2.0f);
+				m_device.set_level_uv_offset({0, 0});
+				m_device.set_level_edge_clamp(2.0f);
 				// Cut-out foliage leaves holes in the opaque depth, which cannot receive a shadow.
-				glDepthFunc(GL_EQUAL);
+
 				m_device.bind_vertex_layout(m_sprite_vao);
 				m_device.bind_vertex_buffer(m_sprite_vbo);
 				m_device.set_vertex_data(std::as_bytes(std::span(quads)), buffer_usage::stream_draw);
 				m_device.bind_texture(m_shadow_texture);
-				draw_triangles(0, int(quads.size()));
-				glDepthFunc(GL_LESS);
-				submission::Uniform1f(m_u_edge_clamp, m_edge_clamp ? 1.0f : 0.0f);
+				draw_triangles(m_shadow_pipeline, 0, int(quads.size()));
+
+				m_device.set_level_edge_clamp(m_edge_clamp ? 1.0f : 0.0f);
 				m_device.bind_vertex_layout(m_vao);
 			}
 		}
@@ -2231,21 +1786,21 @@ namespace openrayman
 					placed = d.part;
 					bool is_level = d.part == level;
 					set_model(is_level ? identity : parts[d.part].model);
-					submission::Uniform1i(m_u_lighting, m_lighting ? (is_level ? 1 : 2) : 0);
-					submission::Uniform1f(m_u_part_alpha, is_level ? 1.0f : parts[d.part].alpha);
+					m_device.set_level_lighting(m_lighting ? (is_level ? level_lighting::scenery : level_lighting::actors) : level_lighting::stand_in);
+					m_device.set_level_part_alpha(is_level ? 1.0f : parts[d.part].alpha);
 					if(!is_level)
 					{
-						use_lights(part_light[d.part]);
+						m_device.set_level_lights(part_light[d.part]);
 						use_fog(part_sector[d.part]);
 						morph(parts[d.part], false);
 						if(parts[d.part].screen)
 						{
-							submission::Uniform4f(m_u_fog, 0, 0, 0, 0);
+							set_fog({0, 0, 0, 0});
 							fogged = no_sector;
 						}
 					}
 					else
-						submission::Uniform1f(m_u_sharpen, 0.0f);
+						m_device.set_level_sharpen(0.0f);
 				}
 				// Adjacent sorted triangles with identical state share a draw, even for
 				// reversed/scattered vertex ranges. Never reorder triangles or cross parts.
@@ -2264,13 +1819,13 @@ namespace openrayman
 			}
 			if(placed < parts.size()) morph(parts[placed], true);
 			set_model(identity);
-			submission::Uniform1f(m_u_sharpen, 0.0f);
-			submission::Uniform1f(m_u_part_alpha, 1.0f);
+			m_device.set_level_sharpen(0.0f);
+			m_device.set_level_part_alpha(1.0f);
 			use_fog(m_camera_sector);
 			use_cull(cull::none);
 			// Sprites are glows and flames: they shine by themselves.
-			submission::Uniform1i(m_u_lighting, m_lighting ? 3 : 0);
-			submission::Uniform2f(m_u_uv_offset, 0, 0);
+			m_device.set_level_lighting(m_lighting ? level_lighting::unlit : level_lighting::stand_in);
+			m_device.set_level_uv_offset({0, 0});
 		};
 		draw_order(0);
 
@@ -2334,8 +1889,8 @@ namespace openrayman
 				// Additive sprites take no fog: the game's driver clears their fog factor (GliDX6vf.dll
 				// 0x10008F4C for texture flag 0x20 without 0x08, used by the sprite routine 0x1000181D).
 				// Faded by distance, Rayman's shot was too dim to see shrink when it ran out.
-				glm::vec4 fog_was(0.0f);
-				glGetUniformfv(m_program, m_u_fog, glm::value_ptr(fog_was));
+				const glm::vec4 fog_was = current_fog;
+				bool covered = false;
 				for(std::size_t first = 0; first < sprites.size();)
 				{
 					std::size_t last = first;
@@ -2344,16 +1899,17 @@ namespace openrayman
 					if(sprites[first].mode != current)
 						set_blend(current = sprites[first].mode);
 					if(sprites[first].mode == blend::additive)
-						submission::Uniform4f(m_u_fog, 0, 0, 0, 0);
+						set_fog({0, 0, 0, 0});
 					else
-						submission::Uniform4fv(m_u_fog, 1, glm::value_ptr(fog_was));
+						set_fog(fog_was);
 					m_device.bind_texture(sprites[first].texture);
-					use_cutout_coverage(sprites[first].mode == blend::none, sprites[first].texture);
-					draw_triangles(int(first * 6), int((last - first) * 6));
+					covered = cutout_coverage(sprites[first].mode, sprites[first].texture);
+					draw_triangles(pipeline_for(true, true, covered), int(first * 6), int((last - first) * 6));
 					first = last;
 				}
-				use_cutout_coverage(false);
-				submission::Uniform4fv(m_u_fog, 1, glm::value_ptr(fog_was));
+				if(covered)
+					m_device.bind_pipeline(pipeline_for(true));
+				set_fog(fog_was);
 			}
 		};
 		draw_sprites(false);
@@ -2474,19 +2030,19 @@ namespace openrayman
 			m_device.bind_vertex_buffer(m_sprite_vbo);
 			m_device.set_vertex_data(std::as_bytes(std::span(quads)), buffer_usage::stream_draw);
 
-			submission::Uniform1i(m_u_lighting, submission::baseline() ? 4 : 5);
-			submission::Uniform1f(m_u_light_alpha, 1.0f);
+			m_device.set_level_lighting(submission::baseline() ? level_lighting::material_tint : level_lighting::vertex_colour);
+			m_device.set_level_light_alpha(1.0f);
 			for(std::size_t i = 0; i < draws.size();)
 			{
 				const auto& d = draws[i];
 				if(d.mode != current) set_blend(current = d.mode);
 				std::size_t end = i + 1;
 				if(submission::baseline())
-					submission::Uniform4fv(m_u_material_diffuse, 1, glm::value_ptr(d.tint));
+					m_device.set_level_material_diffuse(d.tint);
 				else
 					while(end < draws.size() && draws[end].texture == d.texture && draws[end].mode == d.mode) ++end;
 				m_device.bind_texture(d.texture);
-				draw_triangles(int(i * 6), int((end - i) * 6));
+				draw_triangles(pipeline_for(true), int(i * 6), int((end - i) * 6));
 				i = end;
 			}
 		}
@@ -2495,7 +2051,7 @@ namespace openrayman
 		{
 			// 0x419A30 / 0x45CC80: a separate view. Keyed faces write depth before deferred glows.
 			m_device.resolve_scene();
-			gl_device::clear_depth();
+			clear_depth();
 			m_device.bind_vertex_layout(m_vao);
 			draw_order(1);
 			draw_order(2);
@@ -2520,21 +2076,15 @@ namespace openrayman
 			m_device.bind_vertex_buffer(m_sprite_vbo);
 			m_device.set_vertex_data(std::as_bytes(std::span(faces)), buffer_usage::stream_draw);
 			set_model(glm::mat4(1));
-			submission::Uniform1i(m_u_lighting, 5);
-			submission::Uniform1f(m_u_light_alpha, 1.0f);
-			submission::Uniform4f(m_u_fog, 0, 0, 0, 0);
+			m_device.set_level_lighting(level_lighting::vertex_colour);
+			m_device.set_level_light_alpha(1.0f);
+			set_fog({0, 0, 0, 0});
 			set_blend(current = blend::alpha);
 			m_device.bind_texture(m_white);
-			glDepthMask(GL_FALSE);
-			glEnable(GL_POLYGON_OFFSET_FILL);
-			glPolygonOffset(-1, -2);
-			draw_triangles(0, int(faces.size()));
-			glDisable(GL_POLYGON_OFFSET_FILL);
-			glDepthMask(GL_TRUE);
+			draw_triangles(m_collision_pipeline, 0, int(faces.size()));
 		}
 
 		set_blend(blend::none);
 		m_device.bind_vertex_layout({});
-		glDisable(GL_DEPTH_TEST);
 	}
 }

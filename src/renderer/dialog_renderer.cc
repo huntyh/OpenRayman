@@ -1,8 +1,8 @@
-#include <renderer/submission_state.h>
 // OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #include <renderer/dialog_renderer.h>
 #include <renderer/gl_device.h>
+#include <renderer/submission_state.h>
 #include <openrayman/gf_texture.h>
 #include <openrayman/game/screen_text.h>
 
@@ -17,17 +17,7 @@ namespace openrayman
 	dialog_renderer::dialog_renderer(const memory_image& memory, std::span<const std::unique_ptr<cnt_archive>> archives, gl_device& device)
 		: m_memory(memory), m_archives(archives), m_device(device)
 	{
-		m_program = gl::create_program(m_device.shader_api(), R"(
-			layout(location=0) in vec2 position;
-			layout(location=1) in vec4 colour;
-			layout(location=2) in vec2 uv;
-			out vec4 v_colour; out vec2 v_uv;
-			void main() { gl_Position = vec4(position.x / 320.0 - 1.0, 1.0 - position.y / 240.0, 0, 1); v_colour = clamp(colour, 0.0, 1.0); v_uv = uv; }
-		)", R"(
-			in vec4 v_colour; in vec2 v_uv; out vec4 colour;
-			uniform sampler2D image;
-			void main() { colour = texture(image, v_uv) * v_colour; }
-		)");
+		m_device.prepare_shader(shader_id::dialog);
 		static constexpr vertex_attribute attributes[] = {
 			{0, 2, offsetof(SDL_Vertex, position)},
 			{1, 4, offsetof(SDL_Vertex, color)},
@@ -35,6 +25,10 @@ namespace openrayman
 		};
 		m_vbo = m_device.create_vertex_buffer();
 		m_vao = m_device.create_vertex_layout(m_vbo, sizeof(SDL_Vertex), attributes);
+		m_alpha = m_device.create_pipeline({shader_id::dialog, m_vao, primitive::triangles,
+			{.blend = pipeline_blend::alpha}});
+		m_additive = m_device.create_pipeline({shader_id::dialog, m_vao, primitive::triangles,
+			{.blend = pipeline_blend::additive}});
 		const std::uint8_t white[] = {255,255,255,255};
 		m_white = m_device.create_texture({1, 1, white});
 	}
@@ -46,7 +40,6 @@ namespace openrayman
 		m_device.destroy_texture(m_white);
 		m_device.destroy_vertex_buffer(m_vbo);
 		m_device.destroy_vertex_layout(m_vao);
-		glDeleteProgram(m_program);
 	}
 
 	void dialog_renderer::append(texture_handle texture, bool additive, std::span<const SDL_Vertex> vertices)
@@ -546,17 +539,17 @@ namespace openrayman
 		}
 		submission::scope submissions(true);
 		submission::stage(submission::pass::hud);
-		glDisable(GL_DEPTH_TEST); submission::EnableBlend(true); glDisable(GL_CULL_FACE);
-		submission::UseProgram(m_program); submission::Uniform1i(glGetUniformLocation(m_program, "image"), 0);
+		m_device.use_shader(shader_id::dialog);
+		m_device.set_dialog_sampler();
 		m_device.use_texture_unit_zero();
 		m_device.bind_vertex_layout(m_vao);
 		m_device.bind_vertex_buffer(m_vbo);
 		for(const auto& batch : m_batches)
 		{
-			submission::BlendFunc(GL_SRC_ALPHA, batch.additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+			m_device.bind_pipeline(batch.additive ? m_additive : m_alpha, blend_submission::batch);
 			m_device.bind_texture(batch.texture);
 			m_device.set_vertex_data(std::as_bytes(std::span(batch.vertices)), buffer_usage::stream_draw);
-			m_device.draw(primitive::triangles, 0, int(batch.vertices.size()));
+			m_device.draw(0, int(batch.vertices.size()));
 		}
 	}
 }

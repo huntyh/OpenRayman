@@ -8,6 +8,7 @@
 #include <SDL3/SDL_surface.h>
 
 #include <algorithm>
+#include <cassert>
 
 namespace openrayman
 {
@@ -53,6 +54,10 @@ namespace openrayman
 		{
 			end_gpu_timer();
 			destroy_scene_target();
+			glUseProgram(0);
+			for(const auto& shader : m_shaders)
+				if(shader.name)
+					glDeleteProgram(shader.name);
 			if(m_gpu_queries[0])
 				glDeleteQueries(GLsizei(m_gpu_queries.size()), m_gpu_queries.data());
 			SDL_GL_DestroyContext(m_context);
@@ -212,6 +217,7 @@ namespace openrayman
 
 	drawable_extent gl_device::begin_frame(int scene_samples)
 	{
+		m_bound_pipeline = {};
 		const auto size = drawable_size();
 		if(size.width > 0 && size.height > 0)
 		{
@@ -244,6 +250,7 @@ namespace openrayman
 	{
 		if(!m_scene_active)
 			return;
+		m_bound_pipeline = {};
 		set_alpha_to_coverage(false);
 		auto blit_colour = [this] {
 			const auto [w, h] = m_scene_size;
@@ -261,33 +268,156 @@ namespace openrayman
 		m_scene_active = false;
 	}
 
-	GLint gl_device::uniform_location(GLuint program, const char* name) const
+	pipeline_handle gl_device::create_pipeline(const pipeline_desc& desc)
 	{
-		return glGetUniformLocation(program, name);
+		assert(desc.layout && m_shaders[std::size_t(desc.shader)].name);
+		for(std::size_t i = 0; i < m_pipelines.size(); ++i)
+		{
+			if(!m_pipelines[i].layout)
+			{
+				m_pipelines[i] = desc;
+				return pipeline_handle(std::uint32_t(i + 1));
+			}
+		}
+		m_pipelines.push_back(desc);
+		return pipeline_handle(std::uint32_t(m_pipelines.size()));
 	}
 
-	void gl_device::set_uniform_int(GLint location, int value) const
+	void gl_device::apply_blend(pipeline_blend blend, blend_submission mode)
 	{
-		submission::Uniform1i(location, value);
+		const bool enabled = blend != pipeline_blend::opaque;
+		const bool was_enabled = m_raster.blend != pipeline_blend::opaque;
+		const auto* scope = submission::active;
+		if(mode == blend_submission::pass || was_enabled != enabled || (scope && scope->blend_enabled == -1))
+			submission::EnableBlend(enabled);
+		if(enabled && (mode != blend_submission::changed || blend != m_raster.blend ||
+			(scope && scope->blend_dst == 0)))
+		{
+			const GLenum src = blend == pipeline_blend::lightning ? GL_DST_COLOR : GL_SRC_ALPHA;
+			const GLenum dst = blend == pipeline_blend::additive || blend == pipeline_blend::lightning
+				? GL_ONE : GL_ONE_MINUS_SRC_ALPHA;
+			submission::BlendFunc(src, dst);
+		}
+		// Lightning shares the additive destination factor and its submission counter.
+		submission::blending(blend == pipeline_blend::lightning ? int(pipeline_blend::additive) : int(blend));
+		m_raster.blend = blend;
 	}
 
-	void gl_device::clear_frame(float red, float green, float blue) const
+	void gl_device::apply_pipeline_blend(pipeline_handle pipeline)
 	{
+		assert(pipeline);
+		const auto blend = m_pipelines[pipeline.m_name - 1].raster.blend;
+		if(blend != m_raster.blend)
+			m_bound_pipeline = {};
+		apply_blend(blend, blend_submission::pass);
+	}
+
+	void gl_device::bind_pipeline(pipeline_handle pipeline, blend_submission blend)
+	{
+		assert(pipeline);
+		if(pipeline == m_bound_pipeline && blend == blend_submission::changed)
+			return;
+		const auto& desc = m_pipelines[pipeline.m_name - 1];
+		assert(desc.layout);
+		if(m_bound_shader != desc.shader)
+			use_shader(desc.shader);
+		if(m_bound_layout != desc.layout)
+			bind_vertex_layout(desc.layout);
+		const auto& raster = desc.raster;
+		apply_blend(raster.blend, blend);
+		if(raster.depth != m_raster.depth)
+		{
+			if(raster.depth == depth_compare::disabled)
+				glDisable(GL_DEPTH_TEST);
+			else
+			{
+				glEnable(GL_DEPTH_TEST);
+				glDepthFunc(raster.depth == depth_compare::equal ? GL_EQUAL : GL_LESS);
+			}
+			m_raster.depth = raster.depth;
+		}
+		if(raster.depth_write != m_raster.depth_write)
+		{
+			glDepthMask(raster.depth_write);
+			m_raster.depth_write = raster.depth_write;
+		}
+		if(raster.colour_write != m_raster.colour_write)
+		{
+			glColorMask(raster.colour_write, raster.colour_write, raster.colour_write, raster.colour_write);
+			m_raster.colour_write = raster.colour_write;
+		}
+		if(raster.cull != m_raster.cull)
+		{
+			if(raster.cull == pipeline_cull::none)
+				glDisable(GL_CULL_FACE);
+			else
+			{
+				glEnable(GL_CULL_FACE);
+				glCullFace(GL_BACK);
+				glFrontFace(raster.cull == pipeline_cull::keep_ccw ? GL_CCW : GL_CW);
+			}
+			m_raster.cull = raster.cull;
+		}
+		if(raster.depth_slope_bias != m_raster.depth_slope_bias || raster.depth_constant_bias != m_raster.depth_constant_bias)
+		{
+			if(raster.depth_slope_bias == 0 && raster.depth_constant_bias == 0)
+				glDisable(GL_POLYGON_OFFSET_FILL);
+			else
+			{
+				glEnable(GL_POLYGON_OFFSET_FILL);
+				glPolygonOffset(raster.depth_slope_bias, raster.depth_constant_bias);
+			}
+			m_raster.depth_slope_bias = raster.depth_slope_bias;
+			m_raster.depth_constant_bias = raster.depth_constant_bias;
+		}
+		const bool coverage = raster.alpha_to_coverage && m_scene_active;
+		set_alpha_to_coverage(coverage);
+		if(desc.shader == shader_id::level && coverage != m_level_coverage)
+		{
+			// Cut-outs return filtered alpha to GL's multisample coverage instead of discarding at 0.5.
+			submission::Uniform1i(m_level_uniforms.alpha_to_coverage, coverage);
+			m_level_coverage = coverage;
+		}
+		m_bound_pipeline = pipeline;
+	}
+
+	void gl_device::draw(int first_vertex, int count) const
+	{
+		assert(m_bound_pipeline);
+		const auto& desc = m_pipelines[m_bound_pipeline.m_name - 1];
+		assert(desc.layout == m_bound_layout && desc.shader == m_bound_shader);
+		submission::DrawArrays(desc.topology == primitive::triangles ? GL_TRIANGLES : GL_TRIANGLE_STRIP,
+			first_vertex, count);
+	}
+
+	void gl_device::clear_frame(float red, float green, float blue)
+	{
+		m_bound_pipeline = {};
 		glClearColor(red, green, blue, 1.0f);
 		// A draw pass can leave depth writes disabled. Restore both masks for the frame clear.
 		glDepthMask(GL_TRUE);
 		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		m_raster.depth_write = true;
+		m_raster.colour_write = true;
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	}
 
 	void gl_device::clear_depth()
 	{
+		m_bound_pipeline = {};
 		glDepthMask(GL_TRUE);
+		m_raster.depth_write = true;
 		glClear(GL_DEPTH_BUFFER_BIT);
 	}
 
-	void gl_device::clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue) const
+	void gl_device::clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue)
 	{
+		if(!m_raster.colour_write)
+		{
+			m_bound_pipeline = {};
+			glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+			m_raster.colour_write = true;
+		}
 		glEnable(GL_SCISSOR_TEST);
 		glScissor(x, y, width, height);
 		glClearColor(red, green, blue, 1.0f);
@@ -373,7 +503,7 @@ namespace openrayman
 	}
 
 	vertex_layout_handle gl_device::create_vertex_layout(vertex_buffer_handle buffer, std::size_t stride,
-		std::span<const vertex_attribute> attributes) const
+		std::span<const vertex_attribute> attributes)
 	{
 		GLuint name = 0;
 		glGenVertexArrays(1, &name);
@@ -404,8 +534,16 @@ namespace openrayman
 		glDeleteBuffers(1, &name);
 	}
 
-	void gl_device::destroy_vertex_layout(vertex_layout_handle layout) const
+	void gl_device::destroy_vertex_layout(vertex_layout_handle layout)
 	{
+		for(auto& pipeline : m_pipelines)
+			if(pipeline.layout == layout)
+				pipeline.layout = {};
+		if(m_bound_layout == layout)
+		{
+			m_bound_layout = {};
+			m_bound_pipeline = {};
+		}
 		const GLuint name = layout.m_name;
 		glDeleteVertexArrays(1, &name);
 	}
@@ -420,9 +558,12 @@ namespace openrayman
 		submission::BindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffer.m_name);
 	}
 
-	void gl_device::bind_vertex_layout(vertex_layout_handle layout) const
+	void gl_device::bind_vertex_layout(vertex_layout_handle layout)
 	{
+		if(layout != m_bound_layout)
+			m_bound_pipeline = {};
 		submission::BindVertexArray(layout.m_name);
+		m_bound_layout = layout;
 	}
 
 	void gl_device::set_vertex_data(std::span<const std::byte> bytes, buffer_usage usage) const
@@ -441,13 +582,11 @@ namespace openrayman
 		glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(indices.size_bytes()), indices.data(), GL_STREAM_DRAW);
 	}
 
-	void gl_device::draw(primitive mode, int first_vertex, int count) const
-	{
-		submission::DrawArrays(mode == primitive::triangles ? GL_TRIANGLES : GL_TRIANGLE_STRIP, first_vertex, count);
-	}
-
 	void gl_device::draw_indexed_triangles(std::size_t first_index, int count) const
 	{
+		assert(m_bound_pipeline);
+		const auto& desc = m_pipelines[m_bound_pipeline.m_name - 1];
+		assert(desc.topology == primitive::triangles && desc.layout == m_bound_layout && desc.shader == m_bound_shader);
 		submission::DrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT,
 			reinterpret_cast<const void*>(first_index * sizeof(std::uint32_t)));
 	}

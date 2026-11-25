@@ -15,19 +15,7 @@ namespace openrayman
 	loading_screen::loading_screen(std::span<const std::unique_ptr<cnt_archive>> archives, gl_device& device)
 		: m_archives(archives), m_device(device)
 	{
-		// Window pixels, top left origin.
-		m_program = gl::create_program(m_device.shader_api(), R"(
-			layout(location=0) in vec2 position;
-			layout(location=1) in vec4 colour;
-			layout(location=2) in vec2 uv;
-			uniform vec2 size;
-			out vec4 v_colour; out vec2 v_uv;
-			void main() { gl_Position = vec4(position.x / size.x * 2.0 - 1.0, 1.0 - position.y / size.y * 2.0, 0, 1); v_colour = colour; v_uv = uv; }
-		)", R"(
-			in vec4 v_colour; in vec2 v_uv; out vec4 colour;
-			uniform sampler2D image;
-			void main() { colour = texture(image, v_uv) * v_colour; }
-		)");
+		m_device.prepare_shader(shader_id::loading);
 		static constexpr vertex_attribute attributes[] = {
 			{0, 2, 0},
 			{1, 4, 2 * sizeof(float)},
@@ -35,6 +23,10 @@ namespace openrayman
 		};
 		m_vbo = m_device.create_vertex_buffer();
 		m_vao = m_device.create_vertex_layout(m_vbo, 8 * sizeof(float), attributes);
+		m_alpha = m_device.create_pipeline({shader_id::loading, m_vao, primitive::triangles,
+			{.blend = pipeline_blend::alpha}});
+		m_additive = m_device.create_pipeline({shader_id::loading, m_vao, primitive::triangles,
+			{.blend = pipeline_blend::additive}});
 		const std::uint8_t white[] = {255, 255, 255, 255};
 		m_white = m_device.create_texture({1, 1, white});
 	}
@@ -45,7 +37,6 @@ namespace openrayman
 		m_device.destroy_texture(m_white);
 		m_device.destroy_vertex_buffer(m_vbo);
 		m_device.destroy_vertex_layout(m_vao);
-		glDeleteProgram(m_program);
 	}
 
 	bool loading_screen::has_picture(const std::string& name) const
@@ -123,10 +114,10 @@ namespace openrayman
 		const float v[] = {
 			x, y, c0, c1, c2, c3, u0, v0,   x + w, y, c0, c1, c2, c3, u1, v0,   x + w, y + h, c0, c1, c2, c3, u1, v1,
 			x, y, c0, c1, c2, c3, u0, v0,   x + w, y + h, c0, c1, c2, c3, u1, v1,   x, y + h, c0, c1, c2, c3, u0, v1 };
-		glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+		m_device.bind_pipeline(additive ? m_additive : m_alpha);
 		m_device.bind_texture(texture);
 		m_device.set_vertex_data(std::as_bytes(std::span(v)), buffer_usage::stream_draw);
-		m_device.draw(primitive::triangles, 0, 6);
+		m_device.draw(0, 6);
 	}
 
 	void loading_screen::draw(const std::string& picture, float alpha, float lums, float seconds, int width, int height)
@@ -134,10 +125,8 @@ namespace openrayman
 		if(width <= 0 || height <= 0 || alpha <= 0) return;
 		alpha = std::min(alpha, 1.0f);
 		const float W = float(width), H = float(height);
-		glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glEnable(GL_BLEND);
-		glUseProgram(m_program);
-		glUniform2f(glGetUniformLocation(m_program, "size"), W, H);
-		glUniform1i(glGetUniformLocation(m_program, "image"), 0);
+		m_device.use_shader(shader_id::loading);
+		m_device.set_loading_extent({W, H});
 		m_device.use_texture_unit_zero();
 		m_device.bind_vertex_layout(m_vao);
 		m_device.bind_vertex_buffer(m_vbo);

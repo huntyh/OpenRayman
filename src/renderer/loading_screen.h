@@ -2,7 +2,6 @@
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #pragma once
 
-#include <renderer/gl.h>
 #include <renderer/render_handles.h>
 #include <openrayman/cnt_archive.h>
 #include <map>
@@ -37,7 +36,7 @@ namespace openrayman
 		void quad(texture_handle texture, bool additive, float x, float y, float w, float h, const float colour[4], float u0, float v0, float u1, float v1);
 		std::span<const std::unique_ptr<cnt_archive>> m_archives;
 		gl_device& m_device;
-		GLuint m_program = 0;
+		pipeline_handle m_alpha, m_additive;
 		vertex_layout_handle m_vao;
 		vertex_buffer_handle m_vbo;
 		texture_handle m_white;

@@ -4,7 +4,6 @@
 
 #include <openrayman/gf_texture.h>
 #include <SDL3/SDL.h>
-#include <renderer/gl.h>
 #include <renderer/render_handles.h>
 #include <openrayman/actor.h>
 #include <openrayman/cnt_archive.h>
@@ -50,7 +49,7 @@ namespace openrayman
 		const memory_image& m_memory;
 		std::span<const std::unique_ptr<cnt_archive>> m_archives;
 		gl_device& m_device;
-		GLuint m_program = 0;
+		pipeline_handle m_alpha, m_additive;
 		vertex_layout_handle m_vao;
 		vertex_buffer_handle m_vbo;
 		texture_handle m_white;

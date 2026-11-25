@@ -13,7 +13,6 @@
 #include <audio/sound_player.h>
 #include <camera.h>
 #include <info.h>
-#include <renderer/gl.h>
 #include <renderer/gl_device.h>
 #include <renderer/dialog_renderer.h>
 #include <renderer/loading_screen.h>
@@ -75,39 +74,6 @@ using namespace openrayman;
 
 namespace
 {
-	const char* vertex_shader = R"(
-		uniform vec4 u_rect; // x0, y0, x1, y1 in clip space
-		out vec2 v_uv;
-		void main()
-		{
-			vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-			v_uv = vec2(corner.x, 1.0 - corner.y);
-			gl_Position = vec4(mix(u_rect.xy, u_rect.zw, corner), 0.0, 1.0);
-		}
-	)";
-
-	// Draws the texture over a checkerboard so transparent areas are visible.
-	const char* fragment_shader = R"(
-		in vec2 v_uv;
-		out vec4 o_color;
-		uniform sampler2D u_texture;
-		void main()
-		{
-			vec2 cell = floor(gl_FragCoord.xy / 8.0);
-			vec3 background = mix(vec3(0.30), vec3(0.42), mod(cell.x + cell.y, 2.0));
-			vec4 texel = texture(u_texture, v_uv);
-			o_color = vec4(mix(background, texel.rgb, texel.a), 1.0);
-		}
-	)";
-
-	// Transparent overlays made by the profiler and dialog renderer.
-	const char* text_fragment_shader = R"(
-		in vec2 v_uv;
-		out vec4 o_color;
-		uniform sampler2D u_texture;
-		void main() { o_color = texture(u_texture, v_uv); }
-	)";
-
 	struct texture_ref
 	{
 		const cnt_archive* archive;
@@ -122,15 +88,12 @@ namespace
 
 		~app()
 		{
-			if(program)
-			{
-				glUseProgram(0);
-				glDeleteProgram(program);
-				glDeleteProgram(text_program);
+			if(vao)
 				device.destroy_vertex_layout(vao);
+			if(texture)
 				device.destroy_texture(texture);
+			if(profile_texture)
 				device.destroy_texture(profile_texture);
-			}
 		}
 
 		game::engine_options options;
@@ -146,10 +109,8 @@ namespace
 		std::optional<SDL_FingerID> menu_finger;
 		float finger_x = 0, finger_y = 0;
 		bool finger_moved = false;
-		GLuint program = 0;
-		GLuint text_program = 0;
 		vertex_layout_handle vao;
-		GLint u_rect = -1;
+		pipeline_handle browser_pipeline, profiler_pipeline;
 
 		// Vsync (--vsync, F9): on waits for the monitor but shows a late frame at once instead of a
 		// whole refresh later (adaptive, where the driver offers it; plain vsync where not), strict
@@ -592,15 +553,11 @@ namespace
 		// Whole pixels, twice the size on big windows; top left.
 		const float scale = h >= 1000 ? 2.0f : 1.0f;
 		const float right = -1 + 2 * a.profile_width * scale / w, bottom = 1 - 2 * a.profile_height * scale / h;
-		glDisable(GL_DEPTH_TEST);
-		glEnable(GL_BLEND);
-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-		glUseProgram(a.text_program);
-		glUniform4f(glGetUniformLocation(a.text_program, "u_rect"), -1, bottom, right, 1);
+		a.device.bind_pipeline(a.profiler_pipeline);
+		a.device.set_quad_rect({-1, bottom, right, 1});
 		a.device.use_texture_unit_zero();
 		a.device.bind_texture(a.profile_texture);
-		a.device.bind_vertex_layout(a.vao);
-		a.device.draw(primitive::triangle_strip, 0, 4);
+		a.device.draw(0, 4);
 	}
 
 	// Once a second: the overlay's text and the log's row.
@@ -2924,12 +2881,11 @@ namespace
 			float half_w = a.texture_width * scale / w;
 			float half_h = a.texture_height * scale / h;
 
-			glUseProgram(a.program);
-			glUniform4f(a.u_rect, -half_w, -half_h, half_w, half_h);
+			a.device.bind_pipeline(a.browser_pipeline);
+			a.device.set_quad_rect({-half_w, -half_h, half_w, half_h});
 			a.device.use_texture_unit_zero();
 			a.device.bind_texture(a.texture);
-			a.device.bind_vertex_layout(a.vao);
-			a.device.draw(primitive::triangle_strip, 0, 4);
+			a.device.draw(0, 4);
 		}
 
 		if(a.loading)
@@ -3100,18 +3056,18 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 
 	try
 	{
-		a->program = gl::create_program(a->device.shader_api(), vertex_shader, fragment_shader);
-		a->text_program = gl::create_program(a->device.shader_api(), vertex_shader, text_fragment_shader);
+		a->device.prepare_shader(shader_id::browser);
+		a->device.prepare_shader(shader_id::profiler);
+		a->vao = a->device.create_vertex_layout();
+		a->browser_pipeline = a->device.create_pipeline({shader_id::browser, a->vao, primitive::triangle_strip});
+		a->profiler_pipeline = a->device.create_pipeline({shader_id::profiler, a->vao, primitive::triangle_strip,
+			{.blend = pipeline_blend::alpha}});
 	}
 	catch(const std::exception& e)
 	{
 		show_error(*a, e.what());
 		return SDL_APP_FAILURE;
 	}
-	a->u_rect = glGetUniformLocation(a->program, "u_rect");
-	glUseProgram(a->program);
-	glUniform1i(glGetUniformLocation(a->program, "u_texture"), 0);
-	a->vao = a->device.create_vertex_layout();
 	try
 	{
 		a->level = std::make_unique<level_renderer>(a->device);

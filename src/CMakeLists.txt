@@ -7,6 +7,7 @@ add_executable(openrayman WIN32
 	audio/sound_player.cc
 	renderer/gl.cc
 	renderer/gl_device.cc
+	renderer/gl_shaders.cc
 	renderer/dialog_renderer.cc
 	renderer/loading_screen.cc
 	renderer/level_renderer.cc

@@ -4,10 +4,13 @@
 
 #include <renderer/gl.h>
 #include <renderer/render_handles.h>
+#include <renderer/shader_parameters.h>
 #include <SDL3/SDL_video.h>
+#include <glm/glm.hpp>
 
 #include <array>
 #include <chrono>
+#include <vector>
 
 struct SDL_Surface;
 
@@ -32,20 +35,60 @@ namespace openrayman
 
 		bool open(const char* title, int width, int height);
 		SDL_Window* window() const { return m_window; }
-		gl::api shader_api() const { return m_api; }
 		void set_vsync(vsync_mode mode) const;
+
+		void prepare_shader(shader_id shader);
+		void use_shader(shader_id shader);
+		// Pipelines reference a vertex layout and are released with it.
+		pipeline_handle create_pipeline(const pipeline_desc& desc);
+		void bind_pipeline(pipeline_handle pipeline, blend_submission blend = blend_submission::changed);
+		void set_quad_rect(const glm::vec4& clip_rect) const;
+		void set_loading_extent(const glm::vec2& size) const;
+		void set_dialog_sampler() const;
+		void draw(int first_vertex, int count) const;
+		// Pass-level blend transitions are counted even when a pass issues no draws.
+		void apply_pipeline_blend(pipeline_handle pipeline);
+
+		void set_level_additive(float value) const;
+		void set_level_alpha_cut(float value) const;
+		void set_level_angular_sky(float value) const;
+		void set_level_camera(const glm::vec3& value) const;
+		void set_level_camera_forward(const glm::vec3& value) const;
+		void set_level_edge_clamp(float value) const;
+		void set_level_falls(const glm::vec4& value) const;
+		void set_level_fog(const glm::vec4& value) const;
+		void set_level_fog_color(const glm::vec4& value) const;
+		void set_level_fog_infinite(float value) const;
+		void set_level_fog_model(const glm::mat4& value) const;
+		void set_level_lake(const glm::vec2& value) const;
+		void set_level_light_alpha(float value) const;
+		void set_level_lighting(level_lighting value) const;
+		void set_level_lightning(float value) const;
+		void set_level_luminosity(float value) const;
+		void set_level_material_ambient(const glm::vec4& value) const;
+		void set_level_material_diffuse(const glm::vec4& value) const;
+		void set_level_model(const glm::mat4& value) const;
+		void set_level_part_alpha(float value) const;
+		void set_level_sharpen(float value) const;
+		void set_level_sky_eye(const glm::vec3& value) const;
+		void set_level_sky_haze(float value) const;
+		void set_level_sky_haze_color(const glm::vec3& value) const;
+		void set_level_star_floor(const glm::vec2& value) const;
+		void set_level_swirl(const glm::vec2& value) const;
+		void set_level_twinkle(float value) const;
+		void set_level_uv_offset(const glm::vec2& value) const;
+		void set_level_view_projection(const glm::mat4& value) const;
+		void set_level_well(const glm::vec4& value) const;
+		void set_level_lights(const level_light_parameters& lights) const;
 
 		drawable_extent drawable_size() const;
 		drawable_extent begin_frame(int scene_samples);
 		bool multisampled_scene() const { return m_scene_active; }
-		void set_alpha_to_coverage(bool enabled);
 		void resolve_scene();
-		GLint uniform_location(GLuint program, const char* name) const;
-		void set_uniform_int(GLint location, int value) const;
-		void clear_frame(float red, float green, float blue) const;
-		static void clear_depth();
+		void clear_frame(float red, float green, float blue);
+		void clear_depth();
 		// Rectangle coordinates start at the bottom left of the drawable.
-		void clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue) const;
+		void clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue);
 		// Returns a top-down RGBA8 surface owned by the caller, or null on allocation failure.
 		SDL_Surface* read_rgba8(drawable_extent size) const;
 		void present() const;
@@ -63,19 +106,18 @@ namespace openrayman
 		index_buffer_handle create_index_buffer() const;
 		// An empty layout is for gl_VertexID draws. Defining attributes binds the layout and buffer.
 		vertex_layout_handle create_vertex_layout(vertex_buffer_handle buffer = {}, std::size_t stride = 0,
-			std::span<const vertex_attribute> attributes = {}) const;
+			std::span<const vertex_attribute> attributes = {});
 		void destroy_vertex_buffer(vertex_buffer_handle buffer) const;
 		void destroy_index_buffer(index_buffer_handle buffer) const;
-		void destroy_vertex_layout(vertex_layout_handle layout) const;
+		void destroy_vertex_layout(vertex_layout_handle layout);
 		void bind_vertex_buffer(vertex_buffer_handle buffer) const;
 		void bind_index_buffer(index_buffer_handle buffer) const;
-		void bind_vertex_layout(vertex_layout_handle layout) const;
+		void bind_vertex_layout(vertex_layout_handle layout);
 
 		// Uploads use the current binding. In GL the index binding belongs to the active layout.
 		void set_vertex_data(std::span<const std::byte> bytes, buffer_usage usage) const;
 		void update_vertex_data(std::size_t offset, std::span<const std::byte> bytes) const;
 		void stream_indices(std::span<const std::uint32_t> indices) const;
-		void draw(primitive mode, int first_vertex, int count) const;
 		void draw_indexed_triangles(std::size_t first_index, int count) const;
 
 		// Collects completed samples without waiting, then starts a new sample if a slot is free.
@@ -85,6 +127,65 @@ namespace openrayman
 	private:
 		void resize_scene_target(drawable_extent size, int requested);
 		void destroy_scene_target();
+		void apply_blend(pipeline_blend blend, blend_submission mode);
+		void set_alpha_to_coverage(bool enabled);
+		void prepare_level_uniforms(GLuint program);
+		struct level_uniforms
+		{
+			GLint additive = -1;
+			GLint alpha_cut = -1;
+			GLint alpha_to_coverage = -1;
+			GLint angular_sky = -1;
+			GLint camera = -1;
+			GLint camera_forward = -1;
+			GLint edge_clamp = -1;
+			GLint falls = -1;
+			GLint fog = -1;
+			GLint fog_color = -1;
+			GLint fog_infinite = -1;
+			GLint fog_model = -1;
+			GLint lake = -1;
+			GLint light_alpha = -1;
+			GLint light_color = -1;
+			GLint light_count = -1;
+			GLint light_kind = -1;
+			GLint light_range = -1;
+			GLint light_vector = -1;
+			GLint lighting = -1;
+			GLint lightning = -1;
+			GLint luminosity = -1;
+			GLint material_ambient = -1;
+			GLint material_diffuse = -1;
+			GLint model = -1;
+			GLint part_alpha = -1;
+			GLint sharpen = -1;
+			GLint sky_eye = -1;
+			GLint sky_haze = -1;
+			GLint sky_haze_color = -1;
+			GLint star_floor = -1;
+			GLint swirl = -1;
+			GLint twinkle = -1;
+			GLint uv_offset = -1;
+			GLint view_projection = -1;
+			GLint well = -1;
+		};
+		level_uniforms m_level_uniforms;
+		bool m_level_coverage = false;
+
+		struct shader_program
+		{
+			GLuint name = 0;
+			GLint sampler = -1;
+			GLint rect = -1;
+			GLint extent = -1;
+		};
+		std::array<shader_program, std::size_t(shader_id::count)> m_shaders{};
+		std::vector<pipeline_desc> m_pipelines;
+		pipeline_handle m_bound_pipeline;
+		shader_id m_bound_shader = shader_id::count;
+		vertex_layout_handle m_bound_layout;
+		// These are GL's initial raster state. Frame and in-pass clears update the write masks.
+		raster_state m_raster{.depth_write = true};
 
 		SDL_Window* m_window = nullptr;
 		SDL_GLContext m_context = nullptr;

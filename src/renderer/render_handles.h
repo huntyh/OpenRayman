@@ -30,6 +30,7 @@ namespace openrayman
 	using vertex_buffer_handle = render_handle<struct vertex_buffer_tag>;
 	using index_buffer_handle = render_handle<struct index_buffer_tag>;
 	using vertex_layout_handle = render_handle<struct vertex_layout_tag>;
+	using pipeline_handle = render_handle<struct pipeline_tag>;
 
 	enum class texture_wrap { clamp_to_edge, repeat, mirrored_repeat };
 	enum class texture_min_filter { linear, trilinear };
@@ -60,4 +61,32 @@ namespace openrayman
 
 	enum class buffer_usage { static_draw, stream_draw };
 	enum class primitive { triangles, triangle_strip };
+
+	enum class shader_id { browser, profiler, loading, dialog, level, count };
+	enum class pipeline_blend { opaque, alpha, additive, lightning, count };
+	enum class pipeline_cull { none, keep_ccw, keep_cw, count };
+	enum class depth_compare { disabled, less, equal };
+
+	struct raster_state
+	{
+		pipeline_blend blend = pipeline_blend::opaque;
+		pipeline_cull cull = pipeline_cull::none;
+		depth_compare depth = depth_compare::disabled;
+		bool depth_write = false;
+		bool colour_write = true;
+		bool alpha_to_coverage = false;
+		// GL polygon offset factor and units. Both zero disables depth bias.
+		float depth_slope_bias = 0.0f, depth_constant_bias = 0.0f;
+	};
+
+	struct pipeline_desc
+	{
+		shader_id shader;
+		vertex_layout_handle layout;
+		primitive topology;
+		raster_state raster;
+	};
+
+	// Repeat the original blend submissions at pass or batch boundaries in the uncached path.
+	enum class blend_submission { changed, pass, batch };
 }

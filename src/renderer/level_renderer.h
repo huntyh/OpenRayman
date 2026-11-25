@@ -1,6 +1,6 @@
 #pragma once
 
-#include <renderer/gl.h>
+#include <renderer/shader_parameters.h>
 #include <renderer/render_handles.h>
 
 #include <openrayman/cnt_archive.h>
@@ -233,21 +233,9 @@ namespace openrayman
 			std::vector<std::byte> vertices;
 		};
 
-		// The lights a part is drawn with, as the shader takes them.
-		static constexpr int max_part_lights = 8;
-		struct part_lights
-		{
-			int count = 0;
-			std::array<GLint, max_part_lights> kind{};
-			std::array<glm::vec3, max_part_lights> vector{};
-			std::array<glm::vec4, max_part_lights> color{};
-			std::array<glm::vec2, max_part_lights> range{};
-			bool sharpen = false; // screen objects: redraw stretched cut-out edges crisply (u_sharpen)
-		};
-		part_lights lights_for(const part& p) const;
+		level_light_parameters lights_for(const part& p) const;
 
 		void clear();
-		void set_blend(blend mode) const;
 		gpu_texture texture_for(const texture_info& info, std::span<const std::unique_ptr<cnt_archive>> archives, statistics& stats);
 		// The material's animated texture, uploaded once; -1 if its texture is still.
 		int animation_for(const visual_material& material, std::span<const std::unique_ptr<cnt_archive>> archives, statistics& stats);
@@ -256,28 +244,10 @@ namespace openrayman
 		// The frame shown `age` seconds into one run of the animation (the last one after it ends).
 		texture_handle texture_once(int animation, texture_handle still, float age) const;
 
-		void draw_triangles(int first, int vertices) const;
 
 		gl_device& m_device;
-		GLuint m_program = 0;
-		GLint m_u_view_projection = -1;
-		GLint m_u_model = -1;
-		GLint m_u_alpha_cut = -1, m_u_sharpen = -1, m_u_part_alpha = -1;
-		GLint m_u_alpha_to_coverage = -1;
-		GLint m_u_edge_clamp = -1;
-		GLint m_u_lightning = -1;
-		GLint m_u_sky_haze = -1, m_u_sky_eye = -1, m_u_sky_haze_color = -1;
-		GLint m_u_fog_model = -1;
-		GLint m_u_uv_offset = -1;
-		GLint m_u_angular_sky = -1;
-		GLint m_u_well = -1;
-		GLint m_u_lake = -1;
-		GLint m_u_star_floor = -1;
-		GLint m_u_falls = -1;
-		GLint m_u_twinkle = -1;
 		bool m_twinkle = false; // Learn_10's well stars twinkle (OPENRAYMAN_TWINKLE=0 off)
 		std::optional<glm::vec2> m_fall_foot; // the Hall's waterfall column, its centre seen from above
-		GLint m_u_swirl = -1;
 		bool m_swirl_centre = true;
 		bool m_soft_lightning = true;
 		bool m_well = false;
@@ -287,10 +257,14 @@ namespace openrayman
 		float m_star_texels = 0;    // its texture tiles per world unit, measured at load
 		bool m_lake = false;       // the Hall of Doors star lake ripples (OPENRAYMAN_LAKE=0 off)
 		float m_well_depth = 1.0f; // OPENRAYMAN_WELL_DEPTH scales how deep the star layers lie
-		GLint m_u_camera = -1, m_u_camera_forward = -1, m_u_lighting = -1;
-		GLint m_u_light_count = -1, m_u_light_kind = -1, m_u_light_vector = -1, m_u_light_color = -1, m_u_light_range = -1;
-		GLint m_u_material_ambient = -1, m_u_material_diffuse = -1, m_u_luminosity = -1, m_u_light_alpha = -1;
-		GLint m_u_fog_color = -1, m_u_fog = -1, m_u_fog_infinite = -1, m_u_additive = -1;
+		// Depth disabled, tested without writes, or tested with writes.
+		enum class scene_depth { off, read, write, count };
+		using coverage_pipelines = std::array<pipeline_handle, 2>;
+		using depth_pipelines = std::array<coverage_pipelines, std::size_t(scene_depth::count)>;
+		using cull_pipelines = std::array<depth_pipelines, std::size_t(pipeline_cull::count)>;
+		using blend_pipelines = std::array<cull_pipelines, std::size_t(pipeline_blend::count)>;
+		std::array<blend_pipelines, 2> m_pipelines; // static/actor and streamed layouts
+		pipeline_handle m_shadow_pipeline, m_collision_pipeline;
 		vertex_layout_handle m_vao, m_sprite_vao;
 		vertex_buffer_handle m_vbo, m_sprite_vbo; // sprite geometry is rebuilt every frame
 		index_buffer_handle m_deferred_ebo; // sorted triangle indices into the static/actor vertex buffer
