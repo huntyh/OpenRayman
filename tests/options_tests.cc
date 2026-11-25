@@ -52,6 +52,8 @@ TEST_CASE("Options navigation wraps, edits only with arrows and backs out one pa
 	press(action::back); CHECK(ui.selected == 1);
 	press(action::down); press(action::confirm);
 	CHECK(ui.current == options_page::page::graphics);
+	CHECK(values.antialiasing == 2);
+	CHECK(press(action::left)); CHECK(values.antialiasing == 0);
 	CHECK(press(action::left)); CHECK(values.antialiasing == 8);
 	CHECK(press(action::right)); CHECK(values.antialiasing == 0);
 	CHECK(press(action::right)); CHECK(values.antialiasing == 2);

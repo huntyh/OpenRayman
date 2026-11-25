@@ -14,7 +14,7 @@ namespace openrayman::game
 		bool loading_screens = true, visual_improvements = true;
 		bool cutscene_skip = true, rumble = true;
 		int rumble_strength = 5;
-		int antialiasing = 0; // requested MSAA sample count
+		int antialiasing = 2; // requested MSAA sample count; 2x by default (user, 2026-11-25)
 		int renderer = 0; // 0 OpenGL, 1 Vulkan (taken at the next start; --renderer and OPENRAYMAN_RENDERER override it)
 		int language = -1; // -1: use the existing language preference/prompt
 		bool operator==(const engine_options&) const = default;
