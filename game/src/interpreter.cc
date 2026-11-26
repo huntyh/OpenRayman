@@ -109,17 +109,9 @@ namespace openrayman::game
 		// (+0x2C), as the exe hands it on when it sets an actor up (0x40BCC0 via 0x407AA0). Rayman's
 		// is empty in the data: function 10 then measured his distances from his feet, not from his
 		// family's sphere 1.4 up, and the Learn_31 cave's red Lums he slides under were out of reach.
-		auto give_volume = [&](std::uint32_t so) {
-			if(!so || !m_memory.contains(so + 0x34, 4) || m_memory.u32(so + 0x34)) return;
-			const std::uint32_t actor = actor_of(so);
-			const std::uint32_t data = actor && m_memory.contains(actor, 4) ? m_memory.u32(actor) : 0;
-			const std::uint32_t family = data && m_memory.contains(data + 0x14, 4) ? m_memory.u32(data + 0x14) : 0;
-			const std::uint32_t volume = family && m_memory.contains(family + 0x2C, 4) ? m_memory.u32(family + 0x2C) : 0;
-			if(volume && m_memory.contains(volume, 16))
-				m_memory.write<std::uint32_t>(so + 0x34, volume);
-		};
-		for(std::uint32_t so : m_actors) give_volume(so);
-		give_volume(m_main_actor);
+		for(std::uint32_t so : m_actors)
+			inherit_family_bounding_sphere(m_memory, so, actor_of(so));
+		inherit_family_bounding_sphere(m_memory, m_main_actor, actor_of(m_main_actor));
 		m_supports.clear();
 		m_attachments.clear();
 		m_sectors.clear();

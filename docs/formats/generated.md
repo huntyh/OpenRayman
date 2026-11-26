@@ -21,6 +21,12 @@ a transform from the engine's default (no rotation) with the given position, and
   at 0x49F4C8, into storage the slot keeps and reuses next time;
 - the standard game block gets the id 0x10000 + slot at +8, the way back to the super object at
   +0xC (0x4136E0), and bits 0x02 and 0x04 in +0x29;
+- the super object shares the family's bounding sphere. Own reading of the GOG
+  `Rayman2.exe` in `0x40BCC0`: the allocator reads the family from 3D data
+  `+0x14` and stores the pointer returned by `0x407AA0` (family `+0x2C`) at
+  super object `+0x34`. OpenRayman's placed actors already inherit this
+  sphere. The same pointer now supplies the generated actor's bounds for view
+  tests and the centre used by function 10 (`0x47B480`).
 - the super object goes under the dynamic world (global 0x500FD0), +0x2C = 0xFFFFFFFF, and the
   actor's sector is looked up (0x412850, 0x44BDC0, fallback 0x44BE50); no sector, no actor;
 - each component is then initialised in mode 5, which resets far less than a level start: speeds,

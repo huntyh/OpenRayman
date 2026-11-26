@@ -1186,6 +1186,39 @@ struct handler_fixture
 	bool condition(unsigned n, std::initializer_list<game::value> args = {}) { return invoke(node_type::condition, n, args).word() != 0; }
 };
 
+TEST_CASE("function 66 installs the generated actor's family bounding sphere")
+{
+	handler_fixture f;
+	const auto template_actor = f.m.allocate(0x38);
+	const auto data = f.m.allocate(0x118);
+	const auto standard = f.m.allocate(0x34);
+	const auto family = f.m.allocate(0x30);
+	const auto sphere = f.m.allocate(16);
+	f.m.write(template_actor, data);
+	f.m.write(template_actor + 4, standard);
+	f.m.write(data + 0x14, family);
+	f.m.write(family + 0x2C, sphere);
+	f.m.write(sphere, vec3{0, 0, 2});
+	f.m.write(sphere + 12, 1.0f);
+	f.m.write(f.so + 0x24, f.m.allocate(0x58));
+	game::set_global_placement(f.m, f.so, affine{});
+
+	const auto model = game::value::of(game::value_type::actor, template_actor);
+	const auto spawn = game::value::vector(0, 0, 3);
+	const auto generated = f.function(66, {model, spawn});
+	const auto super_object = f.vm.super_object_of(generated.word());
+	REQUIRE(super_object);
+	CHECK(f.m.u32(super_object + 0x34) == sphere);
+	CHECK(f.function(10, {generated}).as_float() == doctest::Approx(5.0f));
+
+	REQUIRE(f.vm.generated().release(super_object));
+	f.m.write<std::uint32_t>(family + 0x2C, 0);
+	const auto reused = f.function(66, {model, spawn});
+	REQUIRE(f.vm.super_object_of(reused.word()) == super_object);
+	CHECK(f.m.u32(super_object + 0x34) == 0);
+	CHECK(f.function(10, {reused}).as_float() == doctest::Approx(3.0f));
+}
+
 TEST_CASE("direction angles with a zero direction and vector equality follow the exe")
 {
 	handler_fixture f;

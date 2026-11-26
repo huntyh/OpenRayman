@@ -36,6 +36,16 @@ namespace openrayman::game
 		}
 	}
 
+	void inherit_family_bounding_sphere(live_memory& m, std::uint32_t so, std::uint32_t actor)
+	{
+		if(!so || !m.contains(so + 0x34, 4) || m.u32(so + 0x34)) return;
+		const auto data = actor && m.contains(actor, 4) ? m.u32(actor) : 0;
+		const auto family = data && m.contains(data + 0x14, 4) ? m.u32(data + 0x14) : 0;
+		const auto sphere = family && m.contains(family + 0x2C, 4) ? m.u32(family + 0x2C) : 0;
+		if(sphere && m.contains(sphere, 16))
+			m.write(so + 0x34, sphere);
+	}
+
 	std::uint32_t generated_actors::create(live_memory& m, std::uint32_t model, std::uint32_t creator, const std::array<float, 3>& at, std::uint32_t clock)
 	{
 		if(!model || !m.contains(model, actor_size))
@@ -116,6 +126,7 @@ namespace openrayman::game
 			m.write<std::uint32_t>(data + 0xC4, clock);
 			m.write<std::uint32_t>(actor + 0x00, data);
 		}
+		inherit_family_bounding_sphere(m, so, actor);
 		// Standard game (0x4136A0, then 0x40BCC0): its id, the way back to the super object, flags
 		// 0x02 and 0x04 in +0x29; +0x18 cleared (0x4132A0).
 		if(std::uint32_t from = m.u32(model + 0x04))
