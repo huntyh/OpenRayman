@@ -17,11 +17,12 @@ uses animated material frames for the Lum and a still material for the cage. The
 mirror-U tiling: the stored half is reflected to form the full image. Where this came from: own
 analysis of node 44's script, Fix material and texture records, and the executable.
 
-Particles go into a pool (0x4E5800, 0x48 bytes each, 150 of them, added by 0x4600C0, at most 35
-per frame). 0x4600C0 writes the position twice, at +0x0C and +0x18; for low bytes 6, 7, 8 and 0xB it then
+Particles go into a pool (0x4E5800, 0x48 bytes each, 150 of them, added by 0x4600C0). At most 35
+live slots carry bit 0x80000. The count is incremented on insertion and decremented when
+0x460490 compacts the pool. 0x4600C0 writes the position twice, at +0x0C and +0x18; for low bytes 6, 7, 8 and 0xB it then
 overwrites +0x0C..+0x14 with random values (7 and 0xB in the main pool: +0x0C -0.5..0.5, +0x14 1..2), so
 +0x0C is a per-type field that starts as the position, and kinds 51 and 69 overwrite it too, the speed at +0x24 (when given), its two values at +0x30/+0x34, the start time at +0x08,
-the size at +0x3C, the game material at +0x40 and 255 at +0x44. Every frame 0x4608B0 drops finished ones, then moves each by its type (0x461120, a
+the life field at +0x3C, the game material at +0x40 and 255 at +0x44. Every frame 0x4607E0 drops finished ones, then moves each by its type (0x461120, a
 switch on the low byte of its flags) and draws it as a camera-facing square with the game
 material's texture, faded by its alpha (0..255). Time is in seconds (0x4B9AFC now, 0x4B9B04 the
 frame's length).
@@ -90,8 +91,7 @@ kinds 5, 9 and three times 45, at the cage's origin minus (0, 0, 1).
 - **Kind 5, smoke** (0x461B10): four puffs, flags 0x1103 (drift, grow 1.3, fade 100), 0.6 above
   the point and offset by (0, ±0.5, 0.8 / 1.5 / −0.5 / 0); speeds (1, 0.56, −0.53),
   (−0.5, −0.98, 0.23), (0.5, 0.16, 0.13), (1, −0.29, −0.63); sizes 0.8, 0.5 × 0.6, 0.3, 1.0.
-  Each also stores a random 0.7..2.0 at pool +0x38 that only the draw (0x460A10) reads; not used
-  by us yet.
+  Each also stores a random 0.7..2.0 at pool +0x38, which the draw copies to a global.
 - **Kind 45, golden sparks** (0x463390 case 0x2D): nine sparks, flags 0x2501 (fall, shrink 0.5,
   fade 160), each axis' speed random within ±2n sideways and −0.2n..6n up, size 0.16n..0.8n,
   living n seconds (n = the number, 2 for the cage). The third material is the animated golden
@@ -176,7 +176,7 @@ here; constants read from Rayman2.exe). `u` = a fresh random 0..1, dt = the fram
 **Slot (0x48 bytes at 0x4E5800, 150 slots; pool 2 = flag 0x80000, at most 35):** +0x00 flags,
 +0x04 texture frame (ftol), +0x08 birth time, +0x0C..+0x14 a per-type vector (starts as the
 position), +0x18..+0x20 the position, +0x24..+0x2C the speed (or target), +0x30/+0x34 the two values
-(half width and half height), +0x38 draw scale, +0x3C size (a life or floor height for some flags),
+(half width and half height), +0x38 draw value, +0x3C a life or floor height for some flags,
 +0x40 game material, +0x44 alpha (255; 5 for fade class 0x7000). Flag 0x1000000 = remove.
 At insert, low byte 6 sets +0x0C..+0x14 to random spins, 7/0xB (main pool) +0x0C = u - 0.5 and
 +0x14 = u + 1 (pool 2: 3u - 1.5 and 3u + 1), 8 sets +0x0C 0..0.005, +0x10 -0.05..0.05, +0x14 5..6 and
@@ -229,7 +229,7 @@ x +- value30, y +- value34); 0x2 a square along the speed (0x4656E0's axes; 0x20
 0x3 flat along the horizontal speed (removed if it is under 0.01); 0x4 a ribbon from +0x0C to the
 position, 0.1 wide (+0x30 becomes half its length); 0x5 the same 0.3 wide, as a crossed pair; 0x6
 0.4 wide, flattened, hidden while 0x4B9BC8 is set (the beams). Alpha is clamped to 255 for drawing,
-+0x38 goes to the draw scale (1.0 for type 0xC), and a sprite whose texture animation has ended is
++0x38 goes to the draw global 0x4E1068 (1.0 for type 0xC), and a sprite whose texture animation has ended is
 removed. Quirk: with no material the draw returns before taking back the type 7/8 circling offset.
 
 ## Where this came from
@@ -243,9 +243,9 @@ removed. Quirk: with no material the draw returns before taking back the type 7/
 
 ## Kind 46
 
-At 0x46440D the effect adds two stationary, growing sprites using the supplied material. Both have flags 0x100, life field 0.01 and initial equal half-sizes 0.5 times the number. The first is at the point; the second is independently offset on world X and Y by -2 to 2 times the number, with unchanged Z. The vector is unused. The pool stores 0.7 for the first and 1.25 for the second at +0x38, a draw parameter. They grow by 1.3 units per second and have no timed-life or fade flag; animated-material completion can end them.
+At 0x46440D the effect adds two stationary, growing sprites using the supplied material. Both have flags 0x100, life field 0.01 and initial equal half-sizes 0.5 times the number. The first is at the point; the second is independently offset on world X and Y by -2 to 2 times the number, with unchanged Z. The vector is unused. The pool stores 0.7 for the first and 1.25 for the second at +0x38. They grow by 1.3 units per second and have no timed-life or fade flag; animated-material completion can end them.
 
-**Where this came from:** own analysis of Rayman2.exe case 46 in 0x463390, pool initializer 0x4600C0, update 0x461120 and draw 0x460A10, with constants 0x49C9FC, 0x49CB20 and 0x49CBA4. The draw parameter is not yet reproduced by our renderer.
+**Where this came from:** own analysis of Rayman2.exe case 46 in 0x463390, pool initializer 0x4600C0, update 0x461120 and draw 0x460A10, with constants 0x49C9FC, 0x49CB20 and 0x49CBA4.
 
 ## Kind 49
 
@@ -321,3 +321,57 @@ reaches alpha 4 at tick 155 and no full-screen cover remains at tick 156
 (600 ms after No). Reproduction: a local Slot1 directory, ORTOOL_ENTRY=0,0,
 ORTOOL_COVERS=1, and `ortool run <game> Mapmonde 330 89
 Right:80-100,Enter:120-122`.
+
+## Generated shots, secondary particles and screen-image depth
+
+The [kind inventory](particle_kinds.md) includes the scripts of generated
+actors. In the Fix shot template, kind 21 at 0x462A90 spaces
+`ceil(number)` camera-facing dots at `(second - first) / number`.
+It shifts their starting position by a shared phase in units of that spacing.
+After each call the phase advances by the last pool timestep times 6.123456
+and wraps at 1. The dots have half-size 0.7 and initial alpha 400. The mover
+subtracts 2500 alpha per second. Drawing clamps the remaining alpha to 255.
+Ly_10 and Ly_20 both have access to this template. Their local procedure
+503 calls use kinds 5, 9, 23, 55, 110, 125 and 175.
+
+Kind 20 projects the quad on the plane given by the supplied normal. Case
+20 normalizes the vector when its squared length exceeds 0.001. The axis
+helper at 0x4656E0 selects among three perpendiculars. Its two scores that
+include Z use twice X or Y where a squared component would normally
+appear. The scaling and cross product use the selected score as in the
+executable. Kind 51 uses the crossed ribbon draw with its second point
+from the script vector.
+
+Kind 52 uses the **point** most recently supplied to kind 50 (0x4E0F00).
+Kind 67 sets both 0x80000 (secondary slot) and 0x20000. That combination in
+0x4607E0 can spawn six kind-68 sparks on expiry (random draw > 6 out of
+0..7). For the ordinary water drop with 0x20000 alone, the mover instead
+changes it to a ripple at the stored height. OpenRayman retains its larger
+main pool and applies the 35-slot limit to particles using the flag-word
+pool path.
+
+The particle draw value at pool +0x38 is stored by 0x4601C8 and restored to
+0x4E1068 by 0x460B43 (type 0xC writes 1). Cross-references in the installed
+PC executable show the initializer reading that global. The draw routines
+at 0x429890, 0x429B20 and 0x429CF0 get their geometry from the half-sizes
+at +0x30/+0x34. They do not read the global or pass the value to the driver.
+We retain the values from kinds 5, 11, 15, 42, 46, 156 and 158 without
+applying them to the sprite.
+
+At 0x460785, 0x460670 sets 0x4A07D4 to 0.998 for kind-125 images. The
+only reads of that address are the two sprite submissions at 0x4297D6 and
+0x4297F9. GliDX6vf's callback `GLI_DRV_vSendSpriteToClip` copies that
+argument into vertex Z and reciprocal W (0x10001724–0x100017DE). GliVd1vf
+likewise copies it into the depth fields at 0x1000252B–0x10002556 and reads
+vertex colour separately at 0x1000255C. The gauge rectangles use depth 1.
+The 0.999 assignment before the title call is bypassed by the tile helper
+at 0x42965F, which passes 1 directly. OpenRayman's overlay draws the gauges
+and title before the kind-125 images so the nearer images cover them,
+keeping the scripts' opacity and the existing screen layout.
+
+**Where this came from:** own analysis of the installed `Rayman2.exe`,
+`GliDX6vf.dll` and `GliVd1vf.dll`, plus the installed script nodes read
+with the level reader and `ortool brain`. The kind dispatchers are
+0x463390 and 0x4648B0, the shared pool initializer, expiry and draw are
+0x4600C0, 0x4607E0 and 0x460A10, and screen sprites are submitted
+through 0x460670, 0x460600, 0x4658B0 and 0x429670.

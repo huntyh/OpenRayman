@@ -65,7 +65,7 @@ save is active. Escape on the main menu still leaves it as before (user request,
 | Brain rate | Scripts can make an actor think only every Nth frame (3D data +0xFE, procedure 341) to save time | Every actor thinks every frame (`honour_brain_period` switches the game's way back on); "every N frames" checks still count only the frames the game would think, so timers built on them (the shot's countdown) keep the game's pace | 3b |
 | First look of far actors (#149) | An actor with custom bit 0x80000 doesn't think while Rayman is farther than its standard +0x33 (Manhattan distance, 0x40A7C0), so it keeps its saved state; the Bast_20 tunnel Lums showed as placeholder glow balls until Rayman came close | Such an actor takes its first brain step once it is awake and in view, even while far, so a script that picks its look at startup shows it from afar (the tunnel Lums switch to their real look). After that the distance gate holds as in the game; a world reset (checkpoint return) gives the step again. `OPENRAYMAN_FIRST_LOOK=0` restores the game's rule | 3 |
 | Slow frames | Not known yet | At most 4 ticks per drawn frame: if the computer can't keep up, the game slows down instead of freezing | 3b |
-| Particles | At most 150 at a time, and 35 new ones a frame | Room for 2000 | 3b |
+| Particles | At most 150 at a time, including 35 secondary slots | Room for 2000, with the secondary limit applied to flag-word emitters | 3b |
 | Random numbers | A table of pre-made numbers read in turn | Any uniform source | 3c |
 | Ticks and frame rate | 60 ticks per second | The same 60 ticks per second; drawing runs at any frame rate, smoothed between ticks | 3b |
 | The menu's "Site Rayman2" entry | Procedure 369 hands the level's string `http://www.rayman2.com/` to `ShellExecuteA`, and that address has not worked for years (the shipped `.text` copy has the call NOPped out anyway, see docs/formats/menu.md) | The entry reads "OpenRayman 0.1.0" (the project version; text id 0x16A, as Ray2Fix renames it), and any URL procedure 369 asks to open becomes `https://github.com/huntyh/OpenRayman`, opened with the desktop's default browser (`SDL_OpenURL`); the engine logs which address it opens | 3c |
@@ -123,8 +123,8 @@ the saved sum without that stand-in, as needed by the intro logo, whose own ligh
 - Input: the keyboard and gamepads through SDL3 (no rumble yet, and the Steam Controller's
   touchpads and gyro are unmapped); cheat codes (typed key sequences) don't fire.
   Tab switches the keyboard between the viewer's fly camera and the game.
-- Some particle effects are not read yet (the kinds the exe's table names but we haven't traced);
-  an unknown kind is started but does nothing (docs/formats/particles.md).
+- Procedure 503 kinds with no caller in the 70-level scan may have no implementation.
+  See [particle kinds](formats/particle_kinds.md).
 - Messages to the engine and the scripts' fog override (procedures 42..47) are read but have no
   effect yet.
 - Physics is partial (docs/formats/dynamics.md): an actor is a small disc that finds the floor

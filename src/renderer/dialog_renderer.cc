@@ -297,33 +297,45 @@ namespace openrayman
 		std::vector<game::particles::screen_image> tiles;
 		for(const auto& image : images)
 			if(image.slot >= 100 && image.slot < 118) tiles.push_back(image);
-		if(!tiles.empty())
-		{
-			if(texture_handle texture = joined_tiles(tiles))
+		auto draw_title = [&]() {
+			if(tiles.empty())
+				return false;
+			const texture_handle texture = joined_tiles(tiles);
+			if(!texture)
+				return false;
+			float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+			for(const auto& tile : tiles)
 			{
-				float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-				for(const auto& tile : tiles)
-				{
-					int column = (tile.slot - 100) / 3, row = (tile.slot - 100) % 3;
-					float tw = tile.second[0] - tile.first[0], th = tile.second[1] - tile.first[1];
-					x0 = std::min(x0, tile.first[0] - column * tw); y0 = std::min(y0, tile.first[1] - row * th);
-					x1 = std::max(x1, tile.first[0] + (6 - column) * tw); y1 = std::max(y1, tile.first[1] + (3 - row) * th);
-				}
-				SDL_FRect r{x0 * 6.4f, y0 * 4.8f, (x1 - x0) * 6.4f, (y1 - y0) * 4.8f};
-				r.x = block(r.x);
-				r.w *= area;
-				// Ours: 0.6 of the game's size about the same centre, so the 192x96
-				// picture looks less blurry (user request, 2026-11-06).
-				constexpr float smaller = 0.6f;
-				r.x += r.w * (1 - smaller) * 0.5f; r.y += r.h * (1 - smaller) * 0.5f;
-				r.w *= smaller; r.h *= smaller;
-				quad(texture, false, r.x, r.y, r.w, r.h, {1, 1, 1, std::clamp(tiles.front().second[2] / 255.0f, 0.0f, 1.0f)}, 0, 1);
+				int column = (tile.slot - 100) / 3, row = (tile.slot - 100) % 3;
+				float tw = tile.second[0] - tile.first[0], th = tile.second[1] - tile.first[1];
+				x0 = std::min(x0, tile.first[0] - column * tw); y0 = std::min(y0, tile.first[1] - row * th);
+				x1 = std::max(x1, tile.first[0] + (6 - column) * tw); y1 = std::max(y1, tile.first[1] + (3 - row) * th);
 			}
-			else tiles.clear();
-		}
+			SDL_FRect r{x0 * 6.4f, y0 * 4.8f, (x1 - x0) * 6.4f, (y1 - y0) * 4.8f};
+			r.x = block(r.x);
+			r.w *= area;
+			// Ours: 0.6 of the game's size about the same centre, so the 192x96
+			// picture looks less blurry (user request, 2026-11-06).
+			constexpr float smaller = 0.6f;
+			r.x += r.w * (1 - smaller) * 0.5f; r.y += r.h * (1 - smaller) * 0.5f;
+			r.w *= smaller; r.h *= smaller;
+			quad(texture, false, r.x, r.y, r.w, r.h, {1, 1, 1, std::clamp(tiles.front().second[2] / 255.0f, 0.0f, 1.0f)}, 0, 1);
+			return true;
+		};
+		bool title_attempted = false, title_joined = false;
 		for(const auto& image : images)
-			if(!tiles.empty() && image.slot >= 100 && image.slot < 118) continue;
-			else try
+		{
+			if(image.slot >= 100 && image.slot < 118)
+			{
+				if(!title_attempted)
+				{
+					title_joined = draw_title();
+					title_attempted = true;
+				}
+				if(title_joined)
+					continue;
+			}
+			try
 			{
 				if(auto material = location(image.material))
 					if(auto visual = m_memory.follow(*material))
@@ -389,6 +401,7 @@ namespace openrayman
 					}
 			}
 			catch(const std::exception& e) { SDL_Log("Screen image: %s", e.what()); }
+		}
 		for(const auto& dialog : dialogs)
 		{
 			if(dialog.tint)

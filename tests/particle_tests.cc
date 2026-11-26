@@ -152,6 +152,164 @@ TEST_CASE("particles: a breaking cage's golden sparks and smoke")
 	CHECK(p.all()[9].flags == 0x1103);
 	CHECK(p.all()[9].position[2] == doctest::Approx(1.4f));
 	CHECK(p.all()[10].height == doctest::Approx(0.6f));
+	for(std::size_t i = 9; i < 13; ++i)
+	{
+		CHECK(p.all()[i].draw_value >= 0.7f);
+		CHECK(p.all()[i].draw_value <= 2.0f);
+	}
+}
+
+TEST_CASE("particles: line dots share a phase and retain the script's fractional count")
+{
+	particles p;
+	p.update(0.02, 0.02);
+	p.start(21, { 1, 2, 3 }, { 6, 2, 3 }, 123, 2.5f, 0.02);
+	REQUIRE(p.all().size() == 3);
+	CHECK(p.all()[0].position == particles::vec3{ 1, 2, 3 });
+	CHECK(p.all()[1].position == particles::vec3{ 3, 2, 3 });
+	CHECK(p.all()[2].position == particles::vec3{ 5, 2, 3 });
+	CHECK(p.all()[0].alpha == 400);
+	CHECK(p.all()[0].size == doctest::Approx(0.7));
+	p.start(21, { 1, 2, 3 }, { 6, 2, 3 }, 123, 2.5f, 0.02);
+	REQUIRE(p.all().size() == 6);
+	CHECK(p.all()[3].position[0] == doctest::Approx(1 + 2 * 6.123456 * 0.02));
+	p.update(0.18, 0.16);
+	CHECK(p.all().empty());
+}
+
+TEST_CASE("particles: dust shares its clock and the ring sends particles outward")
+{
+	particles p;
+	p.start(10, {1, 2, 3}, {4, 5, 6}, 1, 5, 1, 10);
+	p.start(10, {}, {}, 2, 5, 1.09, 11);
+	REQUIRE(p.all().size() == 1);
+	CHECK(p.all()[0].flags == 0x1605);
+	CHECK(p.all()[0].motion == particles::vec3{});
+	p.update(1.1, 0.1);
+	CHECK(p.all()[0].position[2] == doctest::Approx(2.965));
+	CHECK(p.all()[0].size == doctest::Approx(0.38));
+	p.start(10, {}, {}, 2, 5, 1.1, 11);
+	p.start(11, {1, 2, 3}, {2, 4.9f, 0}, 3, 4, 1.1);
+	REQUIRE(p.all().size() == 6);
+	CHECK(p.all()[2].position == particles::vec3{3, 2, 3});
+	CHECK(p.all()[2].motion == particles::vec3{2, 0, 1.53f});
+	CHECK(p.all()[2].flags == 0x3303);
+	CHECK(p.all()[2].draw_value >= 0.2f);
+	CHECK(p.all()[2].draw_value <= 3.0f);
+}
+
+TEST_CASE("particles: direction, fast flashes and crossed ribbon retain their draw inputs")
+{
+	particles p;
+	p.start(20, {}, {0.001f, 0, 0}, 1, 2, 1);
+	CHECK(p.all().empty());
+	p.start(20, {3, 4, 5}, {0, 0, 7}, 1, 2, 1);
+	p.start(47, {}, {}, 2, 3, 1);
+	p.start(48, {}, {}, 3, 8, 1);
+	p.start(48, {}, {}, 4, 9, 1);
+	p.start(157, {}, {}, 5, 10, 1);
+	p.start(51, {1, 2, 3}, {4, 5, 6}, 6, 0, 1);
+	REQUIRE(p.all().size() == 6);
+	CHECK(p.all()[0].flags == 0x20005400);
+	CHECK(p.all()[0].motion == particles::vec3{0, 0, 1});
+	CHECK(p.all()[1].flags == 0x6400);
+	CHECK(p.all()[1].size == 3);
+	CHECK(p.all()[2].flags == 0x10003400);
+	CHECK(p.all()[2].size == doctest::Approx(0.4));
+	CHECK(p.all()[3].flags == 0x10002400);
+	CHECK(p.all()[3].size == doctest::Approx(6.3));
+	CHECK(p.all()[4].flags == 0x10006000);
+	CHECK(p.all()[4].size == 10);
+	CHECK(p.all()[5].flags == 0x50005000);
+	CHECK(p.all()[5].position == particles::vec3{1, 2, 3});
+	CHECK(p.all()[5].end == particles::vec3{4, 5, 6});
+	p.update(1.12, 0.12);
+	REQUIRE(p.all().size() == 4);
+	CHECK(p.all()[0].position == particles::vec3{3, 4, 5});
+}
+
+TEST_CASE("particles: anchored drift and rising mist use a limited secondary pool")
+{
+	particles p;
+	p.start(50, {10, 20, 30}, {2, 2, 2}, 1, 0, 1);
+	p.start(52, {2, 2, 2}, {1, 1, 1}, 2, 0, 1);
+	REQUIRE(p.all().size() == 1);
+	CHECK(p.all()[0].flags == 0x90003);
+	CHECK(p.all()[0].position[0] >= 5);
+	CHECK(p.all()[0].position[0] <= 13);
+	CHECK(p.all()[0].motion[0] >= 9.8f);
+	CHECK(p.all()[0].motion[0] <= 10.2f);
+	p.start(67, {}, {0, 0, 1}, 3, 2, 1, 1);
+	p.start(67, {}, {}, 3, 2, 1.04, 2);
+	REQUIRE(p.all().size() == 2);
+	CHECK(p.all()[1].flags == 0xA700B);
+	CHECK(p.all()[1].position[2] >= -2);
+	CHECK(p.all()[1].position[2] <= 0);
+	CHECK(p.all()[1].alpha == 5);
+	CHECK(p.all()[1].size >= 0.2f);
+	CHECK(p.all()[1].size <= 0.3f);
+	for(std::size_t i = 0; i < particles::secondary_capacity; ++i)
+		p.start(52, {}, {}, 2, 0, 1.04);
+	CHECK(p.all().size() == particles::secondary_capacity);
+	p.update(2.2, 0);
+	p.start(52, {}, {}, 2, 0, 2.2);
+	CHECK(p.all().size() == 2);
+}
+
+TEST_CASE("particles: small bursts, credits motes and smoke keep their original ranges")
+{
+	particles p;
+	p.start(68, {}, {}, 1, 2, 1);
+	REQUIRE(p.all().size() == 6);
+	CHECK(p.all()[0].flags == 0x3005);
+	CHECK(p.all()[0].size >= 0.05f);
+	CHECK(p.all()[0].size <= 0.12f);
+	p.start(105, {}, {0.5f, 20, 0}, 2, 2.9f, 1);
+	p.start(155, {}, {1.5f, 20, 0}, 3, 2.9f, 1);
+	p.start(156, {}, {}, 4, 2, 1);
+	p.start(42, {}, {}, 5, 2, 1);
+	p.start(158, {}, {0, 2, 0}, 6, 1, 1);
+	REQUIRE(p.all().size() == 22);
+	CHECK(p.all()[6].flags == 0x3E10);
+	CHECK(p.all()[6].size == 0.5f);
+	CHECK(p.all()[9].flags == 0x5003);
+	CHECK(p.all()[9].size == 1.5f);
+	CHECK(p.all()[12].life == 2);
+	CHECK(p.all()[12].draw_value == doctest::Approx(1.0 / 3.0));
+	CHECK(p.all()[13].draw_value >= 0.7f);
+	CHECK(p.all()[13].draw_value <= 1.8f);
+	CHECK(p.all()[13].motion[2] >= 1);
+	CHECK(p.all()[13].motion[2] <= 2);
+	for(std::size_t i = 14; i < 22; ++i)
+	{
+		const auto& puff = p.all()[i];
+		CHECK(puff.flags == 0x2103);
+		CHECK(puff.position[1] >= 0);
+		CHECK(puff.position[1] <= 0.6f);
+		CHECK(std::abs(puff.motion[1] / 2 - puff.life) <= 1.5f);
+		CHECK(puff.draw_value >= 0.2f);
+		CHECK(puff.draw_value <= 3.0f);
+	}
+}
+
+TEST_CASE("particles: screen picture depth controls overlap without changing opacity")
+{
+	particles p;
+	p.start(125, {}, {100, 100, 230}, 1, 20, 1);
+	p.start(125, {}, {100, 100, 120}, 2, 0, 1);
+	p.start(120, {0, 0, 100}, {100, 100, 180}, 3, 0, 1);
+	p.start(170, {}, {}, 4, 0, 1);
+	p.start(171, {}, {100, 100, 0}, 0, 240, 1);
+	const auto images = p.screen_draw_images(false);
+	REQUIRE(images.size() == 4);
+	CHECK(images[0].material == 3);
+	CHECK(images[1].material == 4);
+	CHECK(images[2].material == 2);
+	CHECK(images[3].material == 1);
+	CHECK(images[3].second[2] == 230);
+	const auto paused = p.screen_draw_images(true);
+	REQUIRE(paused.size() == 2);
+	CHECK(paused.back().slot == 20);
 }
 
 TEST_CASE("particles: rising specks come at most every 0.05 s and fade out in about 2.2 s")
