@@ -11,8 +11,7 @@ namespace openrayman::game
 {
 	// The game's small particles: sprites that scripts start with procedure 503 (the effect spawner,
 	// 0x463390) and that live on their own for a moment. Pool 0x4E5800, added by 0x4600C0, moved and
-	// faded by 0x4608B0 / 0x461120 every frame. Only the effects Learn_10 shows ambiently are known so
-	// far; see docs/formats/particles.md.
+	// faded by 0x4607E0 / 0x461120 every frame. See docs/formats/particles.md.
 	class particles
 	{
 	public:
@@ -42,6 +41,7 @@ namespace openrayman::game
 			// standing on its point. 0 for the older effects (types 11 and 14 above).
 			std::uint32_t flags = 0;
 			float height = 0;      // half its height (size is half its width)
+			float draw_value = 1;  // pool +0x38; the PC draw restores it to 0x4E1068
 			double born = 0;
 			float life = 0;        // +0x3C: seconds to live with 0x10000, the floor with 0x20000
 			// How long its material's animated texture runs, 0 for a still one. A particle plays it
@@ -112,15 +112,19 @@ namespace openrayman::game
 		// The tiled picture of kinds 170/171 (the intro's Rayman 2 logo) as images, painted after
 		// the kind-125 ones (0x460670 -> 0x4658B0); empty while its opacity is 0.01 or less.
 		std::vector<screen_image> screen_tile_images() const;
+		// The composite order of the executable's screen image depths.
+		std::vector<screen_image> screen_draw_images(bool paused) const;
 		// Where a particle shows now (type 11 circles around its position).
 		vec3 shown_at(const particle& p, double now) const;
 
-		// The game's pool holds 150 (and adds at most 35 per frame); ours is bigger, see
+		// The game's pool holds 150 (including at most 35 secondary particles); ours is bigger, see
 		// docs/IMPROVEMENTS.md.
 		static constexpr std::size_t capacity = 2000;
+		static constexpr std::size_t secondary_capacity = 35;
 
 	private:
 		float random(float from, float to);
+		float random_draw_value(float from, float to);
 
 		std::vector<particle> m_particles;
 		std::vector<screen_rectangle> m_screen_rectangles;
@@ -132,6 +136,11 @@ namespace openrayman::game
 		vec3 m_tiles_first{}, m_tiles_second{};
 		float m_tiles_alpha = 0;
 		std::uint32_t m_bar_track = 0; // kind 50's material, which the next bars use as their track
+		vec3 m_effect_anchor{};      // kind 50's point at 0x4E0F00, reused by kind 52
+		float m_line_phase = 0;      // kind 21's shared dot phase (0x4B9B18)
+		float m_last_step = 0;
+		double m_dust_next = -1;     // kind 10's clock (0x4B9B28)
+		double m_mist_next = -1;     // kind 67's clock (0x4B9B20)
 		double m_rising_clock = 0; // effect 28 starts at most one particle every 0.05 s
 		double m_ripple_clock = 0; // effect 7 starts at most one ripple every 0.2 s (0x4B9B0C)
 		double m_bubble_clock = 0;    // kind 26's clock (0x4B9B2C)
@@ -158,7 +167,8 @@ namespace openrayman::game
 
 		// Adds a particle the way 0x4600C0 does for the flag-word effects. The pool can move, so use
 		// the returned entry right away (nullptr when the pool is full).
-		particle* add(std::uint32_t flags, const vec3& point, const vec3& motion, float life, float size, std::uint32_t material, double now);
+		particle* add(std::uint32_t flags, const vec3& point, const vec3& motion, float life, float size,
+			std::uint32_t material, double now, float draw_value = 1);
 		// A bubble (kinds 26 and 27): the two random circling values 0x4600C0 gives type 7 (+0x0C and
 		// +0x14), which the draw turns into a circle around its position.
 		void bubble(const vec3& at, const vec3& speed, float life, float size, std::uint32_t material, double now, std::uint32_t flags);
@@ -167,6 +177,7 @@ namespace openrayman::game
 		// One tick of a flag-word particle (0x461120); false when it is done.
 		void step(particle& p, double now, float dt);
 		std::mt19937 m_random{ 1999 };
+		std::mt19937 m_draw_random{ 1999 }; // unused draw state must not perturb visible jitter
 		double m_swirl_next = -1; // op 83: when the next particle is due (0x4B9B24)
 		bool m_paused = false;    // the pool's copy of procedure 504's flag (0x4B9B14)
 	public:

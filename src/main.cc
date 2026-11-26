@@ -2001,7 +2001,37 @@ namespace
 					drawn.segment = true;
 				}
 				const std::uint32_t mode = p.flags & 0xF0000000;
-				if(mode == 0x30000000)
+				if(mode == 0x20000000)
+				{
+					// 0x4656E0 picks a perpendicular using these three scores, then
+					// crosses it with the particle's direction to get the second axis.
+					const glm::vec3 normal(p.motion[0], p.motion[1], p.motion[2]);
+					const float xy = normal.x * normal.x + normal.y * normal.y;
+					const float yz = normal.z * normal.z + 2 * normal.y;
+					const float xz = normal.z * normal.z + 2 * normal.x;
+					glm::vec3 x(-normal.y, normal.x, 0);
+					float score = xy;
+					if(yz > score)
+					{
+						x = { 0, -normal.z, normal.y };
+						score = yz;
+					}
+					if(xz > score)
+					{
+						x = { -normal.z, 0, normal.x };
+						score = xz;
+					}
+					if(score <= 0)
+						continue;
+					x /= std::sqrt(score);
+					glm::vec3 y = glm::cross(normal, x);
+					if((p.flags & 0x2000000) && x.z > y.z)
+						std::swap(x, y);
+					drawn.oriented = true;
+					drawn.axis_x = x * p.size;
+					drawn.axis_y = y * p.height;
+				}
+				else if(mode == 0x30000000)
 				{
 					// 0x460A10: a slide streak lies flat on the ground along its horizontal speed,
 					// `size` wide across and `height` long. Ours: a wake arm (card 53, grow > 0) lies
@@ -3147,22 +3177,7 @@ namespace
 					}
 				}
 				const auto& boxes = a.vm->particles().screen_rectangles();
-				// The gauges (kind 120) are painted before the images (0x460670, then 0x460600).
-				std::vector<game::particles::screen_image> images = a.vm->particles().screen_bar_images();
-				// The gauge's actor is the in-game HUD's: its pictures and counters are the edge HUD.
-				for(auto image : a.vm->particles().screen_images())
-				{
-					// 0x460600: while the game is paused (procedure 306, byte 0x500FAA) only slots
-					// 15..24 are painted: the pause menu's cage and the masks stay, Rayman's head
-					// (slot 0) and the rest of the in-game HUD's pictures go.
-					if(a.vm->paused() && (image.slot < 15 || image.slot > 24))
-						continue;
-					image.edge = a.vm->particles().draws_gauge(image.owner);
-					images.push_back(image);
-				}
-				// Then the tiled picture of kinds 170/171 (0x460670 -> 0x4658B0).
-				for(const auto& tile : a.vm->particles().screen_tile_images())
-					images.push_back(tile);
+				const auto images = a.vm->particles().screen_draw_images(a.vm->paused());
 				// OPENRAYMAN_OVERLAY_LOG: with a screenshot, what is on the screen and each piece's class
 				// (edge HUD or the centred block), for tools/text_pictures.py.
 				if(a.screenshot && std::getenv("OPENRAYMAN_OVERLAY_LOG"))

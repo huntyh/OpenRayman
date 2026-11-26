@@ -12,9 +12,18 @@ namespace openrayman::game
 		return std::uniform_real_distribution<float>(from, to)(m_random);
 	}
 
-	particles::particle* particles::add(std::uint32_t flags, const vec3& point, const vec3& motion, float life, float size, std::uint32_t material, double now)
+	float particles::random_draw_value(float from, float to)
+	{
+		return std::uniform_real_distribution<float>(from, to)(m_draw_random);
+	}
+
+	particles::particle* particles::add(std::uint32_t flags, const vec3& point, const vec3& motion,
+		float life, float size, std::uint32_t material, double now, float draw_value)
 	{
 		if(m_particles.size() >= capacity)
+			return nullptr;
+		if((flags & 0x80000) && std::ranges::count_if(m_particles,
+			[](const particle& p) { return (p.flags & 0x80000) != 0; }) >= secondary_capacity)
 			return nullptr;
 		particle p;
 		p.type = int(flags & 0xFF);
@@ -24,6 +33,7 @@ namespace openrayman::game
 		p.life = life;
 		p.size = size;
 		p.height = size;
+		p.draw_value = draw_value;
 		p.material = material;
 		p.born = p.since = now;
 		p.animation = m_animation_length ? m_animation_length(material) : 0.0f;
@@ -127,6 +137,7 @@ namespace openrayman::game
 			// 0x463390 case 0x32: keeps the point, vector and number for other effects and makes
 			// the material the track of the bars that follow (0x4B9ADC).
 			m_bar_track = material;
+			m_effect_anchor = point;
 			return;
 		}
 		if(kind == 120)
@@ -149,12 +160,150 @@ namespace openrayman::game
 				m_screen_rectangles.push_back({point, vector, std::clamp(number, 0.0f, 255.0f), now});
 			return;
 		}
-		if(kind == 1 || kind == 2)
+		if(kind == 1 || kind == 2 || kind == 156)
 		{
 			// 0x463390 cases 1 and 2: one still particle at the point (0x10000: gone after its life),
 			// number + 1 big (0x49C9F8 is -1); case 1 lives 2 s, case 2 as long as the vector's x.
 			// Rayman's slide makes a kind-1 puff of dust on a plain floor (behaviour 38, var93).
-			add(0x10000, point, {}, kind == 1 ? 2.0f : vector[0], number + 1.0f, material, now);
+			add(0x10000, point, {}, kind == 2 ? vector[0] : 2.0f, number + 1.0f, material, now,
+				kind == 156 ? 0x1.555554p-2f : 1.0f);
+			return;
+		}
+		if(kind == 21)
+		{
+			// 0x462A90: the vector is a second point. Each call advances the shared phase
+			// by the last pool update's timestep, so consecutive lines can have different phases.
+			if(number > 0)
+			{
+				vec3 spacing{};
+				for(int axis = 0; axis < 3; ++axis)
+					spacing[axis] = (vector[axis] - point[axis]) / number;
+				for(int i = 0; float(i) < number && m_particles.size() < capacity; ++i)
+				{
+					vec3 at{};
+					for(int axis = 0; axis < 3; ++axis)
+						at[axis] = point[axis] + (float(i) + m_line_phase) * spacing[axis];
+					add(0x6000, at, {}, 2.0f, 0.7f, material, now)->alpha = 400;
+				}
+			}
+			m_line_phase = std::fmod(m_line_phase + 6.123456f * m_last_step, 1.0f);
+			return;
+		}
+		if(kind == 10 || kind == 67)
+		{
+			// 0x46366F and 0x462E30 have one clock per effect shared by all callers.
+			double& next = kind == 10 ? m_dust_next : m_mist_next;
+			if(now < next)
+				return;
+			next = now + (kind == 10 ? 0.1 : 0.05);
+			if(kind == 10)
+				add(0x1605, point, {}, number, 0.4f, material, now);
+			else
+			{
+				vec3 at{ point[0] + 8 * vector[0] + random(-8, 8),
+					point[1] + 8 * vector[1] + random(-8, 8), point[2] + 8 * vector[2] + random(-10, -8) };
+				vec3 speed{ random(-0.2f, 0.2f), random(-0.2f, 0.2f), random(2.5f, 4.5f) };
+				if(auto* p = add(0xA700B, at, speed, 0.5f, random(0.1f, 0.15f) * number, material, now))
+				{
+					p->wobble = random(-1.5f, 1.5f);
+					p->turn = random(1, 4);
+				}
+			}
+			return;
+		}
+		if(kind == 11)
+		{
+			// 0x463716: evenly spaced starts on a ring, moving out and up.
+			const float count = std::trunc(vector[1]);
+			for(int i = 0; float(i) < count && m_particles.size() < capacity; ++i)
+			{
+				float angle = 6.28f * float(i) / count;
+				vec3 speed{ vector[0] * std::cos(angle), vector[0] * std::sin(angle), 1.53f };
+				vec3 at{ point[0] + speed[0], point[1] + speed[1], point[2] };
+				add(0x3303, at, speed, number, random(0.2f, 1.2f), material, now, random_draw_value(0.2f, 3.0f));
+			}
+			return;
+		}
+		if(kind == 20)
+		{
+			// 0x463390 case 20: the normalized vector is the normal of the quad.
+			float squared = vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2];
+			if(squared > 0.001f)
+			{
+				float length = std::sqrt(squared);
+				add(0x20005400, point, { vector[0] / length, vector[1] / length, vector[2] / length },
+					number, 0.5f, material, now);
+			}
+			return;
+		}
+		if(kind == 42)
+		{
+			vec3 at{ point[0] + random(-1, 1), point[1] + random(-1, 1), point[2] };
+			vec3 speed{ random(-0.2f, 0.2f), random(-0.2f, 0.2f), random(1, 2) };
+			add(0x103, at, speed, 0.01f, random(0.2f, 0.8f), material, now, random_draw_value(0.7f, 1.8f));
+			return;
+		}
+		if(kind == 47 || kind == 48 || kind == 157)
+		{
+			if(kind == 47)
+				add(0x6400, point, {}, 0.01f, number, material, now);
+			else if(kind == 157)
+				add(0x10006000, point, {}, 2.0f, number, material, now);
+			else if(number < 9)
+				add(0x10003400, point, {}, 0.1f, number * 0.05f, material, now);
+			else
+				add(0x10002400, point, {}, 0.1f, number * 0.7f, material, now);
+			return;
+		}
+		if(kind == 51)
+		{
+			if(auto* p = add(0x50005000, point, {}, 0.1f, 1.0f, material, now))
+				p->end = vector;
+			return;
+		}
+		if(kind == 52)
+		{
+			vec3 at{}, speed{};
+			for(int axis = 0; axis < 3; ++axis)
+			{
+				at[axis] = point[axis] + 4 * vector[axis] + 0.3f * m_effect_anchor[axis] + random(-4, 4);
+				speed[axis] = m_effect_anchor[axis] + random(-0.2f, 0.2f);
+			}
+			add(0x90003, at, speed, 1.0f, random(0.4f, 0.45f), material, now);
+			return;
+		}
+		if(kind == 68)
+		{
+			for(int i = 0; i < 6; ++i)
+			{
+				vec3 speed{ random(-1, 1), random(-1, 1), random(-0.2f, 4.0f) };
+				add(0x3005, point, speed, number, random(0.05f, 0.12f), material, now);
+			}
+			return;
+		}
+		if(kind == 105 || kind == 155)
+		{
+			const float count = std::trunc(number) + 1;
+			for(int i = 0; float(i) < count && m_particles.size() < capacity; ++i)
+			{
+				vec3 speed{ random(-number, number), random(-number, number), random(-number, number) };
+				add(kind == 105 ? 0x3E10 : 0x5003, point, speed, 1.0f, vector[0], material, now);
+			}
+			return;
+		}
+		if(kind == 158)
+		{
+			for(int i = 0; i < 8; ++i)
+			{
+				float life = random(4, 6.5f);
+				vec3 at{}, speed{};
+				for(int axis = 0; axis < 3; ++axis)
+				{
+					at[axis] = point[axis] + random(0, 0.3f) * vector[axis];
+					speed[axis] = (life + random(-1.5f, 1.5f)) * vector[axis];
+				}
+				add(0x2103, at, speed, life, number, material, now, random_draw_value(0.2f, 3.0f));
+			}
 			return;
 		}
 		if(kind == 7)
@@ -409,11 +558,11 @@ namespace openrayman::game
 		if(kind == 46)
 		{
 			// 0x463390 case 46: two growing puffs, the second displaced in world X/Y.
-			add(0x100, point, {}, 0.01f, number * 0.5f, material, now);
+			add(0x100, point, {}, 0.01f, number * 0.5f, material, now, 0.7f);
 			vec3 offset = point;
 			offset[0] += random(-2 * number, 2 * number);
 			offset[1] += random(-2 * number, 2 * number);
-			add(0x100, offset, {}, 0.01f, number * 0.5f, material, now);
+			add(0x100, offset, {}, 0.01f, number * 0.5f, material, now, 1.25f);
 			return;
 		}
 		if(kind == 49)
@@ -450,12 +599,12 @@ namespace openrayman::game
 			// 0x462860: eight fiery sprites, offset and launched along the supplied direction.
 			for(int i = 0; i < 8; ++i)
 			{
-				random(0.2f, 3.0f); // the executable also writes this random value to a global
+				float draw_value = random(0.2f, 3.0f);
 				float offset = random(-0.5f, 0.8f), speed = random(0.5f, 2.2f) * number;
 				float size = random(0.8f, 1.5f);
 				vec3 at{}, motion{};
 				for(int k = 0; k < 3; ++k) { at[k] = point[k] + offset * vector[k]; motion[k] = speed * vector[k]; }
-				add(0x3009, at, motion, speed, size, material, now);
+				add(0x3009, at, motion, speed, size, material, now, draw_value);
 			}
 			return;
 		}
@@ -477,8 +626,7 @@ namespace openrayman::game
 		{
 			// 0x461B10: four smoke puffs 0.6 above the point, each from its own offset and drifting
 			// its own way (type 3), growing at 1.3 and fading at 100 a second (0x1103). A breaking
-			// cage makes one. Each also gets a random 0.7..2 at +0x38 that only the draw reads (not
-			// used here).
+			// cage makes one. Each also keeps its own random 0.7..2 at +0x38.
 			struct puff { vec3 offset, motion; float size, height; };
 			static constexpr puff puffs[] = {
 				{ { 0, 0.5f, 1.4f }, { 1.0f, 0.56f, -0.53f }, 0.8f, 0.8f },
@@ -488,10 +636,9 @@ namespace openrayman::game
 			};
 			for(const puff& f : puffs)
 			{
-				std::size_t before = m_particles.size();
-				add(0x1103, { point[0] + f.offset[0], point[1] + f.offset[1], point[2] + f.offset[2] }, f.motion, number, f.size, material, now);
-				if(m_particles.size() > before)
-					m_particles.back().height = f.height;
+				if(auto* p = add(0x1103, { point[0] + f.offset[0], point[1] + f.offset[1], point[2] + f.offset[2] },
+					f.motion, number, f.size, material, now, random_draw_value(0.7f, 2.0f)))
+					p->height = f.height;
 			}
 			return;
 		}
@@ -675,6 +822,30 @@ namespace openrayman::game
 		return owner && std::ranges::any_of(m_screen_bars, [owner](const screen_bar& bar) { return bar.owner == owner; });
 	}
 
+	std::vector<particles::screen_image> particles::screen_draw_images(bool paused) const
+	{
+		// 0x460670: gauges and the title use sprite depth 1. Kind 125's
+		// pictures use 0.998, which brings them in front in the PC driver.
+		auto images = screen_bar_images();
+		std::ranges::stable_sort(images, {}, &screen_image::slot);
+		if(!paused)
+		{
+			auto tiles = screen_tile_images();
+			images.insert(images.end(), tiles.begin(), tiles.end());
+		}
+		const auto pictures_begin = images.size();
+		for(auto image : m_screen_images)
+		{
+			// 0x460600 shows only the pause HUD's slots while the game is paused.
+			if(paused && (image.slot < 15 || image.slot > 24))
+				continue;
+			image.edge = draws_gauge(image.owner);
+			images.push_back(image);
+		}
+		std::ranges::stable_sort(images.begin() + pictures_begin, images.end(), {}, &screen_image::slot);
+		return images;
+	}
+
 	std::vector<particles::screen_image> particles::screen_tile_images() const
 	{
 		// 0x4658B0: six columns and three rows between the corners, tile = column * 3 + row (so
@@ -829,6 +1000,7 @@ namespace openrayman::game
 	void particles::update(double now, double seconds)
 	{
 		const float dt = float(seconds);
+		m_last_step = dt;
 		for(particle& p : m_particles)
 		{
 			if(p.animation > 0 && now - p.born >= p.animation)
@@ -874,7 +1046,19 @@ namespace openrayman::game
 					p.alpha -= 260 * dt;
 			}
 		}
-		std::erase_if(m_particles, [](const particle& p) { return p.alpha <= 0; });
+		// 0x4607E0: an expiring secondary particle with 0x20000 has a 1/7 chance
+		// to make a kind-68 burst. Record its point before compaction or insertion.
+		struct burst { vec3 at; std::uint32_t material; };
+		std::vector<burst> bursts;
+		std::erase_if(m_particles, [&](const particle& p) {
+			if(p.alpha > 0)
+				return false;
+			if((p.flags & 0xA0000) == 0xA0000 && random(0, 7) > 6)
+				bursts.push_back({ p.position, p.material });
+			return true;
+		});
+		for(const auto& b : bursts)
+			start(68, b.at, {}, b.material, 1, now);
 	}
 
 	particles::vec3 particles::shown_at(const particle& p, double now) const

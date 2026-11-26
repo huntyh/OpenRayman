@@ -248,9 +248,9 @@ source of truth and has the detail; in short:
 - Sound (#7): music and effect levels (loudness by distance follows the exe already; immediate
   theme switches fade over a second, #115)
 - The cutscene black bars: an option to turn them off, with darker text behind (#5)
-- Unported exe pieces: the particle kinds we don't make yet (listed in formats/particle_kinds.md;
-  every kind is read now and 8, 26, 27, 69 and 71 draw), their per-particle draw value and screen
-  dimming (#17)
+- Particle effects (#17), to check in-game: the 70-level scan includes generated actor
+  scripts, and all kinds it finds have handlers. The per-particle draw value is recorded,
+  and the screen-image depth sets the overlap order. See [formats/particles.md](formats/particles.md).
 - Bast_20's pirate fight: the barrels' arc and trail are done (#121); moving objects now change
   sector after their move, so the barrels bounce off the slope above the cave (#127, 7b60a7d,
   huntyh to check)

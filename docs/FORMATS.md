@@ -187,10 +187,12 @@ the exe's tree-walking interpreter through 41 node types.
 ## Particles
 
 See [formats/particles.md](formats/particles.md). Scripts start effects with procedure 503 (kind,
-point, vector, game material, number); the engine moves, fades and draws the particles. Kinds 23
-(a gathering twinkle) and 28 (specks rising around the camera) are read so far.
+point, vector, game material, number). The [kind inventory](formats/particle_kinds.md) covers
+all 70 levels, including generated actor scripts. The executable's pool slots include a
+draw value at +0x38. The screen image pass uses a separate per-layer depth.
 
-- Sources: own analysis of `Rayman2.exe`; helper models' traces re-checked against the exe.
+- Sources: own analysis of `Rayman2.exe`, the installed sprite drivers and the script nodes.
+  Earlier helper model traces were re-checked against the executable.
 
 ## Dynamics
 
