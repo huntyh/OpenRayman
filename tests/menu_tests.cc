@@ -259,18 +259,25 @@ TEST_CASE("real data: with six saves the Delete list has no extra page past the 
 	vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); const auto controller=tree.node(6).at.address();
 	game::menu_back_entry back; game::install_menu_back_routing(vm,keys,controller);
 	vm.before_think=[&](std::uint32_t actor) {return actor==controller && back.update(vm,keys,controller);};
-	int listed=-1, max_page=0;
-	for(int tick=0;tick<1500;++tick) {
+	int listed=-1, max_page=0, load_last_page=-1, load_max_page=0;
+	for(int tick=0;tick<2600;++tick) {
 		if(tick==550) { REQUIRE(game::script_menu_entry(vm,controller,2,false)); game::select_script_menu_entry(vm,controller,2,false); }
 		if(listed<0 && tick>600 && back.active) listed=tick;
 		const int t=listed<0 ? -1 : tick-listed;
-		if(t>=0) max_page=std::max(max_page,vm.get_variable(controller,31).as_int());
-		keys.set_key(0xCD, (t>=100 && t<115) || (t>=300 && t<315)); // right, twice
-		keys.set_key(0x1c, tick==240 || tick==600); keys.step();
+		if(t>=0 && t<500) max_page=std::max(max_page,vm.get_variable(controller,31).as_int());
+		// Then Esc back to the main menu, into Load, and right twice there: Load must page as before
+		// (Delete's lowered page count used to stay, and Load was stuck on one page, 2026-11-26).
+		if(t==700) { REQUIRE(game::script_menu_entry(vm,controller,1,false)); game::select_script_menu_entry(vm,controller,1,false); }
+		if(t>=760) { load_last_page=vm.get_variable(controller,30).as_int(); load_max_page=std::max(load_max_page,vm.get_variable(controller,31).as_int()); }
+		keys.set_key(0xCD, (t>=100 && t<115) || (t>=300 && t<315) || (t>=900 && t<915) || (t>=1100 && t<1115)); // right, twice in each list
+		keys.set_key(0x01, t>=500 && t<510); // Esc leaves Delete
+		keys.set_key(0x1c, tick==240 || tick==600 || t==750); keys.step();
 		game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
 	}
 	CHECK(listed>0);
 	CHECK(max_page==(count==6 ? 0 : 1)); // positions 2..6 fit on the first page; a 7th save needs a second
+	CHECK(load_last_page==1); // six or seven saves: two Load pages
+	CHECK(load_max_page==1);
 	std::filesystem::remove_all(root);
 	}
 }

@@ -22,5 +22,6 @@ namespace openrayman::game
 		// and d-pad (axis 5) read as held, so the script would take the next tick as its own press.
 		bool hold_until_released = false;
 		bool hint_visible = false;
+		bool delete_pages_lowered = false; // the Delete list lowered the last page (var30): restore it after
 	};
 }

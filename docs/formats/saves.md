@@ -282,6 +282,10 @@ for Load (case 0x5B → `0x410F20`), Delete (case 0x5C → `0x410FF0`, `0x4083D0
     number. The folder names don't matter to the menu, and deleting still packs the slots.
   - *Improvement:* texts for a position past the end are empty, not the default "RAY".
   - *Improvement:* `menu_back_entry::update` keeps a Delete list's last page at `(count − 2) / 5`.
+    The Load list reads the same var30 without setting it again, so leaving Delete puts the
+    script's own `(count − 1) / 5` back: without that, Load was stuck on one page after a visit to
+    Delete (user, 2026-11-26). A slot without `slot.txt` (saves from before it existed) is listed
+    as "RAY" 0%.
   - Found from the user's log line `slot 7 … row 1, page 1`, and checked against the decompile of
     the routines named above.
 

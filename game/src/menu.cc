@@ -57,11 +57,27 @@ namespace openrayman::game
 		// Ours: the Delete lists show positions 2.. five a page, but count their pages as (saves - 1) / 5
 		// like the Load list, so with 6, 11, ... saves the last page holds only a position past the end
 		// (the user's phantom "RAY", 2026-11-25). Keep the last page to (saves - 2) / 5.
-		if((current == list + 13 * 12 || current == list + 14 * 12) && vm.get_variable(controller, 55).as_int() == 4 && !vm.save_folder.empty())
+		// The Load list reads the same var30 without setting it again, so leaving Delete puts back
+		// the script's own count, (saves - 1) / 5 (the user's Load list stuck on one page, 2026-11-26).
+		const bool deleting = current == list + 13 * 12 || current == list + 14 * 12;
+		if(deleting && vm.get_variable(controller, 55).as_int() == 4 && !vm.save_folder.empty())
 		{
 			const int saves = int(save_order(vm.save_folder).size());
 			const int last_page = saves >= 2 ? (saves - 2) / 5 : 0;
-			if(vm.get_variable(controller, 30).as_int() > last_page) vm.set_variable(controller, 30, value::integer(last_page));
+			if(vm.get_variable(controller, 30).as_int() > last_page)
+			{
+				vm.set_variable(controller, 30, value::integer(last_page));
+				delete_pages_lowered = true;
+			}
+		}
+		else if(!deleting && delete_pages_lowered)
+		{
+			delete_pages_lowered = false;
+			if(!vm.save_folder.empty())
+			{
+				const int saves = int(save_order(vm.save_folder).size());
+				vm.set_variable(controller, 30, value::integer(saves >= 1 ? (saves - 1) / 5 : 0));
+			}
 		}
 		active = page && ready;
 		const bool naming = active && menu_name_screen(vm, controller);
