@@ -1465,6 +1465,77 @@ TEST_CASE("camera solve handles arrival, fixed positions and two targets")
 	}
 }
 
+TEST_CASE("camera mode 4 resets the shot and exits after one solve")
+{
+	handler_fixture f;
+	const auto cam = f.m.allocate(0x180);
+	const auto defaults = f.m.allocate(0x7C), current = f.m.allocate(0x7C), temporary = f.m.allocate(0x7C);
+	const auto transform = f.m.allocate(0x58);
+	f.m.write(f.actor + 0x10, cam);
+	f.m.write(f.so + 0x24, transform);
+	game::set_global_placement(f.m, f.so, affine{});
+	f.m.write(cam, defaults);
+	f.m.write(cam + 4, current);
+	f.m.write(cam + 0xC, temporary);
+	f.m.write(defaults + 0x68, f.so);
+	f.m.write<float>(defaults + 0x18, 8);
+	f.m.write<float>(defaults + 0x60, -100);
+	f.m.write<float>(defaults + 0x64, 100);
+	f.m.write<float>(temporary + 0x28, 0.5f);
+	f.m.write<std::uint8_t>(cam + 0x74, 1);
+	f.m.write<std::uint8_t>(cam + 0x75, 0xE);
+	f.m.write<std::int8_t>(cam + 0x76, -2);
+	f.m.write<int>(cam + 0x60, 4);
+	f.m.write<float>(cam + 0x78, 15);
+	f.m.write<float>(cam + 0x138, 0.03f);
+	f.vm.camera_motion().valid = true;
+	game::solve_camera(f.vm, f.so);
+	const auto& state = f.vm.camera_motion();
+	CHECK(state.trace.mode == 4);
+	CHECK(state.trace.flags70 == 0x55);
+	CHECK(state.trace.flags72 == 0x0A);
+	CHECK(state.trace.search_candidates == 0);
+	CHECK(state.trace.candidates == 0);
+	CHECK(f.m.u32(cam + 0x60) == 0);
+	CHECK(f.m.u8(cam + 0x76) == 0);
+	CHECK(f.m.f32(cam + 0x78) == 0);
+	CHECK(f.m.f32(current + 0x18) == 8);
+	CHECK(f.m.f32(temporary + 0x18) == 2);
+	CHECK(f.m.f32(temporary + 0x1C) == 2);
+	CHECK(f.m.f32(temporary + 0x28) == 0);
+	CHECK(std::hypot(state.move[0], state.move[1], state.move[2]) == doctest::Approx(2));
+}
+
+TEST_CASE("camera script tuning gates the target turn report")
+{
+	handler_fixture f;
+	const auto cam = f.m.allocate(0x180), block = f.m.allocate(0x7C);
+	const auto transform = f.m.allocate(0x58), report = f.m.allocate(0x16C);
+	f.m.write(f.actor + 0x10, cam);
+	f.m.write(f.so + 0x24, transform);
+	f.m.write(f.base + 0x150, report);
+	f.m.write(cam + 4, block);
+	f.m.write(block + 0x68, f.so);
+	f.m.write<float>(block + 0x60, -100);
+	f.m.write<float>(block + 0x64, 100);
+	f.m.write<std::uint16_t>(block + 0x72, 2 | 4 | 8 | 0x20);
+	f.m.write<float>(report + 0x120, 1);
+	game::solve_camera(f.vm, f.so);
+	const auto ordinary_turn = f.vm.camera_motion().turn_speed;
+	REQUIRE(ordinary_turn < 1);
+	f.procedure(492, {});
+	f.procedure(491, { game::value::integer(35), game::value::real(2) }); // +0x94
+	game::solve_camera(f.vm, f.so);
+	CHECK(f.vm.camera_motion().turn_speed == 1);
+	f.procedure(491, { game::value::integer(11), game::value::real(1) }); // +0x5C
+	game::solve_camera(f.vm, f.so);
+	CHECK(f.vm.camera_motion().turn_speed == doctest::Approx(ordinary_turn));
+	f.procedure(491, { game::value::integer(11), game::value::real(0.01f) });
+	f.procedure(493, {});
+	game::solve_camera(f.vm, f.so);
+	CHECK(f.vm.camera_motion().turn_speed == doctest::Approx(ordinary_turn));
+}
+
 TEST_CASE("camera mechanics carries the realised angle and limits an opposed orbit")
 {
 	handler_fixture f;
@@ -3881,7 +3952,7 @@ TEST_CASE("real data: Rayman stands on Learn_10's closed tutorial trapdoor")
 	const auto camera_so = tree.node(5).at.address();
 	const auto cam = m.u32(vm.actor_of(camera_so) + 0x10);
 	int drop_tick = -1, transition_tick = -1, restored_tick = -1;
-	float recovery_distance = 100, recovery_height = 0;
+	float recovery_distance = 100, recovery_height = 0, lowest_rayman = 0;
 	for(int tick = 0; tick <= 600; tick++)
 	{
 		if(tick == 240)
@@ -3922,13 +3993,17 @@ TEST_CASE("real data: Rayman stands on Learn_10's closed tutorial trapdoor")
 		if(camera_drop && tick >= 300)
 		{
 			auto ray = *game::global_placement(m, rayman);
+			lowest_rayman = std::min(lowest_rayman, ray.m[2][3]);
 			if(drop_tick < 0 && ray.m[2][3] < -11.8f) drop_tick = tick;
 			if(transition_tick < 0 && m.u32(cam + 0x60) == 1)
 			{
 				transition_tick = tick;
-				// A relocation resets the mechanics aim too, so the first new view
-				// looks down towards Rayman rather than back up through the door.
-				CHECK(vm.camera_motion().aim[2] == doctest::Approx(vm.camera_motion().off[2]));
+				const auto& trace = vm.camera_motion().trace;
+				INFO("transition ", tick, ", mask ", trace.search_mask, ", rank ", trace.search_rank,
+					" relocated ", trace.relocated, " eye z ", trace.wanted[2]);
+				// A relocation resets the aim. A reachable waypoint continues to ease it.
+				if(trace.relocated)
+					CHECK(vm.camera_motion().aim[2] == doctest::Approx(vm.camera_motion().off[2]));
 				auto eye = *game::global_placement(m, camera_so);
 				CHECK(vm.camera_motion().aim[2] < eye.m[2][3]);
 			}
@@ -3963,8 +4038,10 @@ TEST_CASE("real data: Rayman stands on Learn_10's closed tutorial trapdoor")
 		// below (user, the real game), not shoved sideways past it (#73).
 		auto fell = *game::global_placement(m, rayman);
 		if(!camera_drop) CHECK(fell.m[0][3] == doctest::Approx(-25.0f).epsilon(0.02));
-		CHECK(fell.m[2][3] > -30.0f);
-		CHECK(fell.m[2][3] < -27.0f);
+		// The follow replay holds Up after landing and can walk up the onward slope.
+		const float landing_height = camera_drop ? lowest_rayman : fell.m[2][3];
+		CHECK(landing_height > -30.0f);
+		CHECK(landing_height < -27.0f);
 		auto at = *game::global_placement(m, door);
 		CHECK(at.m[0][3] > -20); // a sideways slide, not a lowered or switched-off floor
 		CHECK(at.m[2][3] == doctest::Approx(-10.8240f).epsilon(0.00001));
@@ -4497,11 +4574,38 @@ TEST_CASE("actor floors carry a rider through translation and rotation and relea
 	REQUIRE_FALSE(sphere_triangles.empty());
 	game::world_collision sphere_world(sphere_triangles, true);
 	CHECK(sphere_world.floor_at(4, 2, 3, 1)->height == doctest::Approx(2));
+	const auto raycast = [&] { return game::camera_actor_geometry(vm, rider, {}); };
+	auto ray_geometry = raycast();
+	REQUIRE(ray_geometry.shapes.size() == 1);
+	CHECK(ray_geometry.triangles.empty());
+	// The narrow ray crosses the real sphere between the tessellated faces.
+	CHECK(ray_geometry.shapes.front().intersects({ 4.8f, 2.5f, 0 }, { 4.8f, 2.5f, 2 }));
+	CHECK_FALSE(ray_geometry.shapes.front().intersects({ 4.9f, 2.5f, 0 }, { 4.9f, 2.5f, 2 }));
+	const std::array foreign_sector{ m.allocate(0x48) };
+	CHECK(game::camera_actor_geometry(vm, rider, foreign_sector).shapes.empty());
 	m.write<std::uint8_t>(set + 0x42, 8);
 	CHECK(game::actor_collision_triangles(vm, rider).empty());
+	CHECK(raycast().shapes.size() == 1); // movement exclusions do not control the camera rays
 	m.write<std::uint8_t>(set + 0x42, 0);
 	m.write<std::uint8_t>(set + 0x41, 1);
 	CHECK(game::actor_collision_triangles(vm, rider).empty());
+	CHECK(raycast().shapes.empty());
+	m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) | 0x02000000);
+	CHECK(raycast().shapes.size() == 1);
+	// A receiving box remains solid to a camera ray even without a triangle mesh.
+	const auto box = m.allocate(8);
+	m.write<std::uint16_t>(kinds, 8);
+	m.write<std::uint16_t>(zone + 0x2C, 2);
+	m.write(vertices, vec3{ -1, -0.5f, -0.5f });
+	m.write(vertices + 12, vec3{ 1, 0.5f, 0.5f });
+	m.write(element, box);
+	m.write<std::uint16_t>(box + 2, 1);
+	m.write(box + 4, material);
+	m.write<std::uint32_t>(set + 0x3C, 0); // rebuild with the group selecting the box
+	ray_geometry = raycast();
+	REQUIRE(ray_geometry.shapes.size() == 1);
+	CHECK(ray_geometry.shapes.front().intersects({ 4, 0, 1 }, { 4, 4, 1 }));
+	CHECK_FALSE(ray_geometry.shapes.front().intersects({ 4.75f, 0, 1 }, { 4.75f, 4, 1 }));
 	m.write<std::uint8_t>(set + 0x41, 0);
 	vm.remove(platform);
 	CHECK(game::actor_collision_triangles(vm, rider).empty());

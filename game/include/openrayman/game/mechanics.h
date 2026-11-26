@@ -143,6 +143,21 @@ namespace openrayman::game
 		std::uint32_t actor = 0;
 		affine placement;
 	};
+	struct camera_ray_shape
+	{
+		affine to_local;
+		vec3 low{}, high{}; // a box's corners, or a sphere's centre in low
+		float radius = 0;
+
+		bool intersects(const vec3& start, const vec3& end) const;
+	};
+
+	struct camera_actor_collision
+	{
+		std::vector<collision_triangle> triangles;
+		std::vector<camera_ray_shape> shapes;
+	};
+
 	// One actor's surfaces in world space, kept until it moves, changes state or frame, or switches
 	// zones: every mover that collides asks for them each tick, and posing them each time halved
 	// the frame rate.
@@ -154,6 +169,8 @@ namespace openrayman::game
 		bool animated_parts = false;
 		std::uint32_t sector = 0;
 		std::vector<collision_triangle> triangles;
+		std::vector<camera_ray_shape> ray_shapes;
+		std::vector<std::size_t> ray_triangles;
 		vec3 low{}, high{}; // the triangles' bounds
 	};
 	// Each actor's surfaces, and which actors have any: looked for once per tick, since only a few
@@ -169,6 +186,8 @@ namespace openrayman::game
 	constexpr float actor_surface_reach = 10.0f;
 	std::vector<collision_triangle> actor_collision_triangles(interpreter& vm, std::uint32_t mover, const vec3* target = nullptr,
 		bool script = false, const vec3* start = nullptr);
+	camera_actor_collision camera_actor_geometry(interpreter& vm, std::uint32_t camera,
+		std::span<const std::uint32_t> sectors);
 	// One tick of an actor's mechanics (0x431AD0, docs/formats/dynamics.md): the speeds the scripts
 	// set and gravity give a target position, the floor stops it, and the result becomes the speed
 	// the scripts read back (dynamics base +0x3C) and the contact word they test (conditions 27..32).
