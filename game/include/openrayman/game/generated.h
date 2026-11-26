@@ -8,6 +8,9 @@
 
 namespace openrayman::game
 {
+	// Supply a missing super-object bounding sphere from the actor's family (0x407AA0).
+	void inherit_family_bounding_sphere(live_memory& memory, std::uint32_t super_object, std::uint32_t actor);
+
 	// Actors the scripts create while the game runs (function 66), Rayman's shots among them: copies
 	// of a template actor that isn't in the scene. The game keeps them in one shared pool of slots
 	// (0x4A6B18 count, 0x4A6B28 super objects, 0x4A6B30 who made each) and fills a free slot by
