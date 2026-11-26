@@ -230,6 +230,7 @@ namespace openrayman::game
 
 		s.super_object = so;
 		s.creator = creator ? creator : so;
+		++s.generation;
 		return so;
 	}
 

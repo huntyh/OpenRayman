@@ -1,6 +1,7 @@
 #include <openrayman/game/camera.h>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/interpreter.h>
+#include <openrayman/game/smooth_motion.h>
 
 #include <algorithm>
 #include <cmath>
@@ -655,6 +656,7 @@ namespace openrayman::game
 			void relocate() {
 				// 0x486F40 -> 0x473420 and 0x473480.
 				state.trace.relocated = true;
+				state.cut_this_tick = true; // a relocation jumps: smooth motion snaps
 				position = read3(m, cam + 0x1C);
 				affine placement = *global_placement(m, state.super_object);
 				for(unsigned k = 0; k < 3; ++k) placement.m[k][3] = position[k];
@@ -1113,6 +1115,7 @@ namespace openrayman::game
 		}
 		if(immediate_cut)
 		{
+			state.cut_this_tick = true;
 			// 0x47EDD0 calls 0x486EA0 / 0x486F40 directly, without the
 			// ordinary solve's timers, swing or mechanics handoff.
 			if(target_transform)
@@ -1295,6 +1298,7 @@ namespace openrayman::game
 		state.aim_arrive = m.f32(block + camera_field::aim_arrive);
 		if(cut)
 		{
+			state.cut_this_tick = true;
 			state.flags |= snap_position | keep_orientation;
 			state.aim = off;
 			state.previous_move = {};
@@ -1303,6 +1307,7 @@ namespace openrayman::game
 		}
 		if(!state.valid)
 		{
+			state.cut_this_tick = true;
 			// The mechanics starts its own aim point at the first solve's.
 			state.aim = aim;
 			state.previous_move = {};
@@ -1516,6 +1521,10 @@ namespace openrayman::game
 			placement.m[std::size_t(r)][2] = z[std::size_t(r)];
 			placement.m[std::size_t(r)][3] = pos[std::size_t(r)];
 		}
+		const std::optional<affine> before_placement = global_placement(m, super_object);
 		set_global_placement(m, super_object, placement);
+		if(before_placement && (state.flags & (snap_position | aim_snap)) &&
+			(placement_jumped(*before_placement, placement) || camera_turned_sharply(*before_placement, placement)))
+			state.cut_this_tick = true;
 	}
 }

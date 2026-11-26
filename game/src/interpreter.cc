@@ -1905,6 +1905,7 @@ namespace openrayman::game
 		// 0x406620 resets types 0/1/2, and types 3/5 only while they are present.
 		// Persistent designer variables and custom-bit-31 health survive reset_actor.
 		restart_requested = false;
+		++restart_count;
 		// 0x4064D0 temporarily changes the reset transforms; 0x403150 restores the
 		// original saved transforms after resetting the world.
 		auto saved_placements = m_start_placements;

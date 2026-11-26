@@ -65,6 +65,7 @@ namespace openrayman::game
 			std::array<float, 3> wanted{};
 		} trace;
 		bool focus_pending = false, trace_collisions = false;
+		bool cut_this_tick = false; // cleared each tick; true when the camera cut/relocated this tick
 
 		// What the solve found.
 		std::uint32_t super_object = 0; // the camera actor's super object, once a solve has run

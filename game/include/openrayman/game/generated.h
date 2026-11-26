@@ -24,6 +24,7 @@ namespace openrayman::game
 			std::uint32_t super_object = 0; // its super object, once the slot was first used
 			std::uint32_t creator = 0;      // whose scripts made it (super object); 0: the slot is free
 			std::uint32_t model = 0;        // the template actor it was copied from
+			std::uint64_t generation = 0;   // incremented on every create() so reused slots snap
 			std::vector<std::uint32_t> memory; // the blocks the copy got, in order, reused next time
 		};
 

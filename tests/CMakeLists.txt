@@ -15,6 +15,7 @@ add_executable(openrayman_tests
 	camera_collision_tests.cc
 	actor_sweep_tests.cc
 	screen_text_tests.cc
+	smooth_motion_tests.cc
 )
 target_link_libraries(openrayman_tests PRIVATE openrayman::lib openrayman::game doctest::doctest)
 if(OPENRAYMAN_BUILD_ENGINE)
