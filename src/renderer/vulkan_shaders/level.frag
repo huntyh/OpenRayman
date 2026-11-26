@@ -30,6 +30,12 @@ vec3 lake_ripple(vec2 uv)
 	float shimmer = 1.0 + 0.1 * sin(dot(p, vec2(5.0, 3.0)) - t * 1.6) * sin(dot(p, vec2(-3.0, 4.0)) + t * 1.2);
 	return vec3(vec2(a, b) * 0.006, shimmer);
 }
+// The shimmer brightens and dims only the stars: on the dark sky between them its two crossed
+// waves showed as a faint checkerboard of lighter and darker patches.
+float star_shimmer(vec3 c, float shimmer)
+{
+	return mix(1.0, shimmer, smoothstep(0.25, 0.7, max(c.r, max(c.g, c.b))));
+}
 // A smooth random phase across the texture (value noise, no cell edges), so each star
 // twinkles on its own; callers apply it only to bright texels (the stars), the dark sky stays still.
 float twinkle_at(vec2 at, float t)
@@ -92,7 +98,7 @@ vec4 lake_overlay(vec2 uv, vec2 uv_dx, vec2 uv_dy)
 	vec2 p = at * 6.2831853;
 	float sheen = pow(max(0.0, sin(dot(p, vec2(0.7, 0.4)) - t * 0.35)), 12.0) * 0.6;
 	float star = smoothstep(0.25, 0.7, max(texel.r, max(texel.g, texel.b)));
-	float glow = mix(1.0, max(twinkle + sheen, 0.0), star) * r.z;
+	float glow = mix(1.0, max(twinkle + sheen, 0.0) * r.z, star);
 	return vec4(texel.rgb * glow, texel.a * clamp(glow, 0.0, 1.0));
 }
 vec3 star_depth(vec2 uv, vec2 uv_dx, vec2 uv_dy)
@@ -138,7 +144,7 @@ vec3 star_depth(vec2 uv, vec2 uv_dx, vec2 uv_dy)
 			vec2 st = at * scale[i] + drift + u_uv_offset;
 			sum += star_layer(st, dFdx(st), dFdy(st)) * weight[i];
 		}
-		return sum * shimmer;
+		return sum * star_shimmer(sum, shimmer);
 	}
 	for(int i = 0; i < 3; i++)
 	{
@@ -147,7 +153,7 @@ vec3 star_depth(vec2 uv, vec2 uv_dx, vec2 uv_dy)
 		vec2 drift = u_well.zw * float(i);
 		sum += star_layer(at * scale[i] + drift, uv_dx * scale[i], uv_dy * scale[i]) * weight[i];
 	}
-	return sum * shimmer;
+	return sum * star_shimmer(sum, shimmer);
 }
 // Ours: screen objects (the intro's Ubisoft logo) stretch small cut-out textures over the
 // screen, and bilinear filtering smears their edges over many pixels. Where the alpha

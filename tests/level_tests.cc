@@ -6308,6 +6308,20 @@ TEST_CASE("real data: direct Woods start carries its first clear to the Hall and
 				auto standard = m.u32(vm.actor_of(so) + 4);
 				m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) & ~0x800u);
 			}
+		// Loading a save puts the standing Rayman at a door after the camera has started following
+		// him. His idle mechanics records nothing, so the camera must still look at him there, not
+		// at his empty earlier spot (card 206). The Fairy Glade door is 12.7 units away.
+		if(tick == 20)
+			if(auto glade = game::global_placement(m, tree.node(8).at.address()))
+				game::teleport_actor(vm, vm.main_actor(), { glade->m[0][3], glade->m[1][3], glade->m[2][3] });
+		if(tick == 95)
+		{
+			const auto placed = game::global_placement(m, vm.main_actor());
+			REQUIRE(placed);
+			const auto& look = vm.camera_motion().look_at;
+			INFO("Rayman " << placed->m[0][3] << " " << placed->m[1][3] << ", camera looks at " << look[0] << " " << look[1]);
+			CHECK(std::hypot(look[0] - placed->m[0][3], look[1] - placed->m[1][3]) < 2.0f);
+		}
 		if(tick == 500)
 		{
 			const auto woods_door = tree.node(7).at.address();

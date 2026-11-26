@@ -888,8 +888,17 @@ namespace openrayman::game
 			// teleported there. Discard the old samples in that case: following their
 			// average would immediately undo the cut and send the camera back across
 			// the level. This is an approximation pending the executable's full reset.
+			// The same when a script teleported the target while it stands still: an idle actor's
+			// mechanics skips its tick (0x437BB0), so its report keeps the old position and no new
+			// sample ever arrives (the Hall of Doors after loading a save: Rayman is put at the last
+			// door two ticks after the camera seeded its samples at his start, and the camera
+			// settled on that empty spot until he moved). A report far from where the target stands
+			// means the target was moved without its mechanics.
+			const bool stale_report = report && m.contains(report, 0x158) && length(read3(m, report + 0x14C)) > 0 &&
+				length(sub(read3(m, report + 0x14C), target_pos)) > 10.0f;
+			const bool cut_at_target = length(sub(position, target_pos)) < 10.0f;
 			if(!read_only_history && target == vm.main_actor() && have_tracked_position &&
-				length(sub(position, target_pos)) < 10.0f && length(sub(tracked_position, target_pos)) > 10.0f)
+				length(sub(tracked_position, target_pos)) > 10.0f && (cut_at_target || stale_report))
 			{
 				for(std::uint32_t i = 0; i < 8; i++)
 				{
@@ -902,7 +911,17 @@ namespace openrayman::game
 				}
 				tracked_position = target_pos;
 				tracked_speed = {};
-				state.look_at = add(target_pos, rotate(m, target_transform, read3(m, block + camera_field::vector_b)));
+				// The report too, as the mechanics would have left it: standing here, not moving.
+				// Procedure 444 shifts it in every tick, so a stale one would refill the samples.
+				if(stale_report)
+					for(std::uint32_t k = 0; k < 3; k++)
+					{
+						m.write<float>(report + 0x114 + k * 4, 0);
+						m.write<float>(report + 0x14C + k * 4, target_pos[k]);
+					}
+				// After a cut the camera looks at the target at once; a far camera turns to it as usual.
+				if(cut_at_target)
+					state.look_at = add(target_pos, rotate(m, target_transform, read3(m, block + camera_field::vector_b)));
 			}
 		}
 		vec3 aim{}, off{}, want{}, back{};

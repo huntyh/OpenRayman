@@ -577,6 +577,16 @@ near (33.82, 289.59, -5.28). This is our approximation, not a decoded executable
 it visually and on other teleports. The executable clears samples when the target changes
 (0x47DA40, 0x413E30), independently checked in its decompilation.
 
+The same reseed covers a target teleported while it stands still. An idle actor's mechanics skips
+its tick (0x437BB0), and the teleport (0x432DA0, read in its decompilation) does not touch the
+report, so the report keeps the old position and procedure 444 keeps shifting it in. After loading
+a save in the Hall of Doors, Rayman is put at his last door two ticks after the camera seeded its
+samples at his start, and the camera settled on the empty start until he moved (2026-11-26). When
+the report is more than 10 units from the target and so are the samples, we reseed the samples and
+set the report to the target's position with no movement. A far camera then turns to the target
+as usual, without the cut's instant look. Own approximation: the exe may run the first ticks in
+another order, so that its report already holds the door.
+
 ## What our engine leaves out
 - Menu: node 7 places itself on waypoints selected by node 6's menu behaviour, and nodes 8..10
   and 12..16 can set camera overrides when their zones contain it. The fixed-position mechanics
