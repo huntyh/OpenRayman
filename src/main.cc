@@ -239,10 +239,15 @@ namespace
 		std::vector<fs::path> music_files;
 		std::optional<std::size_t> music_index;
 
-		// The folder dialog answers from another thread.
-		std::mutex picked_mutex;
-		std::optional<fs::path> picked_folder;
-		bool picking = false;
+		// The folder dialog answers from another thread, possibly after the app is gone (quit with the
+		// dialog open), so its state is shared with the callback, which holds its own reference.
+		struct folder_pick
+		{
+			std::mutex mutex;
+			std::optional<fs::path> folder;
+			bool picking = false;
+		};
+		std::shared_ptr<folder_pick> picker = std::make_shared<folder_pick>();
 
 		Uint64 last_title_update = 0;
 
@@ -479,6 +484,27 @@ namespace
 			!a.vm->paused() && !menu_open(a) && !a.options_ui.active &&
 			!a.cutscene_skip.running() && a.loading_at == app::loading_phase::none &&
 			(SDL_GetWindowFlags(a.window()) & SDL_WINDOW_INPUT_FOCUS);
+	}
+
+	// An actor's behaviour list (its model's first) and the behaviour its normal intelligence runs
+	// (mind +4, intelligence +8); zeros for any missing link instead of reading address 0.
+	struct behaviour_read { std::uint32_t list = 0, behaviour = 0; };
+	behaviour_read normal_behaviour(game::live_memory& m, std::uint32_t so)
+	{
+		auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+		auto field = [&](std::uint32_t base, std::uint32_t offset) { return base ? word(base + offset) : 0u; };
+		const auto actor = field(so, 4), brain = field(actor, 0xC), mind = word(brain);
+		const auto normal = field(mind, 4), model = word(mind);
+		return { word(word(model)), field(normal, 8) };
+	}
+
+	// Right-mouse look ends: relative mouse mode off. Also when focus goes, Tab switches mode or a
+	// menu opens while the button is held (its release goes to the menu then).
+	void stop_looking(app& a)
+	{
+		if(!a.looking) return;
+		a.looking = false;
+		SDL_SetWindowRelativeMouseMode(a.window(), false);
 	}
 
 	void stop_rumble(app& a)
@@ -2154,6 +2180,10 @@ namespace
 		stop_rumble(a);
 		a.rumble_rayman = a.rumble_world = 0;
 		a.cutscene_skip.reset();
+		// What the last level showed per actor slot means nothing in this one: a looping
+		// animation's index or a blend source from the old bank, a climb's world transform.
+		a.loop_watches.clear();
+		a.climb_ease = {};
 		try
 		{
 			a.dialog_overlay.reset();
@@ -2460,7 +2490,8 @@ namespace
 			a.menu_camera_anchor = 0;
 			a.options_keys = {};
 			a.options_releasing = false;
-			if(levels[index] == "Menu")
+			// Case-blind like the other Menu checks; without input actions the menu can't be routed.
+			if(a.input && tree.nodes().size() > 7 && std::ranges::equal(levels[index], std::string_view("Menu"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }))
 			{
 				const auto controller = tree.node(6).at.address();
 				a.menu_camera_anchor = tree.node(7).at.address();
@@ -2485,10 +2516,8 @@ namespace
 						else SDL_StopTextInput(a.window());
 					}
 					auto& m = vm.memory();
-					const auto actor = m.u32(self + 4), brain = m.u32(actor + 0xC), mind = m.u32(brain);
-					const auto normal = m.u32(mind + 4), model = m.u32(mind);
-					const auto list = m.u32(m.u32(model));
-					const auto behaviour = m.u32(normal + 8);
+					const auto [list, behaviour] = normal_behaviour(m, self);
+					if(!list || !behaviour) return false;
 					// Node 6 behaviours 2 and 11 are the two main-menu variants. Catch
 					// confirmation before either script modifies slots or opens behaviour 3.
 					std::array<bool, 6> keys = options_keys_now(a);
@@ -2549,10 +2578,8 @@ namespace
 						if(self != pause || !a.input || !a.vm->paused()) return false;
 						auto& vm = *a.vm;
 						auto& m = vm.memory();
-						const auto actor = m.u32(self + 4), brain = m.u32(actor + 0xC), mind = m.u32(brain);
-						const auto normal = m.u32(mind + 4), model = m.u32(mind);
-						const auto list = m.u32(m.u32(model));
-						const auto behaviour = m.u32(normal + 8);
+						const auto [list, behaviour] = normal_behaviour(m, self);
+						if(!list || !behaviour) return false;
 						std::array<bool, 6> keys = options_keys_now(a);
 						const auto before = a.options_keys;
 						a.options_keys = keys;
@@ -2767,6 +2794,20 @@ namespace
 		catch(const std::exception& e)
 		{
 			a.level_error = e.what();
+			// Nothing of the old (or half-loaded) level may keep running against the empty bank and
+			// actor list: its scripts, input and the tables that index the actors. The interpreter
+			// goes before the memory it works on.
+			a.vm.reset();
+			a.input.reset();
+			a.live.reset();
+			a.thinkers.clear();
+			a.actor_at.clear();
+			a.super_object_at.clear();
+			a.state_addresses.clear();
+			a.generated_looks.clear();
+			a.generated_entry.clear();
+			a.camera_super_object = 0;
+			a.menu_controller = 0;
 			a.bank = {};
 			a.actors = {};
 			a.level->load({}, {}, a.archives);
@@ -2847,19 +2888,24 @@ namespace
 
 	void SDLCALL folder_picked(void* userdata, const char* const* files, int)
 	{
-		auto& a = *static_cast<app*>(userdata);
-		std::lock_guard lock(a.picked_mutex);
-		a.picking = false;
+		// Our own reference to the shared state, made by pick_folder for this one call.
+		std::unique_ptr<std::shared_ptr<app::folder_pick>> held(static_cast<std::shared_ptr<app::folder_pick>*>(userdata));
+		auto& pick = **held;
+		std::lock_guard lock(pick.mutex);
+		pick.picking = false;
 		if(files && files[0])
-			a.picked_folder = fs::path(reinterpret_cast<const char8_t*>(files[0]));
+			pick.folder = fs::path(reinterpret_cast<const char8_t*>(files[0]));
 	}
 
 	void pick_folder(app& a)
 	{
-		if(a.picking)
-			return;
-		a.picking = true;
-		SDL_ShowOpenFolderDialog(&folder_picked, &a, a.window(), nullptr, false);
+		{
+			std::lock_guard lock(a.picker->mutex);
+			if(a.picker->picking)
+				return;
+			a.picker->picking = true;
+		}
+		SDL_ShowOpenFolderDialog(&folder_picked, new std::shared_ptr<app::folder_pick>(a.picker), a.window(), nullptr, false);
 	}
 
 	// A seekable stream lets SDL write the BMP headers before sending it through a pipe.
@@ -3340,6 +3386,9 @@ namespace
 		SDL_Log("Vulkan failed; using OpenGL: %s", error.what());
 		int width = 1280, height = 720;
 		SDL_GetWindowSize(a.window(), &width, &height);
+		// The window goes away: nothing may stay tied to it (relative mouse, text input).
+		stop_looking(a);
+		if(a.name_input_active) { SDL_StopTextInput(a.window()); a.name_input_active = false; }
 		a.release_renderer();
 		open_gl(a, width, height);
 		a.running_vulkan = false;
@@ -3352,13 +3401,28 @@ namespace
 		auto& a = *static_cast<app*>(state);
 		try
 		{
+			// Keep the level and the viewer's lighting settings (--lighting, --luminosity,
+			// --edge-clamp or their keys) across the switch, not the start level and the defaults.
+			const auto level_index = a.level_index;
+			const bool had_level = a.level != nullptr;
+			const bool lighting = had_level && a.level->lighting();
+			const float luminosity = had_level ? a.level->luminosity() : 0.5f;
+			const bool edge_clamp = had_level && a.level->edge_clamp();
 			restore_gl_display(a, error);
 			if(a.game)
 			{
 				const auto folder = a.game->data_dir();
 				const auto texture = a.texture_index;
 				if(!open_game(a, folder)) return SDL_APP_FAILURE;
+				if(a.level_index != level_index && level_index < a.game->game_dsb().levels.size())
+					load_level(a, level_index);
 				show_texture(a, texture);
+			}
+			if(had_level && a.level)
+			{
+				a.level->set_lighting(lighting);
+				a.level->set_luminosity(luminosity);
+				a.level->set_edge_clamp(edge_clamp);
 			}
 			return SDL_APP_CONTINUE;
 		}
@@ -3742,6 +3806,7 @@ try
 			return SDL_APP_SUCCESS;
 
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
+			stop_looking(a);
 			stop_rumble(a);
 			a.menu_finger.reset();
 			a.cutscene_skip.reset();
@@ -3797,8 +3862,11 @@ try
 				}
 				if(event->key.key == SDLK_BACKSPACE) {
 					if(!a.name_input_started) {
+						// The row's text after its 3-byte prefix; a row outside the slots or a shorter text
+						// gives an empty name rather than reading past the table or throwing.
 						const auto row = std::size_t(a.vm->get_variable(a.menu_controller, 17).as_int());
-						a.typed_name = game::filter_menu_name(a.vm->screen_text().at(row).text.substr(3));
+						const std::string shown = row < game::screen_text::slot_count ? a.vm->screen_text().at(row).text : std::string();
+						a.typed_name = game::filter_menu_name(shown.size() > 3 ? std::string_view(shown).substr(3) : std::string_view());
 					}
 					a.name_input_started = true;
 					if(!a.typed_name.empty()) a.typed_name.pop_back();
@@ -3830,6 +3898,7 @@ try
 			}
 			if(a.mode == app::view::level && event->key.key == SDLK_TAB && !event->key.repeat)
 			{
+				stop_looking(a);
 				a.playing = !a.playing && a.input;
 				if(!a.playing && a.name_input_active) { SDL_StopTextInput(a.window()); a.name_input_active = false; }
 				if(a.input)
@@ -3923,6 +3992,8 @@ try
 						// Copy where we are, as --camera arguments, for bug reports and screenshots, and
 						// save the next drawn frame as a picture in screenshots/ beside the program; the
 						// clipboard gets both lines (the place, then the picture's path).
+						if(!a.game || a.level_index >= a.game->game_dsb().levels.size())
+							return SDL_APP_CONTINUE; // no game folder opened yet: no level to name
 						const fly_camera& c = a.camera;
 						std::string where = std::format("--level {} --camera {:.1f},{:.1f},{:.1f},{:.1f},{:.1f}", a.game->game_dsb().levels[a.level_index],
 							c.position.x, c.position.y, c.position.z, glm::degrees(c.yaw), glm::degrees(c.pitch));
@@ -3972,8 +4043,9 @@ try
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 		case SDL_EVENT_MOUSE_BUTTON_UP:
 			if(menu_open(a)) {
+				stop_looking(a);
 				if(event->type == SDL_EVENT_MOUSE_BUTTON_DOWN && event->button.which != SDL_TOUCH_MOUSEID) {
-					if(event->button.button == SDL_BUTTON_RIGHT) a.input->pulse_key(1);
+					if(event->button.button == SDL_BUTTON_RIGHT && a.input) a.input->pulse_key(1);
 					else if(event->button.button == SDL_BUTTON_LEFT) point_menu(a,event->button.x,event->button.y,true);
 				}
 				break;
@@ -4028,8 +4100,9 @@ try
 				}
 				a.menu_finger.reset(); break;
 			}
-			// Touch: right half for next, left half for previous texture.
-			step_texture(a, event->tfinger.x > 0.5f ? 1 : -1);
+			// Touch in the texture browser: right half for next, left half for previous texture.
+			if(a.mode == app::view::textures)
+				step_texture(a, event->tfinger.x > 0.5f ? 1 : -1);
 			break;
 	}
 	return SDL_APP_CONTINUE;
@@ -4053,8 +4126,8 @@ try
 
 	std::optional<fs::path> picked;
 	{
-		std::lock_guard lock(a.picked_mutex);
-		picked.swap(a.picked_folder);
+		std::lock_guard lock(a.picker->mutex);
+		picked.swap(a.picker->folder);
 	}
 	if(picked)
 		open_game(a, *picked);

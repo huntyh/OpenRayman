@@ -70,7 +70,16 @@ namespace openrayman
 		// 0x452D50 and 0x451E20: stop voices by their originating event.
 		if(event->type == bnm_event_type::stop)
 		{
-			if(m_theme.event == event->target) { m_music_index = -1; m_pending_theme.reset(); m_fade_remaining = 0; }
+			if(m_theme.event == event->target)
+			{
+				// A different theme already decoded and waiting for this one's boundary takes over now,
+				// as one still being decoded would when it arrives; only a wait for this same theme ends.
+				if(m_pending_theme && m_pending_theme->event != event->target)
+				{
+					auto next = std::move(*m_pending_theme); m_pending_theme.reset(); start_theme(std::move(next));
+				}
+				else { m_music_index = -1; m_pending_theme.reset(); m_fade_remaining = 0; }
+			}
 			else if(m_pending_theme && m_pending_theme->event == event->target) { m_pending_theme.reset(); m_fade_remaining = 0; }
 			if(m_loading_theme && m_loading_event == event->target)
 			{
@@ -267,7 +276,14 @@ namespace openrayman
 
 	void sound_player::request_theme(std::uint32_t id, std::uint32_t event, float volume)
 	{
-		if(m_loading_theme == id || (m_music_index >= 0 && m_theme.id == id && !m_pending_theme)) return;
+		if(m_loading_theme == id) return;
+		if(m_music_index >= 0 && m_theme.id == id && !m_pending_theme)
+		{
+			// Back to the theme that is playing: a different one still being decoded must not replace
+			// it when it arrives.
+			if(m_loading_theme) { ++m_theme_serial; m_loading_theme = 0; }
+			return;
+		}
 		auto key = bnm_id::of(id);
 		const auto* b = bank(key.bank);
 		const auto* resource = b ? b->resource(key.index) : nullptr;
@@ -441,6 +457,7 @@ namespace openrayman
 		++m_theme_serial;
 		m_loading_theme = 0;
 		m_cut_to_next = false;
+		m_skipping = false; // a skip cut short by a level change must not keep refusing one-shots
 	}
 
 	void sound_player::stop_effects()

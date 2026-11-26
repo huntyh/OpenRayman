@@ -54,7 +54,8 @@ namespace openrayman
 			std::uint32_t info = word(m, declaration + 4) + index * 0x10;
 			std::uint32_t at = word(m, memory + 8) + word(m, info);
 			std::uint32_t kind = word(m, info + 4);
-			if(!m.contains(at, 4))
+			// One byte for the byte kinds (0..2), so one in a region's last bytes still prints.
+			if(!m.contains(at, kind <= 2 ? 1u : 4u))
 				return "-";
 			if(kind == 0 || kind == 1) return std::to_string(int(std::int8_t(m.u8(at))));
 			if(kind == 2) return std::to_string(int(m.u8(at)));
