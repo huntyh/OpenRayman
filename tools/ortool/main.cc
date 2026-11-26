@@ -44,6 +44,7 @@
 #include <exception>
 #include <filesystem>
 #include <format>
+#include <random>
 #include <optional>
 #include <set>
 #include <fstream>
@@ -1695,7 +1696,17 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 		vm.menu_request = {std::uint8_t(level), std::uint8_t(reason), 0, 0};
 	}
 	game::set_dialog_resolver(vm, files);
-	vm.save_folder = game::save_root().string();
+	// A copy of our save folder: the scripts autosave (entering the Hall of Doors, say), and a
+	// headless run must never change the player's saves (it rewrote a slot, 2026-11-26).
+	{
+		const auto copy = std::filesystem::temp_directory_path() / std::format("ortool-saves-{}", std::random_device{}());
+		std::error_code error;
+		std::filesystem::remove_all(copy, error);
+		std::filesystem::create_directories(copy, error);
+		if(std::filesystem::exists(game::save_root(), error))
+			std::filesystem::copy(game::save_root(), copy, std::filesystem::copy_options::recursive, error);
+		vm.save_folder = copy.string();
+	}
 	auto saves = std::make_shared<game::save_session>();
 	game::install_save_handlers(vm, files, header, tree, folder, saves);
 	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), memory));
