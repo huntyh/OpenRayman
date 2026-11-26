@@ -118,6 +118,40 @@ pointer to the model's declaration pointer, +0x04 the initial buffer, +0x08 the 
 actor's own values). Reading variable n: description n's offset into the current buffer, read by
 its type (0x4815F0).
 
+### Shared and per-actor initial values (card 202)
+
+The level startup at 0x403730 loads and relocates the saved blocks through 0x44D4F0,
+then runs the startup checks through 0x4045F0 and initializes the world and always-list
+actors through 0x4062F0. The brain callback at 0x417F40 can reach 0x466A60, which
+restores entries with a nonzero reset level. Like the later reset at 0x466950, it uses
+variable memory +4 when present and the model declaration's +0 otherwise. Neither
+restore routine writes the +4 pointer. No load-time allocation of a per-actor initial
+buffer from saved current values was found on this path.
+
+The generated-actor path (0x40BCC0, brain copy callback 0x4180D0) passes the actor
+from the matching always-list entry to 0x466ED0. There, 0x466D90 allocates the variable
+record and its current buffer, leaving +4 null. The branch at 0x466FA8 allocates and
+copies a private initial buffer only if the source already has one. The copy into the
+new actor's current buffer then uses that private buffer or falls back to the shared
+buffer at 0x467020.
+
+In the GOG Learn_10 data, node 81 spawns always-list actor ID 0xF at
+`04/01+0x29B8`. Its saved variable record at `0d/01+0x5520` has a null +4. The
+record and model resolve to the same declaration. The shared buffer at
+`0d/01+0x4CD8` contains the initial inputs for an integrity-check script. The
+large integers in var2 are used as addresses relative to the memory window read by
+script function 283 (0x47B170, read at 0x47B2A9), after the script aligns them
+to four bytes. The saved current buffer has different inputs, including a smaller
+var1, the count that controls the script's choice of check. The startup pass at
+0x404550 also selects this actor by custom bit 25. Its 0x467210 routine can write
+through the model's shared pointer, so the on-disk shared bytes alone do not establish
+the byte sequence observed by the first live spawn.
+
+Where this came from. Own analysis of the GOG Rayman2.exe disassembly and of the
+installed Learn_10 data and scripts with `ortool peek` and `ortool brain`.
+The live template's +4 and the first generated instance's starting values still need
+to be confirmed before changing OpenRayman's restore or clone behavior.
+
 ## Saved variables
 
 A variable declaration's +0x08 holds save flags: 0x466BD0 registers the flagged ones for the
