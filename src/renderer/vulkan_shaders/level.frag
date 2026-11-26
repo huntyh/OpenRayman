@@ -97,7 +97,7 @@ vec4 lake_overlay(vec2 uv, vec2 uv_dx, vec2 uv_dy)
 	float twinkle = twinkle_at(at, t);
 	vec2 p = at * 6.2831853;
 	float sheen = pow(max(0.0, sin(dot(p, vec2(0.7, 0.4)) - t * 0.35)), 12.0) * 0.6;
-	float star = smoothstep(0.25, 0.7, max(texel.r, max(texel.g, texel.b)));
+	float star = smoothstep(0.25, 0.7, max(texel.r, max(texel.g, texel.b)) * texel.a); // alpha too: the overlay is bright where it is see-through
 	float glow = mix(1.0, max(twinkle + sheen, 0.0) * r.z, star);
 	return vec4(texel.rgb * glow, texel.a * clamp(glow, 0.0, 1.0));
 }

@@ -208,8 +208,7 @@ namespace openrayman
 				float shimmer = 1.0 + 0.1 * sin(dot(p, vec2(5.0, 3.0)) - t * 1.6) * sin(dot(p, vec2(-3.0, 4.0)) + t * 1.2);
 				return vec3(vec2(a, b) * 0.006, shimmer);
 			}
-			// The shimmer brightens and dims only the stars: on the dark sky between them its two crossed
-			// waves showed as a faint checkerboard of lighter and darker patches.
+			// The shimmer brightens and dims only the stars, not the dark sky between them.
 			float star_shimmer(vec3 c, float shimmer)
 			{
 				return mix(1.0, shimmer, smoothstep(0.25, 0.7, max(c.r, max(c.g, c.b))));
@@ -254,6 +253,7 @@ namespace openrayman
 					vec4 s = textureGrad(u_texture, r * st + vec2(h1, h2), r * dx, r * dy);
 					best = max(best, s * w);
 				}
+				// Between the stars: the texture's average haze, not each tile's (see level.frag).
 				return best;
 			}
 			// One star layer's colour, twinkling when u_twinkle is on.
@@ -275,7 +275,7 @@ namespace openrayman
 				float twinkle = twinkle_at(at, t);
 				vec2 p = at * 6.2831853;
 				float sheen = pow(max(0.0, sin(dot(p, vec2(0.7, 0.4)) - t * 0.35)), 12.0) * 0.6;
-				float star = smoothstep(0.25, 0.7, max(texel.r, max(texel.g, texel.b)));
+				float star = smoothstep(0.25, 0.7, max(texel.r, max(texel.g, texel.b)) * texel.a);
 				float glow = mix(1.0, max(twinkle + sheen, 0.0) * r.z, star);
 				return vec4(texel.rgb * glow, texel.a * clamp(glow, 0.0, 1.0));
 			}
