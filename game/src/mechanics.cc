@@ -972,7 +972,36 @@ namespace openrayman::game
 		}
 	}
 
-	std::vector<collision_triangle> actor_collision_triangles(interpreter& vm, std::uint32_t mover, const vec3* target, bool script, const vec3* start)
+	bool camera_ray_shape::intersects(const vec3& start, const vec3& end) const
+	{
+		const vec3 from = to_local.apply(start), to = to_local.apply(end);
+		const vec3 delta = vsub(to, from);
+		if(radius > 0)
+		{
+			const vec3 offset = vsub(from, low);
+			const float squared = vdot(delta, delta);
+			const float t = squared > 0 ? std::clamp(-vdot(offset, delta) / squared, 0.0f, 1.0f) : 0.0f;
+			const vec3 nearest = vadd(offset, vmul(delta, t));
+			return vdot(nearest, nearest) <= radius * radius;
+		}
+		float enter = 0, leave = 1;
+		for(unsigned k = 0; k < 3; ++k)
+		{
+			if(delta[k] == 0)
+			{
+				if(from[k] < low[k] || from[k] > high[k]) return false;
+				continue;
+			}
+			float a = (low[k] - from[k]) / delta[k], b = (high[k] - from[k]) / delta[k];
+			enter = std::max(enter, std::min(a, b));
+			leave = std::min(leave, std::max(a, b));
+			if(enter > leave) return false;
+		}
+		return true;
+	}
+
+	static std::vector<collision_triangle> gather_actor_collision(interpreter& vm, std::uint32_t mover,
+		const vec3* target, bool script, const vec3* start, camera_actor_collision* camera, std::span<const std::uint32_t> camera_sectors)
 	{
 		profiler::scope timed(profiler::zone::actor_floor);
 		profiler::add(profiler::counter::collision_gathers);
@@ -983,7 +1012,7 @@ namespace openrayman::game
 		auto byte = [&](std::uint32_t at) { return at && m.contains(at) ? m.u8(at) : std::uint8_t(0); };
 		// Decode our own world-space triangles from the live geometry. Stored normals select the
 		// front face; taking the cross product after placing the vertices handles nonuniform scale.
-		auto append = [&](std::vector<collision_triangle>& to, std::uint32_t zone, const affine& frame, std::uint32_t owner) {
+		auto append = [&](actor_surfaces& surfaces, std::uint32_t zone, const affine& frame, std::uint32_t owner) {
 			if(!zone || !m.contains(zone, 0x30)) return;
 			std::uint32_t vertices = word(zone), kinds = word(zone + 0x10), elements = word(zone + 0x14);
 			std::uint16_t vertex_count = half(zone + 0x2C), count = half(zone + 0x2E);
@@ -992,7 +1021,8 @@ namespace openrayman::game
 			{
 				// Receiving spheres use the same entry layout as the moving actor's zones.
 				// Approximate their curved surface for the existing triangle contact queries.
-				if(half(kinds + e * 2) == 7)
+				const auto kind = half(kinds + e * 2);
+				if(kind == 7)
 				{
 					std::uint32_t element = word(elements + e * 4), entries = word(element);
 					for(std::uint32_t i = 0; entries && i < half(element + 4); i++)
@@ -1002,6 +1032,11 @@ namespace openrayman::game
 						vec centre = read_vec(m, vertices + index * 12);
 						float radius = m.f32(entry);
 						if(radius <= 0) continue;
+						const auto material = word(entry + 4);
+						const auto flags = material_flags(m, material);
+						if(!(flags & surface::no_contact))
+							if(auto inverse = frame.inverse())
+								surfaces.ray_shapes.push_back({ *inverse, centre, {}, radius });
 						auto point = [&](int lat, int lon) {
 							float a = -1.57079632679f + float(lat) * 3.14159265359f / 4.0f;
 							float b = float(lon) * 6.28318530718f / 8.0f;
@@ -1013,19 +1048,37 @@ namespace openrayman::game
 							for(auto indices : {std::array<int, 3>{0, 1, 2}, std::array<int, 3>{1, 3, 2}})
 							{
 								collision_triangle tri;
-								tri.node = owner; tri.material = word(entry + 4);
-								tri.flags = material_flags(m, tri.material); tri.has_material = word(tri.material + 0xC) != 0;
+								tri.node = owner; tri.material = material;
+								tri.flags = flags; tri.has_material = word(material + 0xC) != 0;
 								for(int k = 0; k < 3; k++) tri.corners[k] = p[indices[k]];
 								vec n = vcross(vsub(tri.corners[1], tri.corners[0]), vsub(tri.corners[2], tri.corners[0]));
 								float length = vlen(n);
 								if(length < 1e-8f) continue;
-								tri.normal = vmul(n, 1 / length); to.push_back(tri);
+								tri.normal = vmul(n, 1 / length); surfaces.triangles.push_back(tri);
 							}
 						}
 					}
 					continue;
 				}
-				if(half(kinds + e * 2) != 1) continue;
+				if(kind == 8)
+				{
+					const auto inverse = frame.inverse();
+					const auto element = word(elements + e * 4), entries = word(element);
+					for(std::uint32_t i = 0; inverse && entries && i < half(element + 4); ++i)
+					{
+						const auto entry = entries + i * 8;
+						const auto a = half(entry), b = half(entry + 2);
+						if(!m.contains(entry, 8) || a >= vertex_count || b >= vertex_count ||
+							!m.contains(vertices + a * 12, 12) || !m.contains(vertices + b * 12, 12) ||
+							(material_flags(m, word(entry + 4)) & surface::no_contact)) continue;
+						vec3 low = read_vec(m, vertices + a * 12), high = read_vec(m, vertices + b * 12);
+						for(unsigned k = 0; k < 3; ++k)
+							if(low[k] > high[k]) std::swap(low[k], high[k]);
+						surfaces.ray_shapes.push_back({ *inverse, low, high });
+					}
+					continue;
+				}
+				if(kind != 1) continue;
 				std::uint32_t element = word(elements + e * 4), indices = word(element + 8), normals = word(element + 0x10);
 				if(!element || !indices) continue;
 				for(std::uint32_t i = 0; i < half(element + 4); i++)
@@ -1054,7 +1107,8 @@ namespace openrayman::game
 					float length = vlen(n);
 					if(length < 1e-8f) continue;
 					tri.normal = vmul(n, 1 / length);
-					to.push_back(tri);
+					surfaces.ray_triangles.push_back(surfaces.triangles.size());
+					surfaces.triangles.push_back(tri);
 				}
 			}
 		};
@@ -1129,7 +1183,7 @@ namespace openrayman::game
 				if(mode == 0)
 					for(std::uint32_t entry = word(group), n = 0; entry && n < word(group + 8); entry = word(entry), n++)
 						if(half(entry + 4) == index) { active = true; break; }
-				if(active) append(to, word(node + 4), frame, self);
+				if(active) append(cached, word(node + 4), frame, self);
 			}
 			// The exe keeps a super object per animated physical part (0x4943C0). We derive
 			// the same placement from the current animation and object list, including hidden parts.
@@ -1140,7 +1194,7 @@ namespace openrayman::game
 				if(scale && m.contains(scale, 12))
 					for(int r = 0; r < 3; r++)
 						for(int c = 0; c < 3; c++) placed.m[r][c] *= m.f32(scale + std::uint32_t(c) * 4);
-				append(to, geometry, placed, self);
+				append(cached, geometry, placed, self);
 			};
 			std::uint32_t reference = word(cached.state + 4);
 			const animation_bank* bank = vm.animations();
@@ -1182,18 +1236,28 @@ namespace openrayman::game
 				if(vm.removed(self)) continue;
 				std::uint32_t actor = vm.actor_of(self);
 				if(auto frame = global_placement(m, self))
-					if(!surfaces_of(self, word(actor + 0x14), word(actor), *frame).triangles.empty())
+				{
+					const auto& surfaces = surfaces_of(self, word(actor + 0x14), word(actor), *frame);
+					if(!surfaces.triangles.empty() || !surfaces.ray_shapes.empty())
 						cache.owners.push_back(self);
+				}
 			}
 		}
 		for(std::uint32_t self : cache.owners)
 		{
 			// 0x494420 rejects self, actors outside the world, and higher-priority collision sets.
 			if(self == mover || vm.removed(self) || (word(self + 0x30) & 1)) continue;
-			const auto stored_sector = use_stored_sectors ? vm.actor_sector(self) : 0;
+			const auto stored_sector = use_stored_sectors || camera ? vm.actor_sector(self) : 0;
 			if(stored_sector && !vm.active(self)) continue;
 			std::uint32_t actor = vm.actor_of(self), set = word(actor + 0x14), data = word(actor);
-			if(script)
+			if(camera)
+			{
+				// 0x485BE0 admits actors in the camera's collision group, or actors with
+				// standard-game custom bit 25. It does not apply movement priorities.
+				const auto standard = word(actor + 4);
+				if(!(set && byte(set + 0x41) == priority) && !(word(standard + 0x24) & 0x02000000)) continue;
+			}
+			else if(script)
 			{
 				const auto standard = word(actor + 4);
 				if(!(word(standard + 0x24) & 0x10) || !(byte(standard + 0x29) & 4)) continue; // 0x474780
@@ -1206,6 +1270,14 @@ namespace openrayman::game
 			auto frame = global_placement(m, self);
 			if(!frame) continue;
 			const actor_surfaces& surfaces = surfaces_of(self, set, data, *frame);
+			if(camera)
+			{
+				const auto sector = stored_sector ? stored_sector : surfaces.sector;
+				if(!camera_sectors.empty() && std::ranges::find(camera_sectors, sector) == camera_sectors.end()) continue;
+				for(auto index : surfaces.ray_triangles) camera->triangles.push_back(surfaces.triangles[index]);
+				camera->shapes.insert(camera->shapes.end(), surfaces.ray_shapes.begin(), surfaces.ray_shapes.end());
+				continue;
+			}
 			if(surfaces.triangles.empty()) continue;
 			if(mover_at)
 			{
@@ -1219,6 +1291,20 @@ namespace openrayman::game
 			out.insert(out.end(), surfaces.triangles.begin(), surfaces.triangles.end());
 		}
 		return out;
+	}
+
+	std::vector<collision_triangle> actor_collision_triangles(interpreter& vm, std::uint32_t mover,
+		const vec3* target, bool script, const vec3* start)
+	{
+		return gather_actor_collision(vm, mover, target, script, start, nullptr, {});
+	}
+
+	camera_actor_collision camera_actor_geometry(interpreter& vm, std::uint32_t camera,
+		std::span<const std::uint32_t> sectors)
+	{
+		camera_actor_collision result;
+		gather_actor_collision(vm, camera, nullptr, false, nullptr, &result, sectors);
+		return result;
 	}
 
 	void reset_dynamics(live_memory& m, std::uint32_t actor)
@@ -2221,6 +2307,7 @@ namespace openrayman::game
 		if(has_block && (m.u32(b + base::end_flags) & 0x4004) == 0x4004)
 		{
 			write_vec(m, block + 0x114, speed);
+			m.write<float>(block + 0x120, 1); // 0x431AD0's rotation report coefficient
 			write_vec(m, block + 0x14C, target);
 		}
 		if(!swept && has_block && (flags & collides))

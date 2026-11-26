@@ -385,34 +385,40 @@ namespace openrayman::game
 		return 0;
 	}
 
-	bool camera_route_obstructed(const world_collision& world, const vec3& from, const vec3& to,
-		float start_radius, float end_radius, unsigned count)
+	template<typename Hit>
+	static bool trace_camera_rays(const vec3& from, const vec3& to,
+		float start_radius, float end_radius, int count, const Hit& test)
 	{
 		// 0x485FD0 scales the initial perpendicular by start_radius, then multiplies
 		// it again at each endpoint. Preserve that unusual squared start offset.
 		auto hit = [&](vec3 a, vec3 b) {
+			if(a == b) return false;
 			// 0x485CA0 truncates world coordinates to thousandths before casting.
 			for(unsigned k = 0; k < 3; ++k) {
 				a[k] = std::trunc(a[k] * 1000) * 0.001f;
 				b[k] = std::trunc(b[k] * 1000) * 0.001f;
 			}
-			// 0x45D8F0 -> 0x48EE70 tests triangles one-sided (front faces only), like condition
-			// 54's scene ray. A two-sided test saw the floor from below whenever the climbing
-			// block's offset put the anchor just under it (Bast_20 ladder, card 137) and
-			// relocated the camera for no reason.
-			return world.first_hit(a, b, 0, false, 0, true).has_value();
+			return test(a, b);
 		};
 		if(count == 1) return hit(from, to);
-		if(count == 0 || length(sub(to, from)) < 1e-9f) return false;
+		if(count <= 0 || from == to) return false;
 		vec3 axis = normalised(sub(to, from));
 		vec3 side = cross(axis, vec3{ 0, 0, 1 });
 		if(length(side) < 1e-9f) side = cross(axis, vec3{ 1, 0, 0 });
 		side = mul(normalised(side), start_radius);
-		for(unsigned i = 0; i < count; ++i) {
+		for(int i = 0; i < count; ++i) {
 			if(hit(add(from, mul(side, start_radius)), add(to, mul(side, end_radius)))) return true;
 			side = rotate_about(side, axis, two_pi / float(count));
 		}
 		return false;
+	}
+
+	bool camera_route_obstructed(const world_collision& world, const vec3& from, const vec3& to,
+		float start_radius, float end_radius, unsigned count)
+	{
+		return trace_camera_rays(from, to, start_radius, end_radius, int(count), [&](const vec3& a, const vec3& b) {
+			return world.first_hit(a, b, 0, false, 0, true).has_value();
+		});
 	}
 
 	namespace
@@ -429,13 +435,18 @@ namespace openrayman::game
 			vec3 ref, up;
 			unsigned flags, globals;
 			bool static_tests = true;
-			mutable std::optional<world_collision> objects;
+			bool released_hold = false; // 0x4B9C2C, consumed by this solve's swing
+			mutable std::optional<world_collision> scenery, objects;
+			mutable std::vector<std::uint32_t> sectors;
+			mutable std::vector<camera_ray_shape> shapes;
+			mutable std::optional<float> ideal_distance;
+			mutable std::optional<std::array<float, 3>> ideal_angles;
 
 			float setting(unsigned at) const {
 				float f; std::memcpy(&f, &vm.camera().values[at], 4); return f;
 			}
-			unsigned count(unsigned at) const {
-				std::uint16_t n; std::memcpy(&n, &vm.camera().values[at], 2); return n;
+			int count(unsigned at) const {
+				std::int16_t n; std::memcpy(&n, &vm.camera().values[at], 2); return n;
 			}
 			int mode() const { return m.read<int>(cam + 0x60); }
 			bool near(const vec3& a, const vec3& b) const { return length(sub(a, b)) <= setting(0x68); }
@@ -446,18 +457,29 @@ namespace openrayman::game
 				vec3 end = to;
 				// 0x4862E0 extends the anchor ray 0.35 beyond the candidate.
 				if(extended) end = add(to, mul(normalised(sub(to, from)), 0.35f));
-				auto blocked = [&](const world_collision& world) {
-					return camera_route_obstructed(world, from, end,
-						setting(view ? 0x3C : 0x34), setting(view ? 0x40 : 0x38), count(view ? 0x76 : 0x74));
-				};
-				if(static_tests && blocked(vm.world())) return true;
-				// 0x485BE0 also tests actor geometry. Use the posed triangles our
-				// movement system already supplies; actor spheres/boxes and the exact
-				// collision-set group filter are still absent here. Bit 0x10 disables
-				// this actor pass, rather than disabling scenery as the interim code did.
-				if(flags & 0x10) return false;
-				if(!objects) objects.emplace(actor_collision_triangles(vm, state.super_object), true);
-				return blocked(*objects);
+				return trace_camera_rays(from, end, setting(view ? 0x3C : 0x34),
+					setting(view ? 0x40 : 0x38), count(view ? 0x76 : 0x74),
+					[&](const vec3& a, const vec3& b) {
+						if(!scenery)
+						{
+							// 0x485CA0 traverses the camera and target sectors and their collision lists.
+							for(auto actor : { target_super_object(vm, block), state.super_object })
+								for(auto sector : vm.collision_sectors(actor, true))
+									if(std::ranges::find(sectors, sector) == sectors.end()) sectors.push_back(sector);
+							scenery = vm.world().in_sectors(sectors);
+						}
+						if(static_tests && scenery->first_hit(a, b, 0, false, 0, true)) return true;
+						// Block bit 0x10 suppresses the dynamic pass even when scenery is enabled.
+						if(flags & 0x10) return false;
+						if(!objects)
+						{
+							auto dynamic = camera_actor_geometry(vm, state.super_object, sectors);
+							objects.emplace(std::move(dynamic.triangles), true);
+							shapes = std::move(dynamic.shapes);
+						}
+						return objects->first_hit(a, b, 0, false, 0, true).has_value() ||
+							std::ranges::any_of(shapes, [&](const auto& shape) { return shape.intersects(a, b); });
+					});
 			}
 			// 0x486400: true means rejected. Bit 1 tests the view, bit 2 the
 			// movement; bit 4 replaces the view ray by the extended movement ring.
@@ -485,20 +507,30 @@ namespace openrayman::game
 				return floor_pitch(vm, cam, block, ref, direction_at(yaw, pitch), pitch);
 			}
 			std::uint32_t original_block() const { return m.u8(cam + 0x75) & 2 ? m.u32(cam + 8) : block; }
-			vec3 follow_point(std::uint32_t b, bool hold_centres) const {
+			vec3 follow_point(std::uint32_t b, const vec3& centre, bool hold_centres, bool fit_slope) const {
 				auto options = m.read<std::uint16_t>(b + 0x72);
 				if(hold_centres) options |= 0x40;
-				auto d = fitted_direction(vm, cam, b, target_transform, sub(position, aim), options, {}, hold_centres || !(m.u8(cam + 0x75) & 8));
-				float r = std::clamp(length(sub(position, aim)), m.f32(block + 0x18), std::max(m.f32(block + 0x18), m.f32(block + 0x1C)));
-				vec3 p = add(aim, mul(d.back, std::max(r, 0.01f)));
+				auto d = fitted_direction(vm, cam, b, target_transform, sub(position, centre), options, {}, fit_slope);
+				float r = distance(centre);
+				vec3 p = add(centre, mul(d.back, std::max(r, 0.01f)));
 				p[2] = std::clamp(p[2], m.f32(block + 0x60), std::max(m.f32(block + 0x60), m.f32(block + 0x64)));
 				return p;
 			}
-			vec3 ideal() const { return follow_point(original_block(), true); }
+			float distance(const vec3& centre) const {
+				return std::clamp(length(sub(position, centre)), m.f32(block + 0x18),
+					std::max(m.f32(block + 0x18), m.f32(block + 0x1C)));
+			}
+			void prepare_ideal() const {
+				if(ideal_distance) return;
+				const auto offset = sub(follow_point(original_block(), aim, true, true), aim);
+				ideal_distance = length(offset);
+				ideal_angles = coordinates(offset);
+			}
 			// 0x486540: quantized errors in distance, yaw and pitch from the
 			// saved follow block, sorted smallest first by 0x486840.
 			float score(const vec3& offset) const {
-				auto base = coordinates(sub(ideal(), aim)), c = coordinates(offset);
+				const auto& base = *ideal_angles;
+				const auto c = coordinates(offset);
 				auto quantize = [](float x) { x *= 100; return float(-int(x * -2) - int(x)); };
 				float by = base[1] > pi ? two_pi - base[1] : base[1];
 				float cy = c[1] > pi ? two_pi - c[1] : c[1];
@@ -516,24 +548,31 @@ namespace openrayman::game
 				auto b = original_block();
 				float step = setting(mask & 4 ? 0x48 : 0x44);
 				if(!(step > 0)) return out;
-				unsigned n = std::min(unsigned(two_pi / step), 256u);
+				unsigned n = unsigned(std::min(double(two_pi) / double(step), 256.0));
 				float yaw = m.f32(b + 0x28), pitch = m.f32(b + 0x30);
-				float radius = std::clamp(length(sub(position, aim)), m.f32(block + 0x18), std::max(m.f32(block + 0x18), m.f32(block + 0x1C)));
-				float ideal_radius = length(sub(ideal(), aim));
-				auto append = [&](float p, float r) {
+				// 0x486880 recomputes the tracked point from the scratch block. Its B offset
+				// can differ from the active block's during a scripted override.
+				const auto original_flags = m.read<std::uint16_t>(b + 0x72);
+				const vec3 original_b = rotate(m, target_transform, read3(m, b + camera_field::vector_b));
+				const vec3 active_b = rotate(m, target_transform, read3(m, block + camera_field::vector_b));
+				const vec3 centre = add((original_flags & 2) ? sub(anchor, active_b) : sub(aim, active_b), original_b);
+				const float radius = distance(centre);
+				auto add_offset = [&](const vec3& offset) { out.push_back({ offset, score(offset) }); };
+				auto offset_at = [&](float p) {
 					float angle = wrap_two_pi(yaw);
-					vec3 point = add(aim, mul(direction_at(angle, slope_pitch(angle, p)), std::max(r, 0.01f)));
+					vec3 point = add(centre, mul(direction_at(angle, slope_pitch(angle, p)), std::max(radius, 0.01f)));
 					point[2] = std::clamp(point[2], m.f32(block + 0x60), std::max(m.f32(block + 0x60), m.f32(block + 0x64)));
-					vec3 v = sub(point, aim);
-					out.push_back({ v, score(v) });
+					return sub(point, centre);
 				};
 				for(unsigned i = 0; i < n; ++i, yaw += step) {
-					append(pitch, radius);
+					const auto full = offset_at(pitch);
+					add_offset(full);
 					if((mask & 4) && !(globals & 0x40)) {
-						append(pitch, ideal_radius * 0.5f);
-						if(mask & 8) append(pitch, ideal_radius * 0.33f);
+						const auto axis = normalised(full);
+						add_offset(mul(axis, *ideal_distance * 0.5f));
+						if(mask & 8) add_offset(mul(axis, *ideal_distance * 0.33f));
 					}
-					append(0, radius); append(pi / 4, radius); append(-pi / 4, radius);
+					for(float p : { 0.0f, pi / 4, -pi / 4 }) add_offset(offset_at(p));
 				}
 				return out;
 			}
@@ -551,6 +590,7 @@ namespace openrayman::game
 			// 0x486710 followed by 0x4864D0; the former uses the instantaneous
 			// anchor, the latter adds the offset to the tracked aim point.
 			std::optional<std::pair<vec3, unsigned>> search(unsigned mask, float dt) const {
+				prepare_ideal();
 				auto list = candidates(mask);
 				state.trace.search_mask = mask;
 				state.trace.search_candidates = unsigned(list.size());
@@ -589,10 +629,10 @@ namespace openrayman::game
 				}
 				fit(m.u32(cam + 4), p);
 				for(unsigned at : { 0x18u, 0x1Cu, 0x28u, 0x30u }) m.write<float>(block + at, m.f32(m.u32(cam + 4) + at));
-				desired = follow_point(block, false); // 0x487520 recomputes before the hold/progress tests
+				desired = follow_point(block, aim, false, false); // 0x487520 calls only 0x4847D0.
 				store3(0x10, position); store3(0x1C, p);
 				m.write<int>(cam + 0x60, 1);
-				m.write<std::uint8_t>(cam + 0x75, (m.u8(cam + 0x75) | 4) & ~8u);
+				m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) | 4);
 				if(obstruction) m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) | 8);
 				state.swing = 0;
 			}
@@ -602,25 +642,28 @@ namespace openrayman::game
 				copy_block(block, m.u32(cam + 8));
 				m.write<std::uint8_t>(cam + 0x75, (m.u8(cam + 0x75) & ~10u) | 4);
 				m.write<int>(cam + 0x60, 0);
-				desired = follow_point(block, false);
+				desired = follow_point(block, aim, false, true);
 			}
-			void fallback(float dt) {
-				// 0x486EA0 -> mode 2 -> 0x486F40: a view-only search can
-				// relocate without a path from the old eye (a real recovery cut).
+			void request_relocation(float dt) {
+				// 0x486EA0 selects a destination. The main solve dispatches mode 2
+				// after the obstruction handlers have finished.
 				if(auto found = search(globals & 4 ? 13 : 5, dt)) {
-					state.trace.relocated = true;
-					affine placement = *global_placement(m, state.super_object);
-					for(unsigned k = 0; k < 3; ++k) placement.m[k][3] = found->first[k];
-					set_global_placement(m, state.super_object, placement);
-					position = found->first;
-					state.previous_move = {};
-					// 0x473480 also resets the mechanics aim and its carried step.
-					// Keeping the pre-cut aim would briefly look up through the floor.
-					state.aim = offset_point;
-					state.previous_aim = {};
-					state.carry_angle = 0;
-					begin(found->first, false);
+					store3(0x1C, found->first);
+					m.write<int>(cam + 0x60, 2);
 				}
+			}
+			void relocate() {
+				// 0x486F40 -> 0x473420 and 0x473480.
+				state.trace.relocated = true;
+				position = read3(m, cam + 0x1C);
+				affine placement = *global_placement(m, state.super_object);
+				for(unsigned k = 0; k < 3; ++k) placement.m[k][3] = position[k];
+				set_global_placement(m, state.super_object, placement);
+				state.previous_move = {};
+				state.aim = offset_point;
+				state.previous_aim = {};
+				state.carry_angle = 0;
+				begin(position, false);
 			}
 			vec3 follow(float dt) {
 				float elapsed = float(vm.frame_ms());
@@ -641,24 +684,28 @@ namespace openrayman::game
 						else {
 							float blocked = m.f32(cam + 0x6C) + elapsed;
 							m.write<float>(cam + 0x6C, blocked);
-							if(blocked > count(0x7E) * 1000 * dt) { m.write<float>(cam + 0x6C, 0); fallback(dt); }
+							if(blocked > count(0x7E) * 1000 * dt) { m.write<float>(cam + 0x6C, 0); request_relocation(dt); }
 							else if(rejected(desired, 3)) {
 								m.write<float>(cam + 0x64, 0); m.write<float>(cam + 0x6C, 0);
-								if(auto found = search(3, dt)) begin(found->first, true); else fallback(dt);
+								if(auto found = search(3, dt)) begin(found->first, true); else request_relocation(dt);
 							}
 						}
 					}
 				}
 				// 0x486FA0: a stopped/colliding camera inside settle distance also searches.
-				if(!(flags & 0x3000) && !(m.u8(cam + 0x74) & 2) &&
+				if(mode() <= 1 && !(flags & 0x3000) && !(m.u8(cam + 0x74) & 2) &&
 					length(sub(position, anchor)) <= m.f32(block + 0x20) &&
 					((state.trace.report & 1) || (m.u8(cam + 0x74) & 4)) && rejected(desired, 3)) {
 					m.write<float>(cam + 0x64, 0);
-					if(auto found = search(flags & 8 ? 2 : 3, dt)) begin(found->first, true); else fallback(dt);
+					if(auto found = search(flags & 8 ? 2 : 3, dt)) begin(found->first, true); else request_relocation(dt);
 				}
-				if(!(flags & 0x3000) && (state.trace.report & 3) == 3) {
+				if(mode() <= 1 && !(flags & 0x3000) && !(m.u8(cam + 0x74) & 2) && (state.trace.report & 3) == 3) {
 					m.write<float>(cam + 0x64, 0);
-					if(auto found = search(flags & 8 ? 2 : 3, dt)) begin(found->first, false); else fallback(dt);
+					if(auto found = search(flags & 8 ? 2 : 3, dt)) begin(found->first, false); else request_relocation(dt);
+				}
+				if(mode() == 2) {
+					relocate();
+					return desired;
 				}
 				// 0x487730: procedure 491 index 44 requests an improving search.
 				if(mode() == 1) {
@@ -667,7 +714,11 @@ namespace openrayman::game
 					if(timer >= count(0x7A) * 1000 * dt && !(globals & 0x20) && m.u8(cam + 0x17C)) {
 						m.write<float>(cam + 0x64, 0);
 						if(auto found = search(11, dt)) {
-							if(found->second == 0) finish(); else begin(found->first, false);
+							if(found->second == 0) finish(); else {
+								begin(found->first, false);
+								released_hold = (m.u8(cam + 0x75) & 8) != 0;
+								m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) & ~8u);
+							}
 							m.write<std::uint8_t>(cam + 0x17C, 0);
 						}
 					}
@@ -703,6 +754,37 @@ namespace openrayman::game
 		std::uint32_t camera_transform = global_transform(m, super_object);
 		if(!camera_transform)
 			return;
+		const bool read_only_history = offset_only || query;
+		const bool commit = !read_only_history && !immediate_cut;
+		// 0x4858D2 takes this reset path when the original's global 0x500370 is set.
+		// An explicit mode-4 request can exercise it here. Ordinary first placement
+		// retains the active script settings and their existing snap.
+		const bool reset_shot = commit && m.read<int>(cam + 0x60) == 4;
+		if(reset_shot)
+		{
+			const auto defaults = m.u32(cam), current = m.u32(cam + 4), override = m.u32(cam + 0xC);
+			auto copy = [&](std::uint32_t to, std::uint32_t from) {
+				if(to != from && to && from && m.contains(to, 0x7C) && m.contains(from, 0x7C))
+					std::memcpy(m.span(to, 0x7C).data(), m.span(from, 0x7C).data(), 0x7C);
+			};
+			copy(current, defaults);
+			copy(override, current);
+			std::ranges::fill(m.span(cam + 0x10, 0x67), std::byte{});
+			if(m.contains(cam, 0x180))
+			{
+				std::ranges::fill(m.span(cam + 0x78, 0xE0), std::byte{});
+				m.write(cam + 0x158, vec3{ 0, -1, 0 });
+				m.write(cam + 0x164, vec3{ -1, 0, 0 });
+				m.write(cam + 0x170, vec3{ 0, 0, -1 });
+				m.write<std::uint8_t>(cam + 0x17C, 1);
+			}
+			m.write<float>(block + 0x18, 2);
+			m.write<float>(block + 0x1C, 2);
+			for(unsigned at : { 0x28u, 0x2Cu, 0x30u, 0x34u }) m.write<float>(block + at, 0);
+			m.write<std::uint16_t>(block + 0x70, 0x55);
+			m.write<std::uint16_t>(block + 0x72, 0x0A);
+			m.write<int>(cam + 0x60, 4);
+		}
 		std::uint16_t flags_72 = m.read<std::uint16_t>(block + camera_field::flags_72);
 		vec3 position = read3(m, camera_transform + 4);
 		auto setting = [&](std::size_t at) {
@@ -723,9 +805,9 @@ namespace openrayman::game
 		std::uint32_t dynamics = word(actor + 8), camera_base = dynamics ? word(dynamics) : 0;
 		std::uint32_t camera_report = camera_base ? word(camera_base + 0x150) : 0;
 		state.trace.report = camera_report && m.contains(camera_report + 0x168, 1) ? m.u8(camera_report + 0x168) : 0;
-		std::memcpy(&state.trace.global_flags, &vm.camera().values[0xB0], 4);
-		const bool read_only_history = offset_only || query;
-		const bool commit = !read_only_history && !immediate_cut;
+		std::uint16_t global_flags;
+		std::memcpy(&global_flags, &vm.camera().values[0xB0], 2);
+		state.trace.global_flags = global_flags;
 		// 0x4855D0 reads the signed swing latch and its gap from the camera object.
 		state.swing = m.read<std::int8_t>(cam + 0x76);
 		state.swing_gap = m.f32(cam + 0x5C);
@@ -738,6 +820,7 @@ namespace openrayman::game
 			state.swing_gap = 0;
 		}
 		vec3 tracked_speed{};
+		float reported_turn = 0;
 		vec3 tracked_position{};
 		bool have_tracked_position = false;
 		// Procedure 444 (0x47DA40): shift the target's movement and position into the eight
@@ -762,7 +845,9 @@ namespace openrayman::game
 			std::uint32_t dyn = target_actor && m.contains(target_actor + 8, 4) ? m.u32(target_actor + 8) : 0;
 			std::uint32_t base = dyn && m.contains(dyn, 4) ? m.u32(dyn) : 0;
 			std::uint32_t report = base && m.contains(base + 0x150, 4) ? m.u32(base + 0x150) : 0;
-			if(commit && report && m.contains(report, 0x158) && length(read3(m, report + 0x14C)) > 0)
+			if(report && m.contains(report + 0x120, 4) && m.f32(report + 0x120) > setting(0x5C))
+				reported_turn = m.f32(report + 0x120);
+			if(commit && !reset_shot && report && m.contains(report, 0x158) && length(read3(m, report + 0x14C)) > 0)
 			{
 				for(std::uint32_t i = 0; i < 7; i++)
 				{
@@ -823,13 +908,13 @@ namespace openrayman::game
 		while(true)
 		{
 			// 0x485810 maintains this timer even while a script fixes the eye.
-			if(state.valid && commit)
+			if(state.valid && commit && !reset_shot)
 			{
 				float still = m.f32(cam + 0x70);
 				if(length(state.previous_move) >= setting(0x54)) still = 0;
 				else
 				{
-					std::uint16_t frames;
+					std::int16_t frames;
 					std::memcpy(&frames, &vm.camera().values[0x7C], 2);
 					if(still < float(frames) * float(vm.frame_ms())) still += float(vm.frame_ms());
 					m.write<std::uint8_t>(cam + 0x74, m.u8(cam + 0x74) | 4);
@@ -959,7 +1044,7 @@ namespace openrayman::game
 		constexpr float teleported = 10;
 		// Only for Rayman: the menu's camera follows a marker (node 7) that jumps from waypoint to
 		// waypoint, and the real game pans there (user 2026-11-04), so other targets travel.
-		bool cut = commit && !two_targets && state.valid && target_transform && target == vm.main_actor() &&
+		bool cut = commit && !reset_shot && !two_targets && state.valid && target_transform && target == vm.main_actor() &&
 			length(sub(aim, state.look_at)) > teleported &&
 			length(sub(position, read3(m, target_transform + 4))) > teleported;
 		// A cut need not travel from the old position. If its destination is hidden from the
@@ -1002,18 +1087,20 @@ namespace openrayman::game
 		}
 		state.super_object = super_object;
 		state.trace.collision_radius = camera_radius(m, super_object);
+		vec3 up = flags_72 & 0x4000 ? normalised(read3(m, cam + 0x4C)) : vec3{ 0, 0, 1 };
+		vec3 ref = flags_72 & 0x4000 ? normalised(read3(m, cam + 0x40)) :
+			target_transform ? normalised(read3(m, target_transform + 0x1C)) : vec3{};
+		if(length(up) < 0.5f) up = { 0, 0, 1 };
+		if(length(ref) < 0.5f) ref = { 0, -1, 0 };
+		const vec3 anchor = target_transform ? add(read3(m, target_transform + 4),
+			rotate(m, target_transform, read3(m, block + camera_field::vector_b))) : vec3{};
+		obstacle_search search{ vm, m, state, cam, block, target_transform, anchor, aim, position, want, off, ref, up, flags_72, state.trace.global_flags };
 		if(query)
 		{
 			// 0x488E20 -> 0x486EA0: search without relocating the camera.
 			*query = {};
 			if(target_transform)
 			{
-				vec3 up = flags_72 & 0x4000 ? normalised(read3(m, cam + 0x4C)) : vec3{ 0, 0, 1 };
-				vec3 ref = flags_72 & 0x4000 ? normalised(read3(m, cam + 0x40)) : normalised(read3(m, target_transform + 0x1C));
-				if(length(up) < 0.5f) up = { 0, 0, 1 };
-				if(length(ref) < 0.5f) ref = { 0, -1, 0 };
-				vec3 anchor = add(read3(m, target_transform + 4), rotate(m, target_transform, read3(m, block + camera_field::vector_b)));
-				obstacle_search search{ vm, m, state, cam, block, target_transform, anchor, aim, position, want, off, ref, up, flags_72, state.trace.global_flags };
 				if(auto found = search.search(state.trace.global_flags & 4 ? 13 : 5, float(vm.frame_ms()) * 0.001f))
 				{
 					*query = found->first;
@@ -1030,37 +1117,28 @@ namespace openrayman::game
 			// ordinary solve's timers, swing or mechanics handoff.
 			if(target_transform)
 			{
-				vec3 up = flags_72 & 0x4000 ? normalised(read3(m, cam + 0x4C)) : vec3{ 0, 0, 1 };
-				vec3 ref = flags_72 & 0x4000 ? normalised(read3(m, cam + 0x40)) : normalised(read3(m, target_transform + 0x1C));
-				if(length(up) < 0.5f) up = { 0, 0, 1 };
-				if(length(ref) < 0.5f) ref = { 0, -1, 0 };
-				vec3 anchor = add(read3(m, target_transform + 4), rotate(m, target_transform, read3(m, block + camera_field::vector_b)));
-				obstacle_search search{ vm, m, state, cam, block, target_transform, anchor, aim, position, want, off, ref, up, flags_72, state.trace.global_flags };
-				search.fallback(float(vm.frame_ms()) * 0.001f);
+				search.request_relocation(float(vm.frame_ms()) * 0.001f);
+				if(search.mode() == 2) search.relocate();
 				m.write<std::uint16_t>(block + 0x70, m.read<std::uint16_t>(block + 0x70) | 5);
 				m.write<std::uint8_t>(cam + 0x17C, 0);
 			}
 			return;
 		}
-		if(!two_targets && target_transform && state.valid && !cut && !(flags_72 & 0x2000) && !(m.u8(cam + 0x74) & 2))
+		if(target_transform && state.valid && !cut && search.mode() >= 0 && search.mode() <= 2 &&
+			!(flags_72 & 0x2000) && !(m.u8(cam + 0x74) & 2))
 		{
-			vec3 up = flags_72 & 0x4000 ? normalised(read3(m, cam + 0x4C)) : vec3{ 0, 0, 1 };
-			vec3 ref = flags_72 & 0x4000 ? normalised(read3(m, cam + 0x40)) : normalised(read3(m, target_transform + 0x1C));
-			if(length(up) < 0.5f) up = { 0, 0, 1 };
-			if(length(ref) < 0.5f) ref = { 0, -1, 0 };
-			vec3 anchor = add(read3(m, target_transform + 4), rotate(m, target_transform, read3(m, block + camera_field::vector_b)));
-			obstacle_search search{ vm, m, state, cam, block, target_transform, anchor, aim, position, want, off, ref, up, flags_72, state.trace.global_flags };
 			float dt = float(vm.frame_ms()) * 0.001f;
-			if(m.read<int>(cam + 0x60) <= 1) {
-				want = search.follow(dt);
-				// Mode 2 may have changed the eye before mechanics runs.
-				position = search.position;
-			}
+			if(search.mode() == 2) {
+				search.relocate();
+				want = search.desired;
+			} else want = search.follow(dt);
+			position = search.position;
 			state.trace.waypoint = search.mode() == 1;
 		}
 		state.trace.mode = m.read<int>(cam + 0x60);
 		// The obstruction handlers precede the swing handler in 0x485810.
-		if(target_transform && !(flags_72 & fixed_position) && !(m.u8(cam + 0x75) & 8) && m.read<int>(cam + 0x60) <= 1)
+		if(target_transform && !(flags_72 & fixed_position) && !(m.u8(cam + 0x75) & 8) &&
+			!state.trace.relocated && search.mode() >= 0 && search.mode() <= 1)
 		{
 			vec3 d = sub(position, aim);
 			float near = m.f32(block + camera_field::min_distance), far = m.f32(block + camera_field::max_distance);
@@ -1086,22 +1164,16 @@ namespace openrayman::game
 					if(state.swing_gap * dir.gap < 0 && std::fabs(dir.gap) < pi - eighth)
 						state.swing = 0;
 					if(state.swing == 0) state.swing_gap = dir.gap;
-					vec3 anchor = add(read3(m, target_transform + 4), rotate(m, target_transform, read3(m, block + camera_field::vector_b)));
 					auto try_step = [&](int sign) {
 						float angle = wrap_two_pi(dir.yaw + sign * eighth);
 						vec3 candidate_back = fitted_direction(vm, cam, block, target_transform, d, flags_72, angle).back;
 						vec3 candidate = wanted_along(candidate_back);
-						bool rejected = length(sub(candidate, anchor)) < m.f32(block + 0x20) + setting(0x6C);
-						// 0x4853C0 requests these casts only in mode 1 with cam+0x75 bit 2.
-						// 0x485FD0 samples rays around the segment. Our world has static level
-						// triangles but not the executable's dynamic collision objects.
-						if(!rejected && state.trace.mode == 1 && (m.u8(cam + 0x75) & 4))
-						{
-
-							auto count = [&](std::size_t offset) { std::uint16_t n; std::memcpy(&n, &vm.camera().values[offset], 2); return unsigned(n); };
-							if(!(flags_72 & 8) && camera_route_obstructed(vm.world(), anchor, candidate, setting(0x3C), setting(0x40), count(0x76))) rejected = true;
-							if(camera_route_obstructed(vm.world(), position, candidate, setting(0x34), setting(0x38), count(0x74))) rejected = true;
-						}
+						// 0x4853C0: an improving route that just released a hold cannot
+						// swing back towards the new waypoint's starting eye.
+						const auto start = read3(m, cam + 0x10);
+						bool rejected = search.released_hold && length(sub(candidate, start)) < length(sub(position, start));
+						const unsigned mask = state.trace.mode == 1 && (m.u8(cam + 0x75) & 4) ? (flags_72 & 8 ? 2u : 3u) : 0u;
+						if(!rejected) rejected = search.rejected(candidate, mask);
 						int n = state.trace.candidates++;
 						state.trace.candidate[n] = candidate;
 						state.trace.rejected[n] = rejected;
@@ -1121,8 +1193,8 @@ namespace openrayman::game
 			}
 		}
 
-		// 0x485B21 resets mode 5 before the common transition cleanup at 0x485B30.
-		if(two_targets)
+		// 0x485B21 clears both one-frame modes before the common cleanup.
+		if(state.trace.mode == 4 || state.trace.mode == 5)
 			m.write<int>(cam + 0x60, 0);
 		if((m.read<std::uint16_t>(block + 0x72) & 0x3000) || (m.u8(cam + 0x74) & 2) || m.read<int>(cam + 0x60) == 0)
 		{
@@ -1151,15 +1223,14 @@ namespace openrayman::game
 		// (0x4FF6D4/0x4FF6D8, 1 at start-up, 0x4138B0) become mechanics +0x26C/+0x27C, but stay 1
 		// while the block snaps the position or keeps the orientation (+0x70 bits 0x01 and 0x04), while
 		// it snaps the aim (bit 0x10), and while the target's tracked points stand still (0x473570 ->
-		// 0x414420: their weighted average under 0.01). We have no tracked points, so having a target
-		// stands in for points that move.
+		// 0x414420: their weighted average at or below global +0x58).
 		state.position_smoothing = setting(0xA8);
 		state.aim_smoothing = setting(0xAC);
 		if(state.flags & (snap_position | keep_orientation))
 			state.position_smoothing = 1;
 		if(state.flags & aim_snap)
 			state.aim_smoothing = 1;
-		if(!target_transform)
+		if(length(tracked_speed) <= setting(0x58))
 		{
 			state.position_smoothing = 1;
 			state.aim_smoothing = 1;
@@ -1198,6 +1269,8 @@ namespace openrayman::game
 					float a = lw > 0 ? std::acos(std::clamp(dot(u, w) / (lu * lw), -1.0f, 1.0f)) : 0;
 					turn_speed = std::min(setting(0x8C) * a, setting(0x90));
 				}
+				// 0x484E3C compares the scaled report, then adopts its raw value.
+				if(setting(0x94) * reported_turn > turn_speed) turn_speed = reported_turn;
 				float t = m.f32(block + camera_field::min_distance) - lu;
 				if(t > 1)
 					turn_speed /= t;

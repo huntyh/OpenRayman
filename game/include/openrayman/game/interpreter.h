@@ -380,7 +380,7 @@ namespace openrayman::game
 		// Spatial query used by script handlers. The activation pass separately retains ordered
 		// sector membership and follows live positions with sector neighbours and priorities.
 		std::uint32_t sector_at(const std::array<float, 3>& position) const;
-		std::vector<std::uint32_t> collision_sectors(std::uint32_t self) const;
+		std::vector<std::uint32_t> collision_sectors(std::uint32_t self, bool camera_ray = false) const;
 		// Procedures 76/77's counted loops (the exe keeps one stack for all scripts, 0x4E9420..).
 		struct loop_frame { std::int32_t count; std::uint32_t body; std::uint32_t start; };
 		std::vector<loop_frame> loops;

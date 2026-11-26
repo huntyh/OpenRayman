@@ -455,7 +455,7 @@ namespace openrayman::game
 		return best;
 	}
 
-	std::vector<std::uint32_t> interpreter::collision_sectors(std::uint32_t self) const
+	std::vector<std::uint32_t> interpreter::collision_sectors(std::uint32_t self, bool camera_ray) const
 	{
 		std::vector<std::uint32_t> sectors;
 		auto placement = global_placement(m_memory, self);
@@ -466,7 +466,7 @@ namespace openrayman::game
 		if(!sector) return sectors;
 		sectors.push_back(sector);
 		auto actor = actor_of(self), set = actor ? m_memory.u32(actor + 0x14) : 0;
-		if(set && (m_memory.u8(set + 0x42) & 0x20)) return sectors; // 0x4179A0: own sector only
+		if(!camera_ray && set && (m_memory.u8(set + 0x42) & 0x20)) return sectors; // 0x4179A0: own sector only
 		auto data = m_memory.u32(sector + 4);
 		auto entry = m_memory.u32(data + 0x30), count = m_memory.u32(data + 0x38);
 		// 0x494610: the current sector and its collision list, not the drawn-with list.
@@ -580,7 +580,7 @@ namespace openrayman::game
 		auto word = [&](std::size_t at, std::uint16_t w) { std::memcpy(&m_camera.values[at], &w, 2); };
 		real(0x34, 0.35f); real(0x38, 0.35f); real(0x3C, 0.1f); real(0x40, 0.1f); real(0x44, 0.785398185f); real(0x48, 0.785398185f);
 		real(0x4C, 0.4f); real(0x50, 0.4f); real(0x54, 0.005f); real(0x58, 0.01f); real(0x5C, 0.01f);
-		real(0x60, 0.7854f); real(0x64, 0.19635f); real(0x68, 0.5f); real(0x6C, 0.05f); real(0x70, 5.0f);
+		real(0x60, 0.785398185f); real(0x64, 0.196349546f); real(0x68, 0.5f); real(0x6C, 0.05f); real(0x70, 5.0f);
 		word(0x74, 3); word(0x76, 1); word(0x78, 4); word(0x7A, 20);
 		word(0x7C, 60); word(0x7E, 60); // 0x4138B0/0x413983: stationary and blocked-route frame counts
 		real(0x80, 3.0f); real(0x84, 10.0f); real(0x88, 1.5f); real(0x8C, 3.0f); real(0x90, 3.0f);

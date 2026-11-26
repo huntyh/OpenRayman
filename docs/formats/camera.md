@@ -74,7 +74,7 @@ camera controllers placed in the level) drive it through the same procedures. Pr
 | 467 | the target (+0x68): mode_temp, mode (-1 the default's, 0 nobody, else the actor), actor |
 | 472..480 | one bit of the +0x72 word (472 takes the default block's whole word as the mask) |
 | 481..490 | one bit of the +0x70 word |
-| 491 | one entry of the global tuning block 0x4FF62C.. (index 0x27/0x28 masks, 0x2C the snap flag) |
+| 491 | one entry of the global tuning block 0x4FF62C.. (index 0x27/0x28 masks, 0x2C the recovery request byte) |
 | 492, 493 | save and restore that block (the camera model saves once and restores at the end of every frame) |
 | 495, 496, 497 | fix the offset point, the wanted position, or both, and set bit 0x1000 / 0x2000 / 0x4000 |
 | 499 | hold the receiving camera actor's position (cam+0x34 and override bit 0x2000), or cut when cam+0x17C is set |
@@ -126,16 +126,35 @@ target (+0x68):
      is clear. 0x434660 clears that report bit each movement and sets it on collision. Our sphere
      slide reports a collision when its returned position differs from the proposed position.
      0x4853C0 requests obstruction checks only in mode 1 with camera +0x75 bit 2: mask 3, or 2
-     when block +0x72 bit 3 is set. 0x485FD0 samples offset rays from anchor and camera position;
-     our approximation tests the static triangle world, not dynamic objects or sector selection.
+     when block +0x72 bit 3 is set. OpenRayman uses the same offset-ray query here as for the
+     obstacle search, with scenery and eligible actors from the target and camera collision sectors.
 4. **What the mechanics gets**: the movement (wanted − current position), the look-at, the offset
    point, the back direction, the +0x70 option word and the nine speeds and eases from +0x38..+0x58
    (the ramps are clamped to at least 0.001).
 
 When the target changes, procedure 444 resets the camera object's runtime scratch (0x413E30) and
-procedure 444 records the target in the global 0x4B9C14. A fresh camera — one that has not moved
-yet — takes the "mode 4" path of the solve (0x4858F6): its block is reset to +0x70 = 0x55 and
-+0x72 = 0x0A, and cam+0x60 = 4, a one-frame snap to the target.
+records the target in the global 0x4B9C14.
+
+### Scripted shots and solve modes
+
+The scripted shots use the regular solve. For example, the Jail_20 chute rig plays animation 354,
+reads two animated channel positions with function 210, and supplies the aim and eye through
+procedures 495 and 496. The per-frame parameter blocks carry those fixed vectors. Solve mode 1
+at camera +0x60 is the obstacle transition entered at 0x487520. Mode 2 dispatches a relocation.
+Mode 5 is the one-frame two-target solve described below.
+
+Mode 4 is the one-frame reset at 0x4858D2–0x485940. The executable checks global byte 0x500370,
+resets the camera through 0x413DB0, copies the default block into current and then override,
+and gives the active block a two-unit distance, zero angle centres and widths, and option
+words +0x70 = 0x55 and +0x72 = 0x0A. It clears the solve flags and enters mode 4.
+Cases 4 and 5 both return to mode 0 at 0x485B21, before the common waypoint cleanup.
+In the installed GOG executable, 0x40351A clears 0x500370. The direct references at
+0x40A5F5, 0x40A6E5, 0x4858D2 and 0x494290 read it. OpenRayman exercises the reset through
+an explicitly selected mode 4 and retains the ordinary first-placement snap used by its level
+scripts. A shipped script or scene that sets 0x500370 has yet to be identified.
+
+Provenance: own reading of the GOG executable's disassembly and its decompilation at
+0x413DB0, 0x413E30, 0x414080, 0x485810 and 0x47EC20, plus the decoded Jail_20 scripts.
 
 ## The mechanics (0x4359D0)
 
@@ -321,12 +340,15 @@ while travelling towards the look-at point (dot > 0.7). The look-at comes from m
 repeated normal blocks further sliding and the crease path cannot continue. OpenRayman
 reports this for repeated contacts with no usable crease within each sphere-slide pass.
 
-`0x486880` starts with the ordinary follow block (the spare block while a transition has saved
-one), holds its angle centres, and walks yaw in pi/4 steps. At each yaw it samples the saved
-pitch, zero, +pi/4 and -pi/4, with the usual distance and height clamp and `0x4845E0` floor-slope
-pitch correction. The fallback additionally samples half the ideal follow distance at the saved
-pitch unless global bit 0x40 disables it, and mask bit 8 adds 0.33 distance. With default tuning
-there are 32 reachable-search candidates or 40 fallback candidates (48 with the extra distance).
+`0x486880` starts with the scratch block produced at 0x484540. With a saved spare, the
+scratch block takes its baseline angle centres from the spare and its boom limits from the
+active block. Candidate generation recomputes the target point using the scratch block's
+vector B, holds the angle centres, and walks yaw in pi/4 steps. At each yaw it samples the
+saved pitch, zero, +pi/4 and -pi/4, with the usual distance and height clamp and `0x4845E0`
+floor-slope pitch correction. For fallback it also normalizes the already-clamped saved-pitch
+offset and scales it to half the ideal distance, unless global bit 0x40 disables it. Mask
+bit 8 adds the 0.33 scale. Default tuning gives 32 reachable candidates or 40 fallback candidates
+(48 with the extra distance).
 
 `0x486540` scores distance, yaw and pitch differences from the ordinary follow point. For a
 nonnegative difference d it forms q(d) = -trunc(-200d) - trunc(100d). The score is
@@ -364,6 +386,9 @@ The improving search in 0x487730 uses a separate restore path (0x4876E0) when it
 first sorted candidate. This copies the spare into both blocks and sets mask 4 in camera +0x75.
 The improving search runs with mask 11 every 20 frame durations while camera +0x17C is requested
 (procedure 491 index 44). Global mask 0x20 disables it.
+If a later-ranked candidate replaces a held waypoint, 0x487730 clears the hold and remembers
+that it did so for the rest of the solve. The swing at 0x4853C0 rejects a point closer to the
+transition's start than the current eye during that frame.
 
 When both target pointers are set, 0x485943 clears the obstruction hold, sets mask 8 in the
 active block +0x72 and selects mode 5. The framing uses the instantaneous positions of both
@@ -386,21 +411,41 @@ Offsets below are relative to global tuning block 0x4FF62C:
 
 | Offsets | Use | Defaults |
 |---|---|---|
+| +0x30 | writable through procedure 491 index 0, no direct solver read found | 0 |
 | +0x34/+0x38 | movement ring endpoint scales | 0.35/0.35 |
 | +0x3C/+0x40 | view ring endpoint scales | 0.1/0.1 |
 | +0x44/+0x48 | reachable/fallback yaw spacing | pi/4, pi/4 |
+| +0x4C/+0x50 | history weights to collect for position/movement | 0.4/0.4 |
 | +0x54/+0x58 | camera/target movement thresholds | 0.005/0.01 |
+| +0x5C | minimum target turn report coefficient | 0.01 |
+| +0x60/+0x64/+0x70 | initialized and writable, no direct solver read found | pi/4, pi/16, 5 |
 | +0x68/+0x6C | proximity tolerance/min-distance tolerance | 0.5/0.05 |
 | +0x74/+0x76 | movement/view ray counts, int16 | 3/1 |
 | +0x78/+0x7A | route/improvement periods, int16 frame counts | 4/20 |
 | +0x7C/+0x7E | stationary/blocked timeouts, int16 frame counts | 60/60 |
+| +0x80/+0x84/+0x88 | eye speed gain, cap and target-movement gain | 3/10/1.5 |
+| +0x8C/+0x90/+0x94 | orbit speed gain, cap and target turn report multiplier | 3/3/0 |
+| +0x98/+0x9C/+0xA0 | aim speed gain, cap and target-movement gain | 4/10/1 |
+| +0xA4 | swing step | pi/8 |
+| +0xA8/+0xAC | eye and aim smoothing divisors, applied while tracked movement exceeds +0x58 | 1/1 |
 | +0xB0 | global options, uint16 | 0 |
 
-OpenRayman now uses these candidate and transition routines, including the view-only relocation
-fallback. It tests all loaded static triangles rather than the executable's camera/target sector
-lists. Its actor pass uses the movement system's nearby posed triangles; actor sphere/box
-occluders and the executable's collision-set group filter are not reproduced. Stable ordering
-breaks equal scores by generation order; the executable's C qsort does not specify tie order.
+Procedure 491 leaves indices 0x17–0x1D unused. Procedures 492/493 copy 0x80 bytes from +0x34
+through +0xB3. The direct tuning references above come from the executable's x86 instructions,
+including 0x4138B0 (defaults), 0x47EA70/0x47EBD0 (script access), 0x473570/0x473600
+(movement and turn thresholds), 0x474420 (smoothing) and 0x484B50 (speed law). At 0x484E46,
+the multiplier at +0x94 gates adoption of the raw report value from +0x120. 0x431AD0 writes
+that report coefficient as 1.
+
+0x485CA0 casts each ray in the camera and followed actor sectors and their +0x30 collision
+neighbours. 0x485BE0 includes an actor with collision set +0x41 equal to the camera's, or
+standard-object +0x24 bit 25 set. 0x48EE70 tests kind 1 triangles from their front, kind 7 spheres
+and kind 8 boxes, skipping materials with collision flags 0xC000. OpenRayman takes the sector
+union from its live actor membership, shares posed triangles with mechanics, and intersects
+spheres and boxes in their local frame. The engine's sector ownership and flattened
+actor surface cache approximate the executable's dynamic lists and super-object traversal.
+Stable ordering breaks equal scores by generation order. The executable's C qsort leaves tie
+order unspecified.
 The mechanics slides against both static scenery and nearby posed actor triangles. Its first
 contact normal supplies the head-on report bit. Resolving scenery, actor geometry and then
 rechecking scenery remains an approximation of the executable's combined sphere solver.
@@ -536,18 +581,14 @@ it visually and on other teleports. The executable clears samples when the targe
 - Menu: node 7 places itself on waypoints selected by node 6's menu behaviour, and nodes 8..10
   and 12..16 can set camera overrides when their zones contain it. The fixed-position mechanics
   correction above needs a visual comparison with the original across menu entries.
-- **Complete camera collision queries**: sector selection, actor sphere/box occluders and collision-set
-  filtering are still approximated in the obstacle search. Camera mechanics resolves static and actor
-  triangles in separate passes; it does not reproduce every combined contact manifold.
-- **The mode-4 cutscene startup snap** (cam+0x60) and the global tuning block 0x4FF62C..
-  beyond what procedures 491..493 store.
+- Camera mechanics resolves static and actor triangles in separate passes. Combined contact
+  manifolds and the executable's hierarchical ray broad phase remain separate from the port.
 
 The portal startup exposed a limitation of our teleport cut: its destination is calculated from
 the old camera direction, and may lie beyond a wall even though it is near the target. When that
 destination is occluded, our cut now searches rotated positions at the same and shorter distances,
 checking line of sight and the camera sphere. This is an approximation, not the original arrival
-pan. Own analysis of 0x485810 confirms the startup reset enters mode 4; 0x487730 handles a separate
-obstacle transition. The available recordings do not show a return from the Hall of Doors.
+pan. The available recordings do not show a return from the Hall of Doors.
 
 ## Camera collision (0x434660)
 
@@ -583,10 +624,10 @@ which the exe places by resetting the camera instead of moving it.
   the exe, and the override is refilled from the current one each frame, so a target survives only
   while a script names it every frame. Our level scripts (the camera controllers) name it only
   every few frames, so 467 stores it in the current block too.
-- **A fresh camera snaps.** When the camera state has not been placed yet (or the target changed),
+- **A fresh camera snaps.** When the camera state has not been placed yet,
   procedure 444 sets bits 0 and 2 of the block's +0x70 word before the solve, which our mechanics
   takes as "snap the position": the camera lands on its wanted position in one frame instead of
-  easing there at `speed` units a second. This stands in for the exe's mode 4.
+  easing there at `speed` units a second. The first placement uses the level's current shot.
 - **The zone test does not check the standard game flag.** Condition 10 tests whether an actor is
   inside a zone; the exe first requires bit 2 of the actor's standard game +0x29, which the engine
   sets when it puts the actor into the world (0x40614F). Our engine never sets it (Rayman's byte is

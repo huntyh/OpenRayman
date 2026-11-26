@@ -2450,8 +2450,8 @@ namespace openrayman::game
 					// one-frame startup snap; 499 consumes it at a scene handoff.
 					if(!c.vm.camera_motion().super_object)
 						m.write<std::uint8_t>(cam + camera_field::snap, 1);
-					// 0x4858F6: a camera that has not been placed yet starts over and snaps (+0x70 =
-					// 0x55, mode 4 in cam+0x60). Our mechanics takes bit 0 as the snap.
+					// Place an uninitialized camera immediately using the level script's block.
+					// 0x4858D2's separate reset is conditional on the executable's 0x500370.
 					if(std::uint32_t block = camera_block(c.vm, cam, camera_field::block_override))
 						m.write<std::uint16_t>(block + 0x70, std::uint16_t(m.read<std::uint16_t>(block + 0x70) | 5));
 				}
