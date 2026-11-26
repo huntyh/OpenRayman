@@ -545,6 +545,7 @@ namespace openrayman::game
 	{
 		profiler::add(profiler::counter::ticks);
 		if(vm.restart_requested) vm.restart_level();
+		vm.camera_motion().cut_this_tick = false;
 		vm.next_tick();
 		vm.particles().begin_tick();
 		live_memory& m = vm.memory();

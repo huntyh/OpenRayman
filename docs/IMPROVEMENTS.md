@@ -9,14 +9,16 @@ of them off may come later.
 
 ## Graphics
 
-Options → Display → **Visual improvements** controls the pause swirl centre, the star well and
-lake, the Hall of Doors waterfall, the jail backdrops, the distant cloud skies, the soft cloud
-flashes, the oxygen Lum pickup sparkles and the drops and foam when running in water. The setting
-defaults to On and is saved in `openrayman.cfg`. Set `OPENRAYMAN_VISUAL_IMPROVEMENTS=0` or `1` to
-override the saved setting at startup. Individual renderer environment overrides still apply.
+Options → Graphics → **Visual improvements** controls smooth motion at high refresh rates, the
+pause swirl centre, the star well and lake, the Hall of Doors waterfall, the jail backdrops, the
+distant cloud skies, the soft cloud flashes, the oxygen Lum pickup sparkles and the drops and foam
+when running in water. The setting defaults to On and is saved in `openrayman.cfg`. Set
+`OPENRAYMAN_VISUAL_IMPROVEMENTS=0` or `1` to override the saved setting at startup. Individual
+renderer environment overrides still apply.
 
 | What | The game | OpenRayman | Since |
 | --- | --- | --- | --- |
+| Smooth motion at high refresh rates | Game logic and rendering both step at 60 Hz, so on 120/144/240 Hz monitors actor and camera positions repeat across refreshes and step 60 times a second. | With Visual improvements on, the simulation stays at fixed 60 Hz ticks while drawn actor world placements (including generated actors and shadows) and the game camera interpolate between the previous and current tick using the leftover tick fraction (`script_clock * 60`): linear position, shortest-arc quaternion slerp for rotation, linear per-axis scale. Only the rendered values blend; live memory, scripts, visibility, physics, collision and F10/`--trace` recordings keep the exact 60 Hz state. Teleports (jumps over 4 units in one tick), newly created or freed/reused actors, level loads/reloads, camera cuts, checkpoint returns, cutscene-skip batches, Tab fly mode and `--screenshot` runs snap cleanly without blending; F3 pause holds the last drawn state. Turn off via Options → Graphics → Visual improvements or `OPENRAYMAN_SMOOTH_MOTION=0` (override on with `=1`). | 4 |
 | Antialiasing and cut-out edges | Geometry and hard cut-outs such as Globox's eyes can show stair-step edges. | Options → Graphics → Antialiasing offers Off, 2x (the default), 4x and 8x MSAA. With MSAA active, filtered alpha controls sample coverage for cut-outs such as keyed foliage and eyes. Water, glows and other blended materials keep their existing blend modes and draw order. HUD and text are drawn after the resolve. The requested setting is saved in `openrayman.cfg`. Use `--antialiasing 0\|2\|4\|8` to override it at startup (cards 51, 52). | 4 |
 | Renderer choice (card 180) | The game draws with Direct3D or Glide of its time. | Builds with `OPENRAYMAN_VULKAN=ON` offer Options → Graphics → Renderer: OpenGL (the default) or Vulkan. The choice is saved in `openrayman.cfg` and taken at the next start (the page notes "Restart to apply"); `--renderer gl\|vulkan` and `OPENRAYMAN_RENDERER` override it. If Vulkan can't start, the engine falls back to OpenGL. | 4 |
 | Distant cloud skies | The game defines skies through sector materials and textured meshes. | With Visual improvements on, the view ray's azimuth and elevation place the tiled clouds in the menu and 27 more levels. The material's scroll drives a turn around the vertical axis at a per-level pace; the menu's clouds rise up the screen instead, as the game's do (user, 2026-11-24). Painted panoramas, lightning cards and local effects keep their authored mapping; Jail_10 and Jail_20 keep their authored clouds too, since their lightning cards are drawn to match them and both have their own backdrop pass (user, 2026-11-24). Off uses the previous coordinates and scroll. See the [sky survey](formats/geometry.md#pc-sky-and-backdrop-survey-card-174) (cards 170, 174). | 4 |

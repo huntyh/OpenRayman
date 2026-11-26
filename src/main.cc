@@ -39,6 +39,7 @@
 #include <openrayman/game/sound_slots.h>
 #include <openrayman/game/menu.h>
 #include <openrayman/game/ui_text.h>
+#include <openrayman/game/smooth_motion.h>
 #include <openrayman/game/sound_placement.h>
 #include <openrayman/animation.h>
 #include <openrayman/brain.h>
@@ -366,6 +367,15 @@ namespace
 		std::map<std::size_t, loop_watch> loop_watches;
 		// Our easing of Rayman's turn onto each wall face while climbing (Visual improvements, card 173).
 		struct climb_ease_state { bool active = false; openrayman::affine shown, last; glm::vec3 offset{}; } climb_ease;
+		// Smooth motion at high refresh rates (Visual improvements): previous and current 60 Hz world
+		// placements for drawn actors (parallel to actors.actors) and the game camera. Only drawn
+		// transforms blend; live memory, scripts, visibility and recordings keep the 60 Hz state.
+		std::vector<game::placement_snapshot> actor_snapshots;
+		std::vector<std::uint64_t> generated_generations; // per pool slot: snap when a freed slot is reused
+		game::placement_snapshot camera_snapshot;
+		std::uint64_t smooth_restart_count = 0; // last seen vm->restart_count (checkpoint return snaps all)
+		bool smooth_motion_env_set = false;
+		bool smooth_motion_env = true; // OPENRAYMAN_SMOOTH_MOTION=0 forces off, =1 forces on
 		// Actors the scripts create (function 66, Rayman's shots): what each template looks like, read
 		// at load since the renderer takes every mesh then, and per pool slot the entry that shows it.
 		struct generated_look
@@ -872,6 +882,11 @@ namespace
 
 	void run_ticks(app& a, double seconds);
 	void sync_generated(app& a);
+	bool smooth_motion_enabled(const app& a);
+	float smooth_motion_alpha(const app& a);
+	void reset_smooth_motion(app& a);
+	void snapshot_tick_placements(app& a, bool force_snap);
+	void snap_actor_snapshot(app& a, std::uint32_t super_object);
 
 	// Opens a pad SDL just announced, gives it the first free game pad number, and closes it when
 	// it goes away or when the viewer quits.
@@ -1376,9 +1391,11 @@ namespace
 		constexpr double tick = 1.0 / 60.0;
 		a.script_clock += seconds;
 		int ticks = 0;
+		bool any_skipping = false;
 		while(a.script_clock >= tick)
 		{
 			const bool skipping = a.cutscene_skip.running();
+			any_skipping = any_skipping || skipping;
 			a.script_clock -= tick;
 			// A slow frame runs at most a few ticks and lets the rest go, so the game slows down
 			// instead of falling further behind. A long --time at load may run up to 10 minutes.
@@ -1433,7 +1450,8 @@ namespace
 			// the visibility a frame would, including actors woken by a sector change.
 			if(a.silent_run || skipping) update_game_camera_visibility(a);
 			if(skipping) a.animation_time += tick;
-			if(a.start_place && a.start_place_tick > 0 && a.tick == a.start_place_tick)
+			const bool placed_main = a.start_place && a.start_place_tick > 0 && a.tick == a.start_place_tick;
+			if(placed_main)
 				place_main_actor(a);
 			const bool check_rumble = rumble_allowed(a) && !a.vm->restart_requested;
 			const auto before = check_rumble ? game::sample_rumble(*a.vm, a.rumble_rayman, a.rumble_world) : game::rumble_sample{};
@@ -1490,6 +1508,7 @@ namespace
 			// A level change waits for the frame to finish (change_requested_level).
 			if(a.vm->quit_requested || !a.vm->level_request.empty())
 			{
+				snapshot_tick_placements(a, true);
 				a.script_clock = 0;
 				break;
 			}
@@ -1554,6 +1573,12 @@ namespace
 			}
 			else
 				a.camera_log_previous.reset();
+			if(!skipping && !a.silent_run)
+			{
+				snapshot_tick_placements(a, false);
+				if(placed_main && a.vm->main_actor())
+					snap_actor_snapshot(a, a.vm->main_actor());
+			}
 			if(skipping)
 			{
 				a.cutscene_skip.update(*a.vm, cutscene_skip_blocked(a));
@@ -1564,7 +1589,10 @@ namespace
 				}
 			}
 		}
-		sync_generated(a);
+		if(any_skipping || a.silent_run)
+			snapshot_tick_placements(a, true);
+		else if(ticks == 0)
+			sync_generated(a);
 		if(a.sounds)
 			for(auto it = a.sound_sources.begin(); it != a.sound_sources.end();)
 			{
@@ -1636,7 +1664,12 @@ namespace
 						turned = std::max(turned, std::abs(w.m[r][c] - e.last.m[r][c]));
 				const glm::vec3 step(w.m[0][3] - e.last.m[0][3], w.m[1][3] - e.last.m[1][3], w.m[2][3] - e.last.m[2][3]);
 				// A turn's shift is drawn as no move at all at first; it then fades in.
-				if(turned > 0.01f && glm::length(step) < 0.5f) e.offset -= step;
+				if(turned > 0.01f && glm::length(step) < 0.5f)
+				{
+					e.offset -= step;
+					if(i < a.actor_snapshots.size())
+						a.actor_snapshots[i].snap(w);
+				}
 				e.last = w;
 				const float keep = std::exp(-float(seconds) / 0.06f);
 				e.offset *= keep;
@@ -1649,8 +1682,10 @@ namespace
 						axis *= want / l;
 					for(int r = 0; r < 3; r++) e.shown.m[r][c] = axis[r];
 				}
-				for(int r = 0; r < 3; r++) e.shown.m[r][3] = w.m[r][3] + e.offset[r];
-				w = e.shown;
+				const float alpha = smooth_motion_alpha(a);
+				const openrayman::affine base = (alpha < 1.0f && i < a.actor_snapshots.size() && a.actor_snapshots[i].valid)
+					? a.actor_snapshots[i].blended(alpha) : w;
+				for(int r = 0; r < 3; r++) e.shown.m[r][3] = base.m[r][3] + e.offset[r];
 				break;
 			}
 		// The current state is the first word after the initial state in the actor's 3D data.
@@ -1757,8 +1792,118 @@ namespace
 		return !a.vm->screen_objects().contains(super_object) && !a.vm->active(super_object);
 	}
 
+	bool smooth_motion_enabled(const app& a)
+	{
+		if(a.screenshot || !a.vm || !a.scripts)
+			return false;
+		return a.smooth_motion_env_set ? a.smooth_motion_env : a.options.visual_improvements;
+	}
+
+	float smooth_motion_alpha(const app& a)
+	{
+		if(!smooth_motion_enabled(a))
+			return 1.0f;
+		return float(std::clamp(a.script_clock * 60.0, 0.0, 1.0));
+	}
+
+	void reset_smooth_motion(app& a)
+	{
+		a.actor_snapshots.clear();
+		a.generated_generations.clear();
+		a.camera_snapshot.reset();
+		a.smooth_restart_count = 0;
+	}
+
+	void snap_actor_snapshot(app& a, std::uint32_t super_object)
+	{
+		if(!a.live || !super_object)
+			return;
+		auto placed = openrayman::game::global_placement(*a.live, super_object);
+		for(std::size_t i = 0; i < a.super_object_at.size() && i < a.actor_snapshots.size(); ++i)
+			if(a.super_object_at[i] == super_object)
+			{
+				if(placed) a.actor_snapshots[i].snap(*placed);
+				else a.actor_snapshots[i].reset();
+			}
+	}
+
+	void snapshot_tick_placements(app& a, bool force_snap)
+	{
+		if(!a.vm || !a.live)
+			return;
+		if(a.vm->restart_count != a.smooth_restart_count)
+		{
+			a.smooth_restart_count = a.vm->restart_count;
+			force_snap = true;
+		}
+		const auto& slots = a.vm->generated().slots();
+		a.generated_generations.resize(slots.size(), 0);
+		std::vector<bool> generated_reborn(slots.size(), false);
+		for(std::size_t k = 0; k < slots.size(); ++k)
+		{
+			if(slots[k].creator)
+			{
+				if(a.generated_generations[k] != slots[k].generation)
+				{
+					a.generated_generations[k] = slots[k].generation;
+					generated_reborn[k] = true;
+				}
+			}
+			else
+			{
+				a.generated_generations[k] = 0;
+				if(k < a.generated_entry.size() && a.generated_entry[k] && *a.generated_entry[k] < a.actor_snapshots.size())
+					a.actor_snapshots[*a.generated_entry[k]].reset();
+			}
+		}
+		sync_generated(a);
+		a.actor_snapshots.resize(a.actors.actors.size());
+		for(std::size_t k = 0; k < slots.size() && k < a.generated_entry.size(); ++k)
+			if(generated_reborn[k] && a.generated_entry[k] && *a.generated_entry[k] < a.actor_snapshots.size())
+				a.actor_snapshots[*a.generated_entry[k]].reset();
+
+		const bool camera_cut = force_snap || !a.playing || a.vm->camera_motion().cut_this_tick;
+		if(a.camera_super_object)
+		{
+			if(auto placed = openrayman::game::global_placement(*a.live, a.camera_super_object))
+				a.camera_snapshot.advance(*placed, camera_cut);
+			else
+				a.camera_snapshot.reset();
+		}
+		else
+			a.camera_snapshot.reset();
+
+		for(std::size_t i = 0; i < a.actors.actors.size() && i < a.super_object_at.size(); ++i)
+		{
+			const std::uint32_t so = a.super_object_at[i];
+			if(!so || hidden(a, so))
+			{
+				a.actor_snapshots[i].reset();
+				continue;
+			}
+			if(auto placed = openrayman::game::global_placement(*a.live, so))
+			{
+				const bool snap_actor = force_snap || (camera_cut && a.vm->screen_objects().contains(so));
+				a.actor_snapshots[i].advance(*placed, snap_actor);
+			}
+			else
+				a.actor_snapshots[i].reset();
+		}
+	}
+
+	openrayman::affine drawn_actor_world(const app& a, std::size_t i, float alpha)
+	{
+		if(a.vm && a.options.visual_improvements && a.climb_ease.active &&
+			i < a.super_object_at.size() && a.super_object_at[i] == a.vm->main_actor())
+			return a.climb_ease.shown;
+		if(alpha < 1.0f && i < a.actor_snapshots.size() && a.actor_snapshots[i].valid)
+			return a.actor_snapshots[i].blended(alpha);
+		return a.actors.actors[i].world;
+	}
+
 	void update_actors(app& a)
 	{
+		const float smooth_alpha = smooth_motion_alpha(a);
 		a.actor_draw_trace.clear();
 		const bool trace_draw = std::getenv("OPENRAYMAN_DRAW_TRACE") != nullptr || a.recording.active();
 		auto trace_actor = [&](std::size_t i, const char* result, double frame, std::size_t count) {
@@ -1891,6 +2036,8 @@ namespace
 				}
 			}
 			std::size_t first_part = parts.size();
+			const openrayman::affine tick_world = actor.world;
+			actor.world = drawn_actor_world(a, i, smooth_alpha);
 			try
 			{
 				if(a.vm && a.scripts && i < a.super_object_at.size())
@@ -1913,6 +2060,7 @@ namespace
 			{
 				// Bad animation data: leave this actor out rather than stop the level.
 			}
+			actor.world = tick_world;
 			trace_actor(i, "submitted", frame, parts.size() - first_part);
 			if(a.vm && a.scripts && i < a.super_object_at.size() && a.vm->screen_objects().contains(a.super_object_at[i]))
 				screen_parts.insert(screen_parts.end(), parts.size() - std::min(parts.size(), first_part), true);
@@ -1968,11 +2116,12 @@ namespace
 			// deliberate improvement. The game's own switch is in actor.shadow->shown.
 			if(!actor.shadow || !visible)
 				continue;
+			const openrayman::affine shadow_world = drawn_actor_world(a, i, smooth_alpha);
 			glm::mat4 model(1.0f);
 			for(int r = 0; r < 3; r++)
 			{
 				for(int c = 0; c < 4; c++)
-					model[c][r] = actor.world.m[r][c];
+					model[c][r] = shadow_world.m[r][c];
 			}
 			shadows.push_back({ model, glm::vec2(actor.shadow->width, actor.shadow->length) });
 		}
@@ -2184,6 +2333,7 @@ namespace
 		// animation's index or a blend source from the old bank, a climb's world transform.
 		a.loop_watches.clear();
 		a.climb_ease = {};
+		reset_smooth_motion(a);
 		try
 		{
 			a.dialog_overlay.reset();
@@ -2782,6 +2932,7 @@ namespace
 					update_game_camera_visibility(a);
 					run_scripts(a, 1.0 / 60.0);
 				}
+			snapshot_tick_placements(a, true);
 			update_actors(a);
 			a.screen_font_actor = game::screen_slot_font_actor(files);
 			a.dialog_memory = std::make_unique<memory_image>(std::move(files.memory));
@@ -2806,6 +2957,7 @@ namespace
 			a.state_addresses.clear();
 			a.generated_looks.clear();
 			a.generated_entry.clear();
+			reset_smooth_motion(a);
 			a.camera_super_object = 0;
 			a.menu_controller = 0;
 			a.bank = {};
@@ -2977,19 +3129,27 @@ namespace
 		// -Y axis forward, Z up). The fly camera takes that position and direction too, so Tab back
 		// to flying starts from where the game camera was.
 		glm::vec3 eye = a.camera.position, forward = a.camera.forward(), up(0, 0, 1);
+		glm::vec3 tick_eye = eye, tick_forward = forward, tick_up = up;
 		if(level_view && a.playing && a.live && a.camera_super_object)
 			if(auto placed = openrayman::game::global_placement(*a.live, a.camera_super_object))
 			{
-				eye = glm::vec3(placed->m[0][3], placed->m[1][3], placed->m[2][3]);
-				glm::vec3 back(-placed->m[0][1], -placed->m[1][1], -placed->m[2][1]);
-				glm::vec3 top(placed->m[0][2], placed->m[1][2], placed->m[2][2]);
-				if(glm::length(back) > 1e-4f)
-					forward = glm::normalize(back);
-				if(glm::length(top) > 1e-4f)
-					up = glm::normalize(top);
-				a.camera.position = eye;
-				a.camera.yaw = std::atan2(forward.y, forward.x);
-				a.camera.pitch = std::asin(std::clamp(forward.z, -1.0f, 1.0f));
+				auto unpack = [](const openrayman::affine& m, glm::vec3& out_eye, glm::vec3& out_forward, glm::vec3& out_up) {
+					out_eye = glm::vec3(m.m[0][3], m.m[1][3], m.m[2][3]);
+					glm::vec3 back(-m.m[0][1], -m.m[1][1], -m.m[2][1]);
+					glm::vec3 top(m.m[0][2], m.m[1][2], m.m[2][2]);
+					if(glm::length(back) > 1e-4f)
+						out_forward = glm::normalize(back);
+					if(glm::length(top) > 1e-4f)
+						out_up = glm::normalize(top);
+				};
+				unpack(*placed, tick_eye, tick_forward, tick_up);
+				a.camera.position = tick_eye;
+				a.camera.yaw = std::atan2(tick_forward.y, tick_forward.x);
+				a.camera.pitch = std::asin(std::clamp(tick_forward.z, -1.0f, 1.0f));
+				eye = tick_eye; forward = tick_forward; up = tick_up;
+				const float alpha = smooth_motion_alpha(a);
+				if(alpha < 1.0f && a.camera_snapshot.valid)
+					unpack(a.camera_snapshot.blended(alpha), eye, forward, up);
 			}
 		if(level_view)
 		{
@@ -3039,7 +3199,7 @@ namespace
 				// it from ee1a41b to here, so actors that think only in view (the Jail_20 chute Lums)
 				// stayed asleep in their placeholder look.
 				game::profiler::scope timed(game::profiler::zone::visibility);
-				update_visibility(a, projection * view);
+				update_visibility(a, projection * glm::lookAt(tick_eye, tick_eye + tick_forward, tick_up));
 			}
 			// A failed save (slot write, autosave choice) is kept in the session; say it once in the
 			// log, so a missing slot or question can be traced (user, 2026-11-21).
@@ -3467,6 +3627,11 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 		const std::string_view value(visual);
 		if(value == "0" || value == "1")
 			a->options.visual_improvements = value == "1";
+	}
+	if(const char* smooth = std::getenv("OPENRAYMAN_SMOOTH_MOTION"))
+	{
+		a->smooth_motion_env_set = true;
+		a->smooth_motion_env = std::string_view(smooth) != "0";
 	}
 	a->vsync = vsync_mode(a->options.vsync);
 	a->fps_limit = a->options.fps;
@@ -3900,6 +4065,7 @@ try
 			{
 				stop_looking(a);
 				a.playing = !a.playing && a.input;
+				a.camera_snapshot.reset();
 				if(!a.playing && a.name_input_active) { SDL_StopTextInput(a.window()); a.name_input_active = false; }
 				if(a.input)
 					a.input->release_all();
@@ -3965,6 +4131,7 @@ try
 								for(int axis = 0; axis < 3; axis++)
 									placed->m[axis][3] = where[axis];
 								openrayman::game::set_global_placement(*a.live, a.vm->main_actor(), *placed);
+								snap_actor_snapshot(a, a.vm->main_actor());
 							}
 							a.actor_note = std::format("Rayman moved to {:.1f}, {:.1f}, {:.1f}", where[0], where[1], where[2]);
 							SDL_Log("%s", a.actor_note.c_str());
@@ -4238,6 +4405,7 @@ try
 				if(a.scripts && a.cutscene_skip.running() && a.vm->level_request.empty() && !a.vm->quit_requested)
 					return SDL_APP_CONTINUE;
 				a.cutscene_skip.reset();
+				snapshot_tick_placements(a, true);
 				follow_skip_music();
 			}
 			else

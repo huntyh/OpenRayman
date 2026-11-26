@@ -19,6 +19,7 @@ add_library(openrayman_game STATIC
 	src/rumble.cc
 	src/saves.cc
 	src/screen_text.cc
+	src/smooth_motion.cc
 	src/ui_text.cc
 )
 add_library(openrayman::game ALIAS openrayman_game)
