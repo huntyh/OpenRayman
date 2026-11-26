@@ -445,7 +445,8 @@ namespace openrayman::game
 			return c.args;
 		}
 
-		// 67..69 (0x48A950): behavior tests; 69 compares the named actor's reflex.
+		// 68/69 (0x48A950): behaviour tests; 69 compares the named actor's reflex. (67 is the ground
+		// surface test below.)
 		std::uint32_t in_behaviour(call& c, bool& result)
 		{
 			value who, behaviour;
@@ -718,8 +719,6 @@ namespace openrayman::game
 			live_memory& m = c.vm.memory();
 			std::uint32_t dynamics = actor_part(c.vm, self, actor_field::dynamics);
 			std::uint32_t base = dynamics && m.contains(dynamics, 4) ? m.u32(dynamics) : 0;
-			if(!base || !m.contains(base, 0x1A8))
-				return c.args;
 			struct target_field { std::uint32_t offset, set, bit; bool bit_on; };
 			static const std::map<std::uint32_t, target_field> fields = {
 				{ 176, { 0x24, 0xE0000, 0x4000, false } }, { 182, { 0x24, 0xE0000, 0x4000, true } },
@@ -728,6 +727,9 @@ namespace openrayman::game
 				{ 280, { 0x19C, 0x1C000000, 0, false } },
 			};
 			const target_field& f = fields.at(c.index);
+			// Ask only for the vector written: 176..194's fit a basic block.
+			if(!base || !m.contains(base, f.offset + 12))
+				return c.args;
 			for(int i = 0; i < 3; i++)
 				m.write<float>(base + f.offset + std::uint32_t(i) * 4, v.component(i));
 			std::uint32_t flags = m.u32(base + 8) | f.set;
@@ -1147,10 +1149,11 @@ namespace openrayman::game
 			next_arg(c, y);
 			next_arg(c, z);
 			live_memory& m = c.vm.memory();
-			std::uint32_t base = dynamics_base(c, self, 0x174);
+			// Ask only for the three numbers written: 291's fit a basic block.
+			std::uint32_t at = c.index == 270 ? 0x154 : c.index == 291 ? 0x48 : 0x168;
+			std::uint32_t base = dynamics_base(c, self, at + 12);
 			if(!base)
 				return c.args;
-			std::uint32_t at = c.index == 270 ? 0x154 : c.index == 291 ? 0x48 : 0x168;
 			m.write<float>(base + at, c.index == 270 ? x.component(0) : x.as_float());
 			m.write<float>(base + at + 4, c.index == 270 ? y.component(0) : y.as_float());
 			m.write<float>(base + at + 8, c.index == 270 ? z.component(0) : z.as_float());
@@ -1542,19 +1545,6 @@ namespace openrayman::game
 			return c.args;
 		}
 
-		// 181 (0x47C350): interpolate from the last vector toward the first.
-		std::uint32_t blend_vectors(call& c, value& out)
-		{
-			value first, amount, last;
-			next_arg(c, first);
-			next_arg(c, amount);
-			next_arg(c, last);
-			float t = amount.as_float();
-			out = value::vector(last.component(0) + (first.component(0) - last.component(0)) * t,
-				last.component(1) + (first.component(1) - last.component(1)) * t,
-				last.component(2) + (first.component(2) - last.component(2)) * t);
-			return c.args;
-		}
 		vec3 axis_of(interpreter& vm, std::uint32_t super_object, int axis)
 		{
 			std::uint32_t t = transform_of(vm, super_object);
@@ -1591,6 +1581,16 @@ namespace openrayman::game
 		// Taking each combined row's length as its scale instead let a fan that turns every tick
 		// (Jail_20 node 29, procedure 165) grow by about 2% every 30 s until it poked out of its
 		// enclosure (with unit rows, see below).
+		// A transform's rotation row i (+0x10, 12 bytes each). Types 1 and 2 (identity, translation
+		// only) don't keep one, so their rows are the unit axes whatever the memory holds.
+		vec3 rotation_row(live_memory& m, std::uint32_t t, unsigned i)
+		{
+			const auto type = m.u32(t);
+			if(type == 1 || type == 2)
+				return { i == 0 ? 1.0f : 0.0f, i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f };
+			return read3(m, t + 0x10 + i * 12);
+		}
+
 		void set_axes(live_memory& m, std::uint32_t t, const vec3& x, const vec3& y, const vec3& z)
 		{
 			// Unit rows: a turn every tick (the fan's) leaves them a little longer each time from
@@ -2618,6 +2618,29 @@ namespace openrayman::game
 		}
 		std::uint32_t contact_report(call& c) { return contact_report(c, c.vm.target(c.self, true)); }
 
+		// 67 (0x48A950 case 0x43 -> 0x489800/0x4897B0): the ground under the actor (its contact
+		// report's slot 1, +0x50) has every surface flag of the mask. No report, an empty report
+		// (+4 zero) or no ground material: false.
+		std::uint32_t ground_surface(call& c, bool& result)
+		{
+			value mask;
+			next_arg(c, mask);
+			result = false;
+			live_memory& m = c.vm.memory();
+			std::uint32_t report = contact_report(c);
+			if(!report || !m.contains(report, 0x58) || !m.u32(report + 4))
+				return c.args;
+			std::uint32_t material = m.u32(report + 0x50);
+			if(!material || material == 0xCDCDCDCD || !m.contains(material + 0xC, 4))
+				return c.args;
+			std::uint32_t collide = m.u32(material + 0xC);
+			if(collide == 0xFFFFFFFF || !collide || !m.contains(collide + 2, 2))
+				return c.args;
+			const auto wanted = std::uint16_t(mask.as_int());
+			result = (m.read<std::uint16_t>(collide + 2) & wanted) == wanted;
+			return c.args;
+		}
+
 		// 190 (0x4785B0, shared with 189): one of the six normals of the actor's contact report
 		// (dynamics base +0x150 points at it; 0x482E20): argument 0..5 picks the 0x28-byte entry,
 		// and its vector at +4 comes back (entry 1 is the ground, 2 a wall). Any other argument
@@ -3635,21 +3658,36 @@ namespace openrayman::game
 				float r = radius + b.radius * scale(tb);
 				return dot(d, d) <= r * r;
 			}
-			vec3 p;
+			// 0x48F610: the sphere's centre goes into the box's own frame, and its radius with it:
+			// (sphere scale x radius) / box scale (0x490230's argument).
+			vec3 p = centre;
 			if(tb.posed)
 			{
 				const auto inverse = tb.posed->inverse();
 				if(!inverse) return false;
 				p = inverse->apply(centre);
 			}
-			else p = in_frame(m, tb.native, centre);
+			else if(const auto t = tb.native; t && m.contains(t, 0x58))
+			{
+				// As zone_holds: type 1 has no offset, 3 turns, 4 and up turn and scale.
+				const auto type = m.u32(t);
+				const auto relative = sub(centre, read3(m, t + 4));
+				if(type != 1) p = relative;
+				if(type == 3)
+					for(std::size_t i = 0; i < 3; ++i)
+						p[i] = dot(relative, read3(m, t + 0x10 + std::uint32_t(i) * 12));
+				else if(type >= 4)
+					p = basis_coordinates(relative, read3(m, t + 0x34), read3(m, t + 0x40), read3(m, t + 0x4C));
+			}
+			const float box_scale = scale(tb);
+			const float local_radius = box_scale > 1e-6f ? radius / box_scale : radius;
 			float squared = 0;
 			for(std::size_t i = 0; i < 3; i++)
 			{
 				float d = p[i] - std::clamp(p[i], std::min(b.a[i], b.b[i]), std::max(b.a[i], b.b[i]));
 				squared += d * d;
 			}
-			return squared < radius * radius;
+			return squared < local_radius * local_radius;
 		}
 
 		// 15 (0x489EE0 case 0x0f -> 0x40D390): overlap two kind-2 zones.
@@ -3668,6 +3706,30 @@ namespace openrayman::game
 
 		// 19/20 (0x489EE0, case 0x48A012 -> 0x40D350/0x40CFA0): zone of A touches B.
 		// Selector 0 uses A's kind-2 collision list; selector 1 uses its channel's geometry.
+		// Our stand-in for an actor's active part list (3D data +0x98, which the exe fills and we
+		// don't): every posed channel whose part object has a collision object, with its kind-2 zone
+		// and the channel's world frame, scaled by the entry's scale.
+		std::vector<std::pair<std::uint32_t, zone_frame>> posed_part_zones(interpreter& vm, std::uint32_t so)
+		{
+			auto& m = vm.memory();
+			std::vector<std::pair<std::uint32_t, zone_frame>> zones;
+			for(const auto& [part, parent, world] : vm.posed_channels(so))
+			{
+				const auto entry = part_object_entry(vm, so, part);
+				const auto collision = part_collision(m, entry);
+				if(!collision) continue;
+				zone_frame frame;
+				frame.posed = world;
+				const auto scale = safe_u32(m, entry);
+				if(scale && m.contains(scale, 12))
+					for(unsigned col = 0; col < 3; ++col)
+						for(unsigned row = 0; row < 3; ++row)
+							frame.posed->m[row][col] *= m.f32(scale + col * 4);
+				zones.emplace_back(safe_u32(m, collision + 8), frame);
+			}
+			return zones;
+		}
+
 		std::uint32_t zone_touches_actor(call& c, bool& result)
 		{
 			value owner, number, other, mask;
@@ -3707,25 +3769,13 @@ namespace openrayman::game
 			if(!list || !m.contains(list + 0xE) || !(m.u8(list + 0xE) & 2)) return c.args;
 			if(!safe_u32(m, data + 0x90) && !safe_u32(m, data + 0x98))
 			{
-				if(c.index != 20) return c.args;
-				for(const auto& [part, parent, world] : c.vm.posed_channels(b))
-				{
-					const auto entry = part_object_entry(c.vm, b, part);
-					const auto collision = part_collision(m, entry);
-					if(!collision) continue;
-					zone_frame target_frame;
-					target_frame.posed = world;
-					const auto scale = safe_u32(m, entry);
-					if(scale && m.contains(scale, 12))
-						for(unsigned col = 0; col < 3; ++col)
-							for(unsigned row = 0; row < 3; ++row)
-								target_frame.posed->m[row][col] *= m.f32(scale + col * 4);
-					if(overlaps(safe_u32(m, collision + 8), target_frame))
+				// 0x40CFA0 walks B's parts for 19 and 20 alike.
+				for(const auto& [zone, target_frame] : posed_part_zones(c.vm, b))
+					if(overlaps(zone, target_frame))
 					{
 						result = true;
 						break;
 					}
-				}
 			}
 			else
 				for(auto entry = safe_u32(m, data + 0x98); entry; entry = safe_u32(m, entry + 8))
@@ -3753,16 +3803,22 @@ namespace openrayman::game
 			if(!a || !b || c.vm.removed(b)) return c.args;
 			auto& m = c.vm.memory(); auto standard = actor_part(c.vm, b, actor_field::standard_game);
 			if(!standard || !(m.u8(standard + 0x29) & 4)) return c.args;
-			using framed_zone = std::pair<std::vector<touch_shape>, std::uint32_t>;
+			using framed_zone = std::pair<std::vector<touch_shape>, zone_frame>;
 			auto collect = [&](std::uint32_t so, bool target) {
 				std::vector<framed_zone> all;
-				auto add = [&](std::uint32_t zone, std::uint32_t frame) { auto shapes = touch_shapes(m, zone); if(!shapes.empty()) all.emplace_back(std::move(shapes), frame); };
+				auto add = [&](std::uint32_t zone, const zone_frame& frame) { auto shapes = touch_shapes(m, zone); if(!shapes.empty()) all.emplace_back(std::move(shapes), frame); };
 				auto set = collision_set(c.vm, so), head = set ? safe_u32(m, set + 4) : 0;
 				for(std::uint32_t i = 0; head && i < safe_u32(m, head + 8); ++i)
 					add(find_zone(c.vm, so, 2, i), transform_of(c.vm, so));
 				auto data = actor_part(c.vm, so, actor_field::data_3d);
 				auto list = data ? safe_u32(m, data + 0x10) : 0;
-				if(!target || (list && (m.u8(list + 0xe) & 2)))
+				if((!target || (list && (m.u8(list + 0xe) & 2))) && data && !safe_u32(m, data + 0x90) && !safe_u32(m, data + 0x98))
+				{
+					// 0x40D570 walks the active parts of both; ours are the posed channels.
+					for(const auto& [zone, frame] : posed_part_zones(c.vm, so))
+						add(zone, frame);
+				}
+				else if(!target || (list && (m.u8(list + 0xe) & 2)))
 				{
 					std::set<std::uint32_t> seen;
 					bool first = true;
@@ -4570,6 +4626,9 @@ namespace openrayman::game
 			float discriminant = vertical * vertical + 2 * gravity * (from[2] - to[2]);
 			if(discriminant < 0) return c.args;
 			float time = (vertical + std::sqrt(discriminant)) / gravity;
+			// The exe divides anyway; a jump to the same height with no apex (time 0) or a negative
+			// gravity (NaN above) would put Inf or NaN into the actor's speed.
+			if(!(time > 0) || !std::isfinite(vertical)) return c.args;
 			out = value::vector((to[0] - from[0]) / time, (to[1] - from[1]) / time, vertical);
 			return c.args;
 		}
@@ -4709,7 +4768,10 @@ namespace openrayman::game
 			unsigned first_axis = form < 3 ? form : 0, count = form < 3 ? 1 : form == 3 ? 2 : 3;
 			std::array<value, 3> values;
 			if(!clearing) for(unsigned j = 0; j < count; ++j) next_arg(c, values[j]);
-			std::uint32_t base = dynamics_base(c, self, 0x1A8);
+			// Ask only for what is written: the flags, and the speeds' own fields when setting them
+			// (+0x24/+0x30 fit a basic block, +0x190/+0x19C a medium one).
+			const std::uint32_t needed = clearing ? 0x0C : g.offset + (first_axis + count) * 4;
+			std::uint32_t base = dynamics_base(c, self, needed);
 			if(!base) return c.args;
 			live_memory& m = c.vm.memory();
 			std::uint32_t mask = 0;
@@ -5112,7 +5174,8 @@ namespace openrayman::game
 			if(!so || b < 0 || b >= 32)
 				return c.args;
 			std::uint32_t data = m.u32(c.vm.actor_of(so));
-			std::uint32_t flags = data ? m.u32(data + 0xE8) : 0;
+			// Without 3D data, change the bit in the super object's own copy rather than wiping the rest.
+			std::uint32_t flags = data ? m.u32(data + 0xE8) : m.u32(so + 0x2C);
 			std::uint32_t mask = 1u << b;
 			std::int32_t how = mode.as_int();
 			if(how == 2)
@@ -5308,7 +5371,7 @@ namespace openrayman::game
 				return c.args;
 			float cs = std::cos(a), sn = std::sin(a);
 			auto turn = [&](const vec3& d) { return vec3{ d[0] * cs - d[1] * sn, d[0] * sn + d[1] * cs, d[2] }; };
-			set_axes(m, t, turn(read3(m, t + 0x10)), turn(read3(m, t + 0x1C)), turn(read3(m, t + 0x28)));
+			set_axes(m, t, turn(rotation_row(m, t, 0)), turn(rotation_row(m, t, 1)), turn(rotation_row(m, t, 2)));
 			return c.args;
 		}
 
@@ -5372,9 +5435,16 @@ namespace openrayman::game
 			if(!other || !base || (m.u32(base + 0xc) & 0x80)) return c.args;
 			auto direction = sub(position_of(c.vm, other), position_of(c.vm, self));
 			if(length(direction) == 0) return c.args;
-			auto t = base + 0xd0; auto z = read3(m, t + 0x28); auto y = normalised(vec3{-direction[0], -direction[1], -direction[2]});
-			auto x = cross(y, z); y = cross(z, x); set_axes(m, t, x, y, z);
-			if(auto transform = transform_of(c.vm, self)) set_axes(m, transform, x, y, z);
+			// Up comes from the actor's own transform: ours is the one that is kept current, the
+			// dynamics copy at +0xD0 can be stale or a type 1/2 without rows (turn_dynamics too).
+			auto t = base + 0xd0;
+			auto transform = transform_of(c.vm, self);
+			auto z = transform && m.contains(transform, 0x58) ? rotation_row(m, transform, 2) : vec3{ 0, 0, 1 };
+			auto y = normalised(vec3{-direction[0], -direction[1], -direction[2]});
+			auto x = cross(y, z);
+			if(length(x) < 1e-6f) return c.args; // the other actor straight above or below: no turn
+			y = cross(z, x); set_axes(m, t, x, y, z);
+			if(transform) set_axes(m, transform, x, y, z);
 			return c.args;
 		}
 
@@ -5709,7 +5779,8 @@ namespace openrayman::game
 			// instead uses the super object's current matrix. Synchronize that authoritative
 			// frame into the dynamics caches, rather than copying their stale saved axes back
 			// over the actor (Jail_20's combined Globox actor otherwise collapses to zero scale).
-			if(std::uint32_t base = dynamics_base(vm, so, 0x2E0 + 0x58); base && !(m.u8(base + 0xC) & 0x80))
+			// +0x78 and +0xD0 are in every block (basic 0x154); +0x288/+0x2E0 only in complex ones.
+			if(std::uint32_t base = dynamics_base(vm, so, 0xD0 + 0x58); base && !(m.u8(base + 0xC) & 0x80))
 			{
 				auto sync = [&](std::uint32_t offset) {
 					if(std::uint32_t t = transform_of(vm, so); t && m.contains(t, 0x58))
@@ -5718,7 +5789,7 @@ namespace openrayman::game
 				};
 				sync(0xD0);
 				sync(0x78);
-				if(m.u8(base + 0xC) & 4)
+				if((m.u8(base + 0xC) & 4) && m.contains(base, 0x2E0 + 0x58))
 				{
 					sync(0x288);
 					sync(0x2E0);
@@ -6068,7 +6139,7 @@ namespace openrayman::game
 			live_memory& m = c.vm.memory();
 			static const int axis_a[6] = { 1, 1, 2, 2, 0, 0 }, axis_b[6] = { 2, 0, 1, 0, 2, 1 };
 			int a = axis_a[mode], b = axis_b[mode], third = 3 - a - b;
-			vec3 axes[3] = { read3(m, t + 0x10), read3(m, t + 0x1C), read3(m, t + 0x28) };
+			vec3 axes[3] = { rotation_row(m, t, 0), rotation_row(m, t, 1), rotation_row(m, t, 2) };
 			const vec3 previous_axes[3] = { axes[0], axes[1], axes[2] };
 			auto take = [&](const value& v, int axis, bool flip) {
 				vec3 d = vec_of(v);
@@ -6121,10 +6192,13 @@ namespace openrayman::game
 			if(!t)
 				return c.args;
 			live_memory& m = c.vm.memory();
-			vec3 axes[3] = { read3(m, t + 0x10), read3(m, t + 0x1C), read3(m, t + 0x28) };
+			vec3 axes[3] = { rotation_row(m, t, 0), rotation_row(m, t, 1), rotation_row(m, t, 2) };
 			int about = int(c.index - 163);
 			int i = (about + 1) % 3, j = (about + 2) % 3;
 			float a = degrees.as_float() * 0.0174533f, cs = std::cos(a), sn = std::sin(a);
+			// 0x46AB20 shares one switch with 168..170: about Y, X' = cos X + sin Z and
+			// Z' = cos Z - sin X, the opposite turn of the cyclic (Z, X) formula below.
+			if(about == 1) sn = -sn;
 			vec3 u = axes[i], w = axes[j];
 			for(int k = 0; k < 3; k++)
 			{
@@ -6159,7 +6233,7 @@ namespace openrayman::game
 			if(!posed && (!t || !m.contains(t, 0x58))) return c.args;
 			vec3 axes[3];
 			for(unsigned i = 0; i < 3; ++i)
-				axes[i] = posed ? normalised(channel_axis(posed->world, i)) : read3(m, t + 0x10 + i * 12);
+				axes[i] = posed ? normalised(channel_axis(posed->world, i)) : rotation_row(m, t, i);
 			const vec3 previous[3] = {axes[0], axes[1], axes[2]};
 			auto before = part_rotation ? vec3{} : touch_world(m, t, vec_of(pivot));
 			unsigned axis = c.index - (part_rotation ? 221 : 168);
@@ -6215,7 +6289,7 @@ namespace openrayman::game
 			if(!t || length(local) < 1e-9f)
 				return c.args;
 			live_memory& m = c.vm.memory();
-			vec3 axes[3] = { read3(m, t + 0x10), read3(m, t + 0x1C), read3(m, t + 0x28) };
+			vec3 axes[3] = { rotation_row(m, t, 0), rotation_row(m, t, 1), rotation_row(m, t, 2) };
 			// 167 (0x46AB20 case 0xA7): the same rotation about a local pivot.
 			// Preserve the pivot's world position, as procedure 172 does.
 			auto pivot_offset = [&] {
@@ -6270,8 +6344,9 @@ namespace openrayman::game
 				s = { s[0], s[0], s[0] };
 			for(int i = 0; i < 3; i++)
 			{
-				vec3 a = read3(m, t + 0x10 + std::uint32_t(i) * 12);
+				vec3 a = rotation_row(m, t, unsigned(i));
 				float f = s[std::size_t(i)];
+				write3(m, t + 0x10 + std::uint32_t(i) * 12, a); // a type 1/2 transform had none
 				write3(m, t + 0x34 + std::uint32_t(i) * 12, { a[0] * f, a[1] * f, a[2] * f });
 			}
 			m.write<std::uint32_t>(t, 4);
@@ -6500,7 +6575,7 @@ namespace openrayman::game
 			std::uint32_t own = transform_of(c.vm, self), aim = transform_of(c.vm, target);
 			if(!own || !aim)
 				return write();
-			auto axis = [&](std::uint32_t t, int k) { return read3(m, t + 0x10 + std::uint32_t(k) * 12); };
+			auto axis = [&](std::uint32_t t, int k) { return rotation_row(m, t, unsigned(k)); };
 			auto zero = [](const vec3& a) { return a[0] == 0 && a[1] == 0 && a[2] == 0; };
 			if(mode == 2)
 			{
@@ -6570,11 +6645,16 @@ namespace openrayman::game
 					if(std::abs(by) > threshold)
 					{
 						float cs = std::cos(by), sn = std::sin(by);
+						// A type 1/2 transform has no rows yet: turn the unit axes at scale 1 and make
+						// it a rotation (3), or it would stay unturned with a zero scaled matrix.
+						const bool unrotated = m.u32(own) == 1 || m.u32(own) == 2;
+						if(unrotated) m.write<std::uint32_t>(own, 3);
 						for(int k = 0; k < 3; k++)
 						{
-							vec3 a = axis(own, k), scaled = read3(m, own + 0x34 + std::uint32_t(k) * 12);
+							vec3 a = unrotated ? vec3{ k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f } : axis(own, k);
+							vec3 scaled = read3(m, own + 0x34 + std::uint32_t(k) * 12);
 							vec3 turned{ a[0] * cs - a[1] * sn, a[0] * sn + a[1] * cs, a[2] };
-							float scale = length(scaled) / std::max(length(a), 1e-9f);
+							float scale = unrotated ? 1.0f : length(scaled) / std::max(length(a), 1e-9f);
 							write3(m, own + 0x10 + std::uint32_t(k) * 12, turned);
 							write3(m, own + 0x34 + std::uint32_t(k) * 12, { turned[0] * scale, turned[1] * scale, turned[2] * scale });
 						}
@@ -6634,7 +6714,21 @@ namespace openrayman::game
 			std::uint32_t self = c.vm.target(c.self, true);
 			value v;
 			next_arg(c, v);
-			std::uint32_t base = dynamics_base(c, self, 0x1E8);
+			std::uint32_t offset = 0;
+			switch(c.index)
+			{
+			case 263: offset = 0x10; break;
+			case 264: offset = 0x1C; break;
+			case 265: offset = 0x20; break;
+			case 266: offset = 0x14; break;
+			case 267: case 268: case 269: offset = 0x154 + (c.index - 267) * 4; break;
+			case 271: case 272: case 273: offset = 0x1DC + (c.index - 271) * 4; break;
+			case 275: offset = 0x160; break;
+			case 277: offset = 0x164; break;
+			case 293: case 294: case 295: offset = 0x168 + (c.index - 293) * 4; break;
+			}
+			// Ask only for the field written, so the basic-block ones (263..266) work on any block.
+			std::uint32_t base = dynamics_base(c, self, c.index == 274 ? 0x184 : std::max<std::uint32_t>(offset + 4, 0x10));
 			if(!base)
 				return c.args;
 			live_memory& m = c.vm.memory();
@@ -6646,19 +6740,6 @@ namespace openrayman::game
 			}
 			else
 			{
-				std::uint32_t offset = 0;
-				switch(c.index)
-				{
-				case 263: offset = 0x10; break;
-				case 264: offset = 0x1C; break;
-				case 265: offset = 0x20; break;
-				case 266: offset = 0x14; break;
-				case 267: case 268: case 269: offset = 0x154 + (c.index - 267) * 4; break;
-				case 271: case 272: case 273: offset = 0x1DC + (c.index - 271) * 4; break;
-				case 275: offset = 0x160; break;
-				case 277: offset = 0x164; break;
-				case 293: case 294: case 295: offset = 0x168 + (c.index - 293) * 4; break;
-				}
 				float f = c.index == 263 ? v.as_float() : v.component(0);
 				if(c.index == 266) f = std::tan(f * 0.017453292f);
 				if(offset) m.write<float>(base + offset, f);
@@ -6825,7 +6906,9 @@ namespace openrayman::game
 				{ 0xC, 0x40 }, { 0xC, 0x80000 },
 			};
 			std::uint32_t self = c.vm.target(c.self, true);
-			std::uint32_t base = dynamics_base(c, self, 0x208);
+			// Only 101 reads past the flag words (+0x1FC, a complex block's); the rest work on basic
+			// (0x154) and medium (0x1DC) blocks too, wherever in memory they sit.
+			std::uint32_t base = dynamics_base(c, self, c.index == 101 ? 0x208 : 0x10);
 			result = false;
 			if(!base)
 				return c.index == 101 ? c.vm.skip(c.args) : c.args;
@@ -7283,7 +7366,7 @@ namespace openrayman::game
 		vm.on_condition(109, graph_capability);
 		vm.on_condition(78, state_flag);
 		vm.on_condition(103, is_zero_vector);
-		vm.on_condition(67, in_behaviour);
+		vm.on_condition(67, ground_surface);
 		vm.on_condition(68, in_behaviour);
 		vm.on_condition(69, in_behaviour);
 		vm.on_condition(104, carried_by);
@@ -7314,7 +7397,6 @@ namespace openrayman::game
 			vm.on_function(i, [paths](call& c, value& out) { return make_graph_path(c, out, *paths); });
 		for(std::uint32_t i : { 126, 127, 128, 129, 130, 131, 132, 133, 137, 138 })
 			vm.on_function(i, [paths](call& c, value& out) { return graph_path_query(c, out, *paths); });
-		vm.on_function(181, blend_vectors);
 		for(std::uint32_t i : { 43, 44, 45, 46, 47, 48 })
 			vm.on_function(i, hit_points);
 		vm.on_function(10, distance);

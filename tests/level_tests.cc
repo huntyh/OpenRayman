@@ -1204,6 +1204,37 @@ TEST_CASE("direction angles with a zero direction and vector equality follow the
 	CHECK_FALSE(f.condition(4, { x, zero }));
 }
 
+TEST_CASE("condition 67 tests the ground's surface flags; 164 turns like 169; basic blocks answer flag tests")
+{
+	handler_fixture f;
+	// 67 (0x48A950 case 0x43): one mask argument against the contact report's ground material.
+	auto report = f.m.allocate(0x110), material = f.m.allocate(0x10), collide = f.m.allocate(4);
+	f.m.write(f.base + 0x150, report); f.m.write<std::uint32_t>(report + 4, 1);
+	f.m.write(report + 0x50, material); f.m.write(material + 0xC, collide);
+	f.m.write<std::uint16_t>(collide + 2, 0x0012);
+	CHECK(f.condition(67, { f.integer(0x10) }));
+	CHECK(f.condition(67, { f.integer(0x12) }));
+	CHECK_FALSE(f.condition(67, { f.integer(0x11) }));
+	f.m.write<std::uint32_t>(report + 4, 0); // an empty report
+	CHECK_FALSE(f.condition(67, { f.integer(0x10) }));
+
+	// 164 about local Y (0x46AB20's shared switch): X' = cos X + sin Z.
+	auto transform = f.m.allocate(0x58);
+	f.m.write(f.so + 0x24, transform);
+	game::set_global_placement(f.m, f.so, affine{});
+	f.procedure(164, { game::value::real(90) });
+	const auto t = f.m.u32(f.so + 0x24);
+	REQUIRE(t);
+	CHECK(f.m.f32(t + 0x10) == doctest::Approx(0).epsilon(1e-4));
+	CHECK(f.m.f32(t + 0x10 + 8) == doctest::Approx(1).epsilon(1e-4));
+
+	// A basic dynamics block (0x154) at the very end of the heap still answers flag tests (79..100).
+	auto basic = f.m.allocate(0x154);
+	f.m.write(f.dynamics, basic);
+	f.m.write<std::uint32_t>(basic + 8, 0x10);
+	CHECK(f.condition(85)); // dynamics +8 bit 0x10
+}
+
 TEST_CASE("script carrier survives missing collision geometry and detaches")
 {
 	handler_fixture f;
