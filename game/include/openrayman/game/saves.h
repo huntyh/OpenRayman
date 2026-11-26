@@ -43,6 +43,8 @@ namespace openrayman::game
 	};
 	// Autosave is chosen per save slot: autosave_SlotN.txt beside the slot folders (a save replaces
 	// the slot folder itself, so the choice lives next to it).
+	// A slot's name and completion (0..1000) from its slot.txt; "RAY" and 0 without one.
+	std::pair<std::string, unsigned> save_slot_label(const std::filesystem::path& folder, unsigned slot);
 	std::optional<bool> read_autosave(const std::filesystem::path& folder, unsigned slot);
 	bool write_autosave(const std::filesystem::path& folder, unsigned slot, bool enabled);
 	void forget_autosave(const std::filesystem::path& folder, unsigned slot);

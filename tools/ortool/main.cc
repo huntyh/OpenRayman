@@ -1725,6 +1725,7 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	if(save_slot)
 	{
 		saves->slot = save_slot;
+		std::tie(saves->name, saves->completion) = game::save_slot_label(vm.save_folder, save_slot);
 		first_visit = intro = false;
 	}
 	else if(name != "Menu" && name != "menu")

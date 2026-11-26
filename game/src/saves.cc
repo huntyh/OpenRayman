@@ -334,6 +334,11 @@ namespace openrayman::game
 		}
 	}
 
+	std::pair<std::string, unsigned> save_slot_label(const std::filesystem::path& folder, unsigned slot)
+	{
+		return slot_info(folder, slot);
+	}
+
 	std::optional<bool> read_autosave(const std::filesystem::path& folder, unsigned slot)
 	{
 		std::ifstream in(autosave_file(folder, slot));

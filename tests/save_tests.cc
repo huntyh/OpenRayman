@@ -163,6 +163,10 @@ TEST_CASE("save slot publication preserves other levels, clears a new game and r
 	game::write_save_slot(root, forbidden, 1, general, {{"Learn_30", {std::byte(1)}}}, "ABC", 300);
 	CHECK(save_file(root / "Slot1/Learn_10_0.sav").bytes == std::vector<std::byte>{std::byte(3)});
 	CHECK(save_file(root / "Slot1/Learn_30_0.sav").bytes == std::vector<std::byte>{std::byte(1)});
+	// --save and ORTOOL_SAVE take the slot's own label, so their next save keeps it (a --save run
+	// renamed the user's TES to the default RAY, 2026-11-27). No label file: "RAY", 0.
+	CHECK(game::save_slot_label(root, 1) == std::pair<std::string, unsigned>{"ABC", 300});
+	CHECK(game::save_slot_label(root, 9) == std::pair<std::string, unsigned>{"RAY", 0});
 	// The game has no slot limit of its own: a New Game with three used slots saves into slot 4
 	// (user, 2026-11-21). Only 0 and numbers past our bound are refused.
 	game::write_save_slot(root, forbidden, 4, general, {{"Menu", {}}}, "FOR", 0, true);

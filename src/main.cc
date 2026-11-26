@@ -2651,7 +2651,13 @@ namespace
 			}
 			a.vm->set_actors(a.thinkers);
 			a.registry = read_save_registry(files.memory, header, tree);
-			if(a.save_slot) a.saves->slot = a.save_slot;
+			if(a.save_slot)
+			{
+				// With its name and completion: a later save writes them back into the slot's label
+				// (the session's default "RAY" renamed the user's TES, 2026-11-27).
+				a.saves->slot = a.save_slot;
+				std::tie(a.saves->name, a.saves->completion) = openrayman::game::save_slot_label(openrayman::game::save_root(), a.save_slot);
+			}
 			if(a.autosave_option)
 			{
 				// --autosave on|off: that slot's choice (the --save slot, or slot 1).
