@@ -161,6 +161,9 @@ namespace openrayman::game
 			m.write<float>(t + 0x10 + k * 4, axes[k]);
 			m.write<float>(t + 0x34 + k * 4, axes[k]);
 		}
+		// An identity or position-only transform (1, 2) ignores its rows: make it a rotation.
+		if(const auto type = m.u32(t); type == 1 || type == 2)
+			m.write<std::uint32_t>(t, 3);
 	}
 
 	// Puts the main actor (`rayman`, a super object) where the level's intro leaves him, the game's

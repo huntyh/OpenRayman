@@ -870,9 +870,11 @@ static int cmd_pose(const fs::path& folder, const std::string& name)
 			float sx = std::sqrt(m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]);
 			float sy = std::sqrt(m[0][1] * m[0][1] + m[1][1] * m[1][1] + m[2][1] * m[2][1]);
 			float sz = std::sqrt(m[0][2] * m[0][2] + m[1][2] * m[1][2] + m[2][2] * m[2][2]);
-			float trace = m[0][0] / sx + m[1][1] / sy + m[2][2] / sz;
+			// A channel scaled to nothing has no rotation to show: divide by 1 there, not 0 (NaN).
+			const float dx = sx > 1e-9f ? sx : 1.0f, dy = sy > 1e-9f ? sy : 1.0f, dz = sz > 1e-9f ? sz : 1.0f;
+			float trace = m[0][0] / dx + m[1][1] / dy + m[2][2] / dz;
 			float angle = std::acos(std::clamp((trace - 1) / 2, -1.0f, 1.0f)) * 57.29578f;
-			float ax = m[2][1] / sy - m[1][2] / sz, ay = m[0][2] / sz - m[2][0] / sx, az = m[1][0] / sx - m[0][1] / sy;
+			float ax = m[2][1] / dy - m[1][2] / dz, ay = m[0][2] / dz - m[2][0] / dx, az = m[1][0] / dx - m[0][1] / dy;
 			float al = std::sqrt(ax * ax + ay * ay + az * az);
 			if(al > 0)
 				ax /= al, ay /= al, az /= al;
@@ -914,11 +916,20 @@ static int cmd_pose(const fs::path& folder, const std::string& name)
 	return EXIT_SUCCESS;
 }
 
+// A block written as "04/01" (module/block, hex). Anything shorter is an error, not a slice past
+// the end.
+static block_id parse_block(const std::string& block)
+{
+	if(block.size() < 5 || block[2] != '/')
+		throw std::runtime_error("a block is written like 04/01, not " + block);
+	return { std::uint8_t(std::stoul(block.substr(0, 2), nullptr, 16)), std::uint8_t(std::stoul(block.substr(3, 2), nullptr, 16)) };
+}
+
 static int cmd_peek(const fs::path& folder, const std::string& name, const std::string& block, const std::string& offset, const std::string& words)
 {
 	game_data game = require_game(folder);
 	memory_image memory = load_level_memory(game, name);
-	block_id id{ std::uint8_t(std::stoul(block.substr(0, 2), nullptr, 16)), std::uint8_t(std::stoul(block.substr(3, 2), nullptr, 16)) };
+	block_id id = parse_block(block);
 	const sna_block* found = memory.find(id);
 	if(!found)
 		throw format_error("no block " + block);
@@ -942,7 +953,7 @@ static int cmd_mesh(const fs::path& folder, const std::string& name, const std::
 {
 	game_data game = require_game(folder);
 	memory_image memory = load_level_memory(game, name);
-	block_id id{ std::uint8_t(std::stoul(block.substr(0, 2), nullptr, 16)), std::uint8_t(std::stoul(block.substr(3, 2), nullptr, 16)) };
+	block_id id = parse_block(block);
 	const sna_block* found = memory.find(id);
 	if(!found)
 		throw format_error("no block " + block);
@@ -1143,7 +1154,7 @@ static int cmd_refs(const fs::path& folder, const std::string& name, const std::
 {
 	game_data game = require_game(folder);
 	memory_image memory = load_level_memory(game, name);
-	block_id id{ std::uint8_t(std::stoul(block.substr(0, 2), nullptr, 16)), std::uint8_t(std::stoul(block.substr(3, 2), nullptr, 16)) };
+	block_id id = parse_block(block);
 	const sna_block* target = memory.find(id);
 	if(!target)
 		throw format_error("no block " + block);
@@ -1363,7 +1374,12 @@ static int cmd_lights(const fs::path& folder, const std::string& name, std::opti
 				std::vector<const light*> list;
 				for(std::size_t i : lights.sectors[*s].lights)
 					list.push_back(&lights.lights[i]);
-				vec3 n = v < placed.object.normals.size() ? placed.object.normals[v] : vec3{ 0, 0, 1 };
+				// The normal turned with the object, as the renderer bakes it (level_renderer.cc).
+				vec3 local = v < placed.object.normals.size() ? placed.object.normals[v] : vec3{ 0, 0, 1 };
+				vec3 origin = placed.world.apply({ 0, 0, 0 }), tip = placed.world.apply(local);
+				vec3 n{ tip[0] - origin[0], tip[1] - origin[1], tip[2] - origin[2] };
+				const float n_length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+				n = n_length > 1e-6f ? vec3{ n[0] / n_length, n[1] / n_length, n[2] / n_length } : vec3{};
 				rgba sum = light_at(list, light_target::scenery, p, n);
 				std::cout << std::format("vertex node {} ({:.2f},{:.2f},{:.2f}) d {:.2f} sector {} normal ({:.2f},{:.2f},{:.2f}) light {:.2f},{:.2f},{:.2f},{:.2f}\n",
 					placed.node, p[0], p[1], p[2], d, *s, n[0], n[1], n[2], sum[0], sum[1], sum[2], sum[3]);
@@ -1424,7 +1440,7 @@ static memory_location parse_actor_address(const memory_image& memory, const std
 		throw format_error("an actor address is written block+offset, e.g. 04/01+1660");
 	const std::string block = text.substr(0, plus);
 	const std::string offset = text.substr(plus + 1);
-	block_id id{ std::uint8_t(std::stoul(block.substr(0, 2), nullptr, 16)), std::uint8_t(std::stoul(block.substr(3, 2), nullptr, 16)) };
+	block_id id = parse_block(block);
 	const sna_block* found = memory.find(id);
 	if(!found)
 		throw format_error("no block " + block);
@@ -1517,7 +1533,8 @@ static int cmd_brain(const fs::path& folder, const std::string& name, std::optio
 					if(b.schedule)
 						count(*b.schedule);
 				}
-			if(show_usage)
+			// Macros too for coverage: a handler only a macro calls is still missing.
+			if(show_usage || show_coverage)
 				for(const macro& subroutine : m.macros)
 					count(subroutine.body);
 		}
@@ -1835,8 +1852,14 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 		std::cout << std::format("camera trace: super object 0x{:X}, camera object 0x{:X}\n", camera_super, camera_object);
 	// With a node: what its brain is, every change of its state, behaviour and reflex by tick, and
 	// every scalar variable that changes (its own, and the main actor's while it is another actor).
+	if(trace && *trace >= tree.nodes().size())
+	{
+		std::cerr << std::format("node {} doesn't exist (the level has {})\n", *trace, tree.nodes().size());
+		return 1;
+	}
 	std::uint32_t traced_super = trace ? tree.node(*trace).at.address() : 0;
-	std::uint32_t traced = trace ? tree.node(*trace).data->address() : 0; // its actor
+	const auto& traced_data = trace ? tree.node(*trace).data : std::optional<memory_location>{};
+	std::uint32_t traced = traced_data ? traced_data->address() : 0; // its actor (none for a non-actor node)
 	if(traced)
 	{
 		std::uint32_t brain = memory.contains(traced + 0xC, 4) ? memory.u32(traced + 0xC) : 0;
@@ -2089,16 +2112,10 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 			// position into the first seconds of the reproduction.
 			vm.camera_motion().tracked_target = 0;
 			const auto* place_at = &placed->second;
-			std::uint32_t t = memory.u32(main_actor + 0x24);
-			for(std::uint32_t k = 0; k < 3; k++)
-				memory.write<float>(t + 4 + k * 4, (*place_at)[k]);
+			const float at[3] = { (*place_at)[0], (*place_at)[1], (*place_at)[2] };
 			const float fx = std::cos((*place_at)[3] * 0.01745329f), fy = std::sin((*place_at)[3] * 0.01745329f);
 			const float axes[9] = { -fy, fx, 0, -fx, -fy, 0, 0, 0, 1 }; // X, Y (his back), Z
-			for(std::uint32_t k = 0; k < 9; k++)
-			{
-				memory.write<float>(t + 0x10 + k * 4, axes[k]);
-				memory.write<float>(t + 0x34 + k * 4, axes[k]);
-			}
+			game::write_transform(memory, main_actor, at, axes); // also makes a type 1/2 a rotation
 			std::cout << std::format("tick {:>4}: main actor placed at {:.2f} {:.2f} {:.2f}\n", f, (*place_at)[0], (*place_at)[1], (*place_at)[2]);
 		}
 		// A key held in several spans is down in any of them.

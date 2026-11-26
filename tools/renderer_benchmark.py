@@ -61,7 +61,10 @@ def main():
         env['OPENRAYMAN_SAVE_DIR'] = str(session / 'saves')
         env['OPENRAYMAN_DRAW_BASELINE'] = '1' if args.phase == 'baseline' else '0'
         env['OPENRAYMAN_BENCHMARK_FRAMES'] = '1' if args.phase == 'reference' else str(args.frames)
-        for key in ['OPENRAYMAN_ALL_SECTORS', 'OPENRAYMAN_NO_CULL', 'OPENRAYMAN_HIDE_TEXTURES']:
+        # No OPENRAYMAN_* switch from the shell (renderer, visual improvements, ...) may change a run,
+        # as in renderer_baseline.py; the ones a run needs are set here and from `switches`.
+        for key in [k for k in env if k.upper().startswith('OPENRAYMAN_') and k not in (
+                'OPENRAYMAN_SAVE_DIR', 'OPENRAYMAN_DRAW_BASELINE', 'OPENRAYMAN_BENCHMARK_FRAMES')]:
             env.pop(key, None)
         env.update(switches)
         prefix = out / f'{args.phase}-{name}'
@@ -101,9 +104,9 @@ def main():
             profile = list(csv.DictReader(Path(str(prefix) + '-profile.csv').open()))
             # Exclude the report containing startup work when another full report is available.
             profile = profile[1:] or profile
-            entry['profile'] = {key: sum(float(r[key]) * int(r['frames']) for r in profile) /
-                               sum(int(r['frames']) for r in profile)
-                               for key in ['draw ms', 'gpu ms']} if profile else {}
+            frames = sum(int(r['frames']) for r in profile)
+            entry['profile'] = {key: sum(float(r[key]) * int(r['frames']) for r in profile) / frames
+                               for key in ['draw ms', 'gpu ms']} if profile and frames else {}
         results = [r for r in results if r['view'] != name]
         results.append(entry)
         print(args.phase, name, {k: v for k, v in entry.items() if k not in ['command', 'switches', 'passes']}, flush=True)

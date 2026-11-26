@@ -539,7 +539,11 @@ class recorder:
 		m = self.m
 		if "actors" not in self.files:
 			return
-		for i, so in enumerate(actors_of(m, dynamic_world(m))):
+		# The active world's actors in file order, then the ones that start asleep in the inactive
+		# world (0x40B620 wakes them later; their changes belong in actors.txt too).
+		found = actors_of(m, dynamic_world(m))
+		found += [so for so in actors_of(m, m.u32(INACTIVE_WORLD)) if so not in found]
+		for i, so in enumerate(found):
 			state = self.actor_state(so)
 			if state is None:
 				continue
@@ -671,6 +675,7 @@ def main():
 	finally:
 		if meter:
 			meter.stop()
+			meter.join(timeout=2)  # its last block (50 ms) must land before audio.txt closes
 		r.say("session", "stopped")
 		r.close()
 

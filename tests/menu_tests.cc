@@ -99,6 +99,7 @@ TEST_CASE("real data: Name Back delivers Esc without saving and main menu has no
 	}
 	CHECK(seen); CHECK_FALSE(game::menu_name_screen(vm,controller)); CHECK_FALSE(back.active);
 	CHECK(session->slot==0); CHECK_FALSE(std::filesystem::exists(root/"Slot1"));
+	std::error_code ignored; std::filesystem::remove_all(root, ignored); // as the other tests here do
 	}
 }
 

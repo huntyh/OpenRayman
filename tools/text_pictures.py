@@ -68,11 +68,15 @@ def render(folder, exe, only):
         if lines:
             with open(os.path.join(out, f'{name}_{size}.txt'), 'w', encoding='utf-8') as log:
                 log.write('\n'.join(lines) + '\n')
-        print(('ok   ' if os.path.exists(picture) else 'FAIL ') + picture, flush=True)
+        # A picture from an engine that then failed is not to be trusted either.
+        good = os.path.exists(picture) and run.returncode == 0
+        note = '' if run.returncode == 0 else f' (engine exit {run.returncode})'
+        print(('ok   ' if good else 'FAIL ') + picture + note, flush=True)
+        return good
 
     jobs = [(name, size) for name in SCENES if not only or name in only for size in SIZES]
     with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(one, jobs))
+        return all(list(pool.map(one, jobs)))
 
 
 def sheet(first, second, only):
@@ -134,6 +138,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     only = set(filter(None, args.only.split(',')))
     if args.what == 'render':
-        render(args.folders[0], args.exe, only)
+        if not render(args.folders[0], args.exe, only):
+            sys.exit(1)
     else:
         sheet(args.folders[0], args.folders[1] if len(args.folders) > 1 else args.folders[0], only)

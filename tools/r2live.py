@@ -478,7 +478,9 @@ def watch_animation_parts(m, animation, say):
 					at = m.f32s(placed + 4, 3) if placed else (float("nan"),) * 3
 					say(f"t {clock:>9}: actor {so:X} at {fmt(at)} animation {animation} frame {frame}")
 					parts = m.u32(data + 0x90)
-					for index in range(128):
+					# Only the actor's own parts (count at +0x94): past them lies other data.
+					count = min(m.u32(data + 0x94) & 0xFFFF, 128) if parts else 0
+					for index in range(count):
 						part = m.u32(parts + index * 0x14) if parts else 0
 						local = m.u32(part + 0x20) if part else 0
 						world = m.u32(part + 0x24) if part else 0
