@@ -82,6 +82,7 @@ namespace openrayman
 		void set_level_star_floor(const glm::vec2& value) const override;
 		void set_level_swirl(const glm::vec2& value) const override;
 		void set_level_twinkle(float value) const override;
+		void set_scene_hdr(bool on) const override;
 		void set_level_uv_offset(const glm::vec2& value) const override;
 		void set_level_view_projection(const glm::mat4& value) const override;
 		void set_level_well(const glm::vec4& value) const override;

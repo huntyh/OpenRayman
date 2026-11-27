@@ -310,7 +310,7 @@ namespace openrayman
 		VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
 		int requested_samples{};
 		bool scene_active{};
-		bool hdr_requested{}, hdr_active{}, hdr_ready{}; // hdr_ready: this frame's float image is in attachment layout
+		bool hdr_env{}, hdr_requested{}, hdr_active{}, hdr_ready{}; // hdr_ready: this frame's float image is in attachment layout
 		int hdr_sample_request = -1;
 		VkRenderPass hdr_pass{};
 		VkSampleCountFlagBits hdr_samples = VK_SAMPLE_COUNT_1_BIT;
@@ -1702,6 +1702,7 @@ namespace openrayman
 	{
 		m->vsync = mode;
 		const char* hdr = SDL_getenv("OPENRAYMAN_HDR");
+		m->hdr_env = hdr != nullptr; // set: it decides, whatever Visual improvements says
 		m->hdr_requested = hdr && std::string_view(hdr) == "1";
 		m->init(title, width, height);
 		const auto size = drawable_size();
@@ -1710,6 +1711,18 @@ namespace openrayman
 	}
 
 	SDL_Window* vulkan_device::window() const { return m->window; }
+
+	void vulkan_device::set_scene_hdr(bool on) const
+	{
+		if(m->hdr_env || m->hdr_requested == on) return;
+		m->hdr_requested = on;
+		if(!on && m->hdr_pass)
+		{
+			check(m->vk.DeviceWaitIdle(m->device), "wait for Vulkan HDR targets");
+			m->release_hdr();
+		}
+		m->hdr_sample_request = -1; // on: begin_frame builds the float targets for the next level frame
+	}
 
 	void vulkan_device::set_vsync(vsync_mode mode) const
 	{

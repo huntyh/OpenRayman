@@ -2339,6 +2339,7 @@ namespace
 						vm.visual_improvements = a.options.visual_improvements;
 						vm.particles().richer_water = a.options.visual_improvements;
 						a.level->set_visual_improvements(a.game->game_dsb().levels[a.level_index], a.options.visual_improvements);
+						a.device->set_scene_hdr(a.options.visual_improvements);
 					}
 				}
 				vm.play_sound(key < 4 ? game::menu_move_sound : game::menu_confirm_sound, 0, 119, -1);
@@ -3916,6 +3917,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 		a->options.fullscreen = 0; SDL_SetWindowFullscreen(a->window(), false);
 	}
 	a->device->set_vsync(a->vsync);
+	a->device->set_scene_hdr(a->options.visual_improvements);
 	if(const char* log = std::getenv("OPENRAYMAN_PROFILE"))
 	{
 		a->profile_log.open(fs::path(reinterpret_cast<const char8_t*>(log)));

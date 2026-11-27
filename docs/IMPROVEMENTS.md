@@ -12,7 +12,8 @@ of them off may come later.
 Options → Graphics → **Visual improvements** controls smooth motion at high refresh rates, the
 pause swirl centre, the star well and lake, the Hall of Doors waterfall, the jail backdrops, the
 distant cloud skies, the soft cloud flashes, the oxygen Lum pickup sparkles and the drops and foam
-when running in water. The setting defaults to On and is saved in `openrayman.cfg`. Set
+when running in water, and on Vulkan the float scene with its tone-mapped glows (bright
+additive glows get a soft shoulder instead of clipping; `OPENRAYMAN_HDR=0`/`1` overrides it). The setting defaults to On and is saved in `openrayman.cfg`. Set
 `OPENRAYMAN_VISUAL_IMPROVEMENTS=0` or `1` to override the saved setting at startup. Individual
 renderer environment overrides still apply.
 

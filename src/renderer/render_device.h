@@ -31,6 +31,9 @@ namespace openrayman
 		virtual ~render_device() = default;
 		virtual SDL_Window* window() const = 0;
 		virtual void set_vsync(vsync_mode mode) const = 0;
+		// Vulkan only: draw the level into a float scene and tone-map it (bright glows get a soft
+		// shoulder instead of clipping). Follows Visual improvements; OPENRAYMAN_HDR=0/1 overrides it.
+		virtual void set_scene_hdr(bool) const {}
 		virtual void prepare_shader(shader_id shader) = 0;
 		virtual void use_shader(shader_id shader) = 0;
 		virtual pipeline_handle create_pipeline(const pipeline_desc& desc) = 0;
