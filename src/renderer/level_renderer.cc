@@ -2056,32 +2056,6 @@ namespace openrayman
 					bounds.x = 0, bounds.z = 1;
 				if(v <= 1)
 					bounds.y = 0, bounds.w = 1;
-				if(p->flat && p->water_mask.size() == std::size_t(water_mask_size * water_mask_size))
-				{
-					// Ours: a grid of cells, each corner faded by whether water lies under it.
-					constexpr int n = water_mask_size;
-					auto corner = [&](int i, int j) {
-						const float s = float(i) / (n - 1), t = float(j) / (n - 1);
-						return vertex{ p->center + x * (2 * s - 1) + y * (2 * t - 1), { u * s, v * (1 - t) }, lit, bounds };
-					};
-					for(int j = 0; j + 1 < n; j++)
-						for(int i = 0; i + 1 < n; i++)
-						{
-							const float w00 = p->water_mask[j * n + i], w10 = p->water_mask[j * n + i + 1];
-							const float w01 = p->water_mask[(j + 1) * n + i], w11 = p->water_mask[(j + 1) * n + i + 1];
-							if(w00 + w10 + w01 + w11 <= 0)
-								continue;
-							append_particle(*p, m, { corner(i, j), corner(i, j + 1), corner(i + 1, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1) });
-							const float weights[6] = { w00, w01, w10, w10, w01, w11 };
-							for(int k = 0; k < 6; k++)
-							{
-								vertex& q = quads[quads.size() - 6 + k];
-								if(m.mode == blend::additive) q.color *= weights[k];
-								else q.color.a *= weights[k];
-							}
-						}
-					continue;
-				}
 				vertex bl{ p->center - x - y, { 0, v }, lit, bounds }, br{ p->center + x - y, { u, v }, lit, bounds };
 				vertex tl{ p->center - x + y, { 0, 0 }, lit, bounds }, tr{ p->center + x + y, { u, 0 }, lit, bounds };
 				append_particle(*p, m, { bl, tl, br, br, tl, tr });

@@ -2149,37 +2149,6 @@ namespace
 					drawn.end = glm::vec3(p.end[0], p.end[1], p.end[2] + lift);
 					drawn.segment = true;
 				}
-				// Ours (Visual improvements): a flat particle lying on water (a ripple, a landing
-				// ring, a foot ring) fades out over ground with no water under it, so a growing ring
-				// stops at the stream's edge instead of spreading over a low bank (user, 2026-11-28).
-				if(flat && !segment && a.options.visual_improvements)
-				{
-					const auto& world = a.vm->world();
-					// Water under the point and no ground above the surface there: the water's
-					// collision plane runs on under the banks (Learn_10's stream), so the bank's own
-					// ground rising over the water is what ends the ring.
-					auto wet = [&](float x, float y) {
-						return world.water_at(x, y, at[2] + 0.5f, at[2] - 0.5f).has_value()
-							&& !world.floor_at(x, y, at[2] + 3.0f, at[2] + 0.05f).has_value();
-					};
-					if(wet(at[0], at[1]))
-					{
-						constexpr int n = level_renderer::water_mask_size;
-						const float hx = p.size, hy = p.flags ? p.height : p.size;
-						drawn.water_mask.resize(n * n);
-						bool all = true;
-						for(int j = 0; j < n; j++)
-							for(int i = 0; i < n; i++)
-							{
-								const float sx = 2.0f * i / (n - 1) - 1, sy = 2.0f * j / (n - 1) - 1;
-								const bool w = wet(at[0] + sx * hx, at[1] + sy * hy);
-								drawn.water_mask[j * n + i] = w ? 1.0f : 0.0f;
-								all = all && w;
-							}
-						if(all)
-							drawn.water_mask.clear(); // all on water: one quad as before
-					}
-				}
 				const std::uint32_t mode = p.flags & 0xF0000000;
 				if(mode == 0x20000000)
 				{
