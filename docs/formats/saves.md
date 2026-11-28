@@ -292,6 +292,15 @@ for Load (case 0x5B → `0x410F20`), Delete (case 0x5C → `0x410FF0`, `0x4083D0
     script's own `(count − 1) / 5` back: without that, Load was stuck on one page after a visit to
     Delete (user, 2026-11-26). A slot without `slot.txt` (saves from before it existed) is listed
     as "RAY" 0%.
+  - *Improvement (2026-11-28, user):* the Delete list shows **every** save, newest first, the
+    newest one's name in yellow (`/o400:` before it). While the Menu controller's var55 is 4 (the
+    Delete list), functions 92 and 215–217 read a position p ≥ 2 as save p − 1, and 265 counts one
+    more save, so the script's rows 2..6 show saves 1..5 and the oldest still fits. The script
+    builds the list's rows from var25 without counting again on the tick Delete is chosen (behaviour
+    11, the main menu with saves) and after a page flip or a delete, so `menu_back_entry::update`
+    keeps var25 at saves + 1 while Delete is highlighted on the main menu or the list is in use, and
+    puts the plain count back after (on the main menu only the highlighted entry decides, since
+    var55 stays 4 after leaving Delete). The last page is (saves − 1) / 5, as Load's.
   - Found from the user's log line `slot 7 … row 1, page 1`, and checked against the decompile of
     the routines named above.
 

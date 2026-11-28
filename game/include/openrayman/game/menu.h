@@ -23,5 +23,6 @@ namespace openrayman::game
 		bool hold_until_released = false;
 		bool hint_visible = false;
 		bool delete_pages_lowered = false; // the Delete list lowered the last page (var30): restore it after
+		bool delete_count_raised = false;  // the Delete list counts one save more (var25): restore it after
 	};
 }

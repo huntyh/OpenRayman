@@ -243,10 +243,10 @@ TEST_CASE("real data: Delete removes the chosen save among six, with one loaded"
 	std::filesystem::remove_all(root);
 }
 
-TEST_CASE("real data: with six saves the Delete list has no extra page past the last save")
+TEST_CASE("real data: with five saves the Delete list has no extra page past the last save")
 {
 	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
-	for(unsigned count : {6u, 7u}) {
+	for(unsigned count : {5u, 6u}) {
 	INFO(count," saves");
 	auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
 	game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
@@ -275,9 +275,9 @@ TEST_CASE("real data: with six saves the Delete list has no extra page past the 
 		game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
 	}
 	CHECK(listed>0);
-	CHECK(max_page==(count==6 ? 0 : 1)); // positions 2..6 fit on the first page; a 7th save needs a second
-	CHECK(load_last_page==1); // six or seven saves: two Load pages
-	CHECK(load_max_page==1);
+	CHECK(max_page==(count==5 ? 0 : 1)); // every save is listed (ours): five fit on the first page, a 6th needs a second
+	CHECK(load_last_page==(count==5 ? 0 : 1)); // Load pages as before after a visit to Delete
+	CHECK(load_max_page==(count==5 ? 0 : 1));
 	std::filesystem::remove_all(root);
 	}
 }
@@ -297,4 +297,36 @@ TEST_CASE("real data: the controller's A turns dialogue pages only while asked, 
 	CHECK(counter(21)==1);  // and turns the page
 	keys.set_extra_button(21,0,11,false); keys.step();
 	CHECK(counter(21)<0);
+}
+
+TEST_CASE("real data: the Delete list shows every save, the newest first in yellow")
+{
+	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+	auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
+	game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
+	game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
+	auto root=std::filesystem::temp_directory_path()/("openrayman-delete-all-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
+	const char* names[]={"RAY","AAA","8AA","9AA","TES"};
+	for(unsigned i=0;i<5;++i) game::write_save_slot(root,*dir,i+1,{}, {}, names[i],0);
+	// Newest first: make the slots' file times differ (TES newest, RAY oldest).
+	const auto now=std::filesystem::file_time_type::clock::now();
+	for(unsigned i=0;i<5;++i) std::filesystem::last_write_time(root/("Slot"+std::to_string(i+1))/"General.sav",now-std::chrono::minutes(10-i));
+	auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
+	std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
+	vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); const auto controller=tree.node(6).at.address();
+	game::menu_back_entry back; game::install_menu_back_routing(vm,keys,controller);
+	vm.before_think=[&](std::uint32_t actor) {return actor==controller && back.update(vm,keys,controller);};
+	std::vector<std::string> rows;
+	for(int tick=0;tick<1000;++tick) {
+		if(tick==550) { REQUIRE(game::script_menu_entry(vm,controller,2,false)); game::select_script_menu_entry(vm,controller,2,false); }
+		if(tick==900)
+			for(std::size_t s=1;s<=5;++s) rows.push_back(vm.screen_text().at(s).used ? vm.screen_text().at(s).text : std::string());
+		keys.set_key(0x1c, tick==240 || tick==600); keys.step();
+		game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
+	}
+	REQUIRE(rows.size()==5);
+	CHECK(rows[0].starts_with("/C:/o400:TES/o200:")); // the newest, its name in yellow
+	CHECK(rows[1].starts_with("/C:9AA/o200:"));
+	CHECK(rows[4].starts_with("/C:RAY/o200:"));        // and the oldest still fits
+	std::filesystem::remove_all(root);
 }

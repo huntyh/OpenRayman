@@ -54,16 +54,36 @@ namespace openrayman::game
 		const bool up_pressed = up && !up_down, down_pressed = down && !down_down;
 		up_down = up; down_down = down;
 		if(current != behaviour) { selected = false; behaviour = current; }
-		// Ours: the Delete lists show positions 2.. five a page, but count their pages as (saves - 1) / 5
-		// like the Load list, so with 6, 11, ... saves the last page holds only a position past the end
-		// (the user's phantom "RAY", 2026-11-25). Keep the last page to (saves - 2) / 5.
+		// Ours: the Delete lists show every save (saves.cc, on_delete_list), five a page. The script
+		// counts their pages from the save count, which reads one more there, so with 5, 10, ... saves
+		// the last page would hold only a position past the end (the user's phantom "RAY",
+		// 2026-11-25). Keep the last page to (saves - 1) / 5, as Load's.
 		// The Load list reads the same var30 without setting it again, so leaving Delete puts back
 		// the script's own count, (saves - 1) / 5 (the user's Load list stuck on one page, 2026-11-26).
 		const bool deleting = current == list + 13 * 12 || current == list + 14 * 12;
+		// The rows' own test, whether the save count reaches a row's position, reads var25, which the
+		// script counts only when it opens a list (function 265 adds the one there). After a page flip
+		// or a delete it reuses the old count: keep var25 one more while the Delete list is in use
+		// (var55 4), and the plain count after.
+		if(!vm.save_folder.empty())
+		{
+			// The list is built on the tick Delete is chosen, from the count the main menu holds: so
+			// raise it while Delete is the highlighted main-menu entry too (behaviour 11 with saves,
+			// 1/2 before; row 2 of its six). On the main menu only the highlighted entry counts: var55
+			// stays 4 after leaving Delete, and Load opened from there must see the plain count.
+			const bool main_menu = (current == list + 1 * 12 || current == list + 2 * 12 || current == list + 11 * 12) && vm.get_variable(controller, 21).as_int() == 6;
+			const bool delete_mode = main_menu ? vm.get_variable(controller, 17).as_int() == 2 : vm.get_variable(controller, 55).as_int() == 4;
+			if(delete_mode || delete_count_raised)
+			{
+				const int saves = int(save_order(vm.save_folder).size());
+				vm.set_variable(controller, 25, value::integer(delete_mode && saves > 0 ? saves + 1 : saves));
+				delete_count_raised = delete_mode;
+			}
+		}
 		if(deleting && vm.get_variable(controller, 55).as_int() == 4 && !vm.save_folder.empty())
 		{
 			const int saves = int(save_order(vm.save_folder).size());
-			const int last_page = saves >= 2 ? (saves - 2) / 5 : 0;
+			const int last_page = saves >= 1 ? (saves - 1) / 5 : 0;
 			if(vm.get_variable(controller, 30).as_int() > last_page)
 			{
 				vm.set_variable(controller, 30, value::integer(last_page));

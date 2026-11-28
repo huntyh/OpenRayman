@@ -217,6 +217,19 @@ namespace openrayman::game
 			return position >= 1 && position <= int(order.size()) ? order[std::size_t(position - 1)] : 0;
 		}
 
+		// Ours (user, 2026-11-28): the Menu's Delete list shows every save, the newest first and
+		// its name in yellow. The game's Delete list starts at list position 2 (the newest save,
+		// normally the one being played, is never offered): its rows ask for positions 2.. and it
+		// counts one save fewer. While the Menu controller is on that list (its var55 is 4), the
+		// list functions read position p as save p - 1 and the save count (265) as one more, so
+		// the same rows show saves 1.. and the oldest still fits.
+		bool on_delete_list(const interpreter& vm, std::uint32_t self, bool menu)
+		{
+			if(!menu) return false;
+			try { return vm.get_variable(self, 55).as_int() == 4; }
+			catch(const std::exception&) { return false; }
+		}
+
 		// A slot's list position (from 1), or 0 when it holds no save.
 		int position_of(const std::filesystem::path& root, unsigned slot)
 		{
@@ -436,6 +449,7 @@ namespace openrayman::game
 		auto registry = read_save_registry(files.memory, header, tree);
 		auto level = files.name;
 		auto root = std::filesystem::path(vm.save_folder);
+		const bool menu = std::ranges::equal(level, std::string_view("Menu"), [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
 		// The autosave choice of the slot being played (reloaded when the slot changes).
 		auto settings = [=] {
 			if(session->slot && session->settings_slot != session->slot)
@@ -665,7 +679,8 @@ namespace openrayman::game
 			// user 2026-11-25). 0 still means the first slot.
 			// A list position (0x410FF0 maps it through 0x4081D0; the Delete lists start at position 2,
 			// so the newest save is never offered). 0 means the first.
-			const int asked = arg.as_int();
+			int asked = arg.as_int();
+			if(asked >= 2 && on_delete_list(c.vm, c.self, menu)) asked--; // ours: every save is on the list
 			const unsigned slot = asked < 0 ? 0 : slot_at(root, asked ? asked : 1); // a negative argument names nothing
 			out = value::integer(0);
 			if(slot < 1 || slot > max_save_slots) return c.args;
@@ -783,6 +798,22 @@ namespace openrayman::game
 			session->completion = unsigned(std::clamp(completion.as_int(), 0, 1000));
 			return c.args;
 		});
+		// 265 (0x47AD30): how many saves there are; on the Delete list one more (ours, see
+		// on_delete_list), so its rows reach the oldest save.
+		vm.on_function(265, [=](call& c, value& out) {
+			value unused; c.args = c.vm.eval(c.self, c.args, unused);
+			std::int32_t n = 0;
+			std::error_code error;
+			if(!c.vm.save_folder.empty())
+				for(const auto& entry : std::filesystem::directory_iterator(c.vm.save_folder, error))
+				{
+					const std::string name = entry.path().filename().string();
+					if(entry.is_directory(error) && name.size() >= 4 && name.compare(0, 4, "Slot") == 0) n++;
+				}
+			if(n > 0 && on_delete_list(c.vm, c.self, menu)) n++;
+			out = value::integer(n);
+			return c.args;
+		});
 		// 215..217: 0x478E10. Text returned via a fixed-size per-query buffer.
 		// One buffer each, so a script that uses two of them in one expression gets both texts.
 		for(unsigned index : {215u, 216u, 217u})
@@ -790,13 +821,15 @@ namespace openrayman::game
 				value arg; c.args = c.vm.eval(c.self, c.args, arg);
 				// A list position; 0 is the active save. Past the end of the list the text stays empty
 				// (it used to fall back to "RAY", a phantom save on the Delete list's extra page).
-				const int position = arg.as_int();
+				int position = arg.as_int();
+				const bool deleting = position >= 2 && on_delete_list(c.vm, c.self, menu);
+				if(deleting) position--; // ours: every save is on the list
 				unsigned slot = position ? slot_at(root, position) : (session->slot ? session->slot : 1);
 				std::string text;
 				if(slot && slot <= max_save_slots)
 				{
 					auto [name, completion] = slot_info(root, slot);
-					if(index == 216) text = name;
+					if(index == 216) text = deleting && position == 1 ? "/o400:" + name : name; // the newest, in yellow
 					else if(index == 217)
 					{
 						// 0x478E10 case 0xD9: the five characters after the name in the slot's label,
