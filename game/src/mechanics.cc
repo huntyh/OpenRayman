@@ -2381,6 +2381,12 @@ namespace openrayman::game
 			m.write<std::uint32_t>(wall + slot_own, on_wall && !zones.empty() ? zones.front().material : 0);
 			m.write<std::uint32_t>(wall + slot_material, on_wall ? wall_contact.material : 0);
 			m.write<std::uint32_t>(wall + 0x24, on_wall ? wall_contact.actor : 0);
+			// 0x43F510: a wall contact also becomes the normal a wall hold starts from (+0x1CC),
+			// when base +0xC has bit 2, not only the hold itself. Without it the first grab of a
+			// vine searched along the last hold's normal, missed, and dropped him (condition 80):
+			// he hung in the air re-grabbing for half a second (Learn_31, #166, F10 2026-11-28).
+			if(on_wall && (m.u32(b + 0xC) & 2))
+				write_vec(m, b + 0x1CC, wall_contact.normal);
 			std::uint32_t entry = block + slots_at + water_slot * slot_size;
 			const vec water_point = { target[0], target[1], water ? water->height : 0.0f };
 			write_vec(m, entry + slot_normal, water ? water->normal : vec{});
