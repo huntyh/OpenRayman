@@ -54,3 +54,32 @@ TEST_CASE("Landing rumble only starts above the downward speed threshold")
 	CHECK(event->moment == rumble_moment::landing);
 	CHECK(event->intensity == doctest::Approx(0.5f));
 }
+
+TEST_CASE("Cutscene rumble cues match the map, the actor and the sound")
+{
+	auto moment = [](std::string_view level, int node, std::uint32_t event) {
+		auto e = cutscene_rumble(level, node, event);
+		return e ? int(e->moment) : -1;
+	};
+	CHECK(moment("Jail_20", 12, 0x014A0000) == int(rumble_moment::imbue));
+	CHECK(moment("jail_20", 12, 0x014A0000) == int(rumble_moment::imbue));
+	CHECK(moment("Jail_20", 9, 0x00E10000) == int(rumble_moment::impact));
+	CHECK(moment("Learn_10", 38, 0x00650000) == int(rumble_moment::impact));
+	// The same BOING from another Jail_20 actor (node 5, an earlier scene) stays quiet,
+	// as do the cues' sounds on other maps.
+	CHECK(moment("Jail_20", 5, 0x00E10000) == -1);
+	CHECK(moment("Learn_30", 38, 0x00650000) == -1);
+	CHECK(moment("Jail_20", 12, 0x014A0002) == -1);
+	CHECK(scaled_rumble(rumble_moment::imbue, 10).milliseconds == 1500);
+	CHECK(scaled_rumble(rumble_moment::impact, 10).milliseconds == 260);
+}
+
+TEST_CASE("The slide pulse is light, short and gives way to everything else")
+{
+	const auto slide = scaled_rumble(rumble_moment::slide, 10);
+	CHECK(slide.milliseconds < 100);
+	CHECK(slide.low < scaled_rumble(rumble_moment::landing, 10).low);
+	CHECK(slide_pulse_ticks >= 20);
+	for(auto other : {rumble_moment::hit, rumble_moment::death, rumble_moment::landing, rumble_moment::cage, rumble_moment::imbue, rumble_moment::impact})
+		CHECK(rumble_priority(rumble_moment::slide) < rumble_priority(other));
+}

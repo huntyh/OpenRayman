@@ -1,12 +1,13 @@
 #pragma once
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 namespace openrayman::game
 {
 	class interpreter;
 
-	enum class rumble_moment { hit, death, landing, cage };
+	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide };
 	struct rumble_effect { std::uint16_t low, high; std::uint32_t milliseconds; };
 	rumble_effect scaled_rumble(rumble_moment moment, int strength, float intensity = 1.0f);
 	int rumble_priority(rumble_moment moment);
@@ -20,9 +21,19 @@ namespace openrayman::game
 		int health = 0;
 		bool dying = false;
 		int cages_freed_total = 0, cages_freed_chapter = 0;
+		bool sliding = false; // Fix Rayman's slide (behaviour 38) with his feet on the ground
 	};
+
+	// A slide pulses lightly at this interval instead of buzzing the whole way (user, 2026-11-28:
+	// a constant rumble drains pad batteries).
+	inline constexpr int slide_pulse_ticks = 30;
 
 	struct rumble_event { rumble_moment moment; float intensity = 1.0f; };
 	rumble_sample sample_rumble(interpreter& vm, std::uint32_t rayman, std::uint32_t world);
 	std::optional<rumble_event> detect_rumble(rumble_sample before, rumble_sample after, float landing_speed);
+
+	// Cutscene moments the user picked from F10 recordings (card 102, 2026-11-28): the map, the
+	// actor (its node, as recordings number it) and the sound it starts. The node keeps a sound the
+	// map also plays elsewhere (Jail_20's BOING25 from node 5) quiet.
+	std::optional<rumble_event> cutscene_rumble(std::string_view level, int node, std::uint32_t sound_event);
 }

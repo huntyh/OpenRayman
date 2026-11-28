@@ -14,7 +14,28 @@ namespace openrayman::game
 			preset{{65535, 60000, 600}, 4}, // death
 			preset{{18000, 10000, 120}, 1}, // landing
 			preset{{40000, 32000, 300}, 3}, // cage
+			preset{{60000, 52000, 1500}, 4}, // imbue: a long strong pulse, most of loomglo2.wav (2.3 s)
+			preset{{62000, 56000, 260}, 3}, // impact: short and strong (BOING25 0.56 s, TOMBE3 0.43 s)
+			preset{{14000, 6000, 70}, 0}, // slide: a light tap every slide_pulse_ticks; anything else wins
 		};
+
+		struct cue { std::string_view level; int node; std::uint32_t event; rumble_moment moment; };
+		constexpr std::array cues{
+			// Jail_20: Globox hands Rayman the silver Lum; loomglo2.wav plays as it enters him.
+			cue{"Jail_20", 12, 0x014A0000, rumble_moment::imbue},
+			// Jail_20's end: Globox knocks into Rayman on the ship's ledge (BOING25.wav).
+			cue{"Jail_20", 9, 0x00E10000, rumble_moment::impact},
+			// Learn_10's opening: Rayman crashes into the ground after the fall (TOMBE3.WAV).
+			cue{"Learn_10", 38, 0x00650000, rumble_moment::impact},
+		};
+
+		bool same_name(std::string_view a, std::string_view b)
+		{
+			return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+				auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c; };
+				return lower(x) == lower(y);
+			});
+		}
 	}
 
 	rumble_effect scaled_rumble(rumble_moment moment, int strength, float intensity)
@@ -24,6 +45,14 @@ namespace openrayman::game
 		effect.low = static_cast<std::uint16_t>(effect.low * scale);
 		effect.high = static_cast<std::uint16_t>(effect.high * scale);
 		return effect;
+	}
+
+	std::optional<rumble_event> cutscene_rumble(std::string_view level, int node, std::uint32_t sound_event)
+	{
+		for(const auto& c : cues)
+			if(c.node == node && c.event == sound_event && same_name(c.level, level))
+				return rumble_event{c.moment};
+		return std::nullopt;
 	}
 
 	int rumble_priority(rumble_moment moment)
@@ -63,7 +92,13 @@ namespace openrayman::game
 		// Learn_10 cage 53 and Learn_30 cage 13 increment both Fix world-controller
 		// counts (var46 overall, var5 in the chapter) beside setting their story bit.
 		// Using both distinguishes a new cage from initializing the chapter's HUD count.
-		return {health, death_behaviour || direct_return, vm.get_variable(world, 46).as_int(), vm.get_variable(world, 5).as_int()};
+		// The slide (Jail_20's chute, Ly_10): behaviour 38, the one that makes the slide dust
+		// (particles.cc). Contact flag 0x1 (the dynamics report +4) keeps jumps off it quiet.
+		const auto base = word(word(field(actor, 8)));
+		const auto report = field(base, 0x150);
+		const bool sliding = behaviours && m.contains(list + 4) && m.u8(list + 4) > 38 &&
+			current == behaviours + 38 * 0xC && (field(report, 4) & 0x1);
+		return {health, death_behaviour || direct_return, vm.get_variable(world, 46).as_int(), vm.get_variable(world, 5).as_int(), sliding};
 	}
 
 	std::optional<rumble_event> detect_rumble(rumble_sample before, rumble_sample after, float landing_speed)

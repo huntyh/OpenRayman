@@ -234,6 +234,9 @@ alongside it, the menu and the pirate ship's two intro levels first.
   menus, pause, loading and a cutscene skip stop it; Options -> Game -> Rumble on/off and
   strength, default on at 50%, five languages, saved in openrayman.cfg (fcfef0c, 6ecaa26,
   by Codex).
+  Since 2026-11-28 also cutscene cues from the user's F10 recordings (map + actor + sound:
+  Jail_20 silver Lum, Globox on the ledge, Learn_10's crash) and a light pulse every half
+  second while Rayman slides (behaviour 38 on the ground).
 
 Dated details of everything above, and the user's look-by-look feedback, are in
 [ROADMAP_LOG.md](ROADMAP_LOG.md).

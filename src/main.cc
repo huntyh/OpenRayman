@@ -318,6 +318,7 @@ namespace
 		std::uint32_t rumble_rayman = 0, rumble_world = 0;
 		Uint64 rumble_until = 0;
 		int rumble_priority = 0;
+		long slide_pulse_tick = -1000; // the slide's last light pulse (rumble.h, slide_pulse_ticks)
 		// --keys Up:60-200,A:100-110: keys held over script ticks, to replay input for screenshots.
 		struct held_key { std::uint8_t key; long from, to; };
 		std::vector<held_key> held_keys;
@@ -493,14 +494,21 @@ namespace
 		return { m.up, m.down, m.left, m.right, m.confirm || a.input->key(0x39), m.back };
 	}
 
-	bool rumble_allowed(const app& a)
+	// Everything but whose turn it is: cutscene cues (rumble.h, cutscene_rumble) may play while a
+	// scene's script has handed the main actor to someone else, so only this stops a pulse.
+	bool rumble_ready(const app& a)
 	{
-		return a.vm && a.rumble_rayman && a.vm->main_actor() == a.rumble_rayman &&
+		return a.vm && a.rumble_rayman &&
 			a.playing && a.animating && a.scripts && !a.screenshot && !a.silent_run &&
 			a.options.rumble && a.options.rumble_strength > 0 && !a.pads.empty() &&
 			!a.vm->paused() && !menu_open(a) && !a.options_ui.active &&
 			!a.cutscene_skip.running() && a.loading_at == app::loading_phase::none &&
 			(SDL_GetWindowFlags(a.window()) & SDL_WINDOW_INPUT_FOCUS);
+	}
+
+	bool rumble_allowed(const app& a)
+	{
+		return rumble_ready(a) && a.vm->main_actor() == a.rumble_rayman;
 	}
 
 	// An actor's behaviour list (its model's first) and the behaviour its normal intelligence runs
@@ -547,7 +555,8 @@ namespace
 		// SDL3 drives XInput/DirectInput pads, PlayStation and Switch pads and the Steam Controller's
 		// haptics through the same call. Pads with impulse triggers (Xbox One and later) also get a
 		// trigger kick for hits and deaths (user, 2026-11-25: generic and dedicated rumble alike).
-		const bool hard = event.moment == game::rumble_moment::hit || event.moment == game::rumble_moment::death;
+		const bool hard = event.moment == game::rumble_moment::hit || event.moment == game::rumble_moment::death ||
+			event.moment == game::rumble_moment::impact;
 		for(const auto& pad : a.pads)
 		{
 			if(!pad.handle) continue;
@@ -1481,13 +1490,18 @@ namespace
 			openrayman::game::step(*a.vm, a.thinkers, [](std::uint32_t self, const std::exception& e) {
 				SDL_Log("Script error, actor 0x%08X: %s", self, e.what());
 			});
-			if(!rumble_allowed(a))
+			if(!rumble_ready(a))
 				stop_rumble(a);
 			else if(check_rumble)
 			{
 				const auto after = game::sample_rumble(*a.vm, a.rumble_rayman, a.rumble_world);
 				if(auto event = game::detect_rumble(before, after, a.vm->main_actor_landing_speed))
 					play_rumble(a, *event);
+				else if(after.sliding && (a.tick - a.slide_pulse_tick >= game::slide_pulse_ticks || a.tick < a.slide_pulse_tick))
+				{
+					play_rumble(a, {game::rumble_moment::slide});
+					a.slide_pulse_tick = a.tick;
+				}
 			}
 			// Our choice (docs/IMPROVEMENTS.md): a level that opens with a cutscene starts with its bars already
 			// in. The bars' actor (the one calling procedure 314; Fix's world actor) grows its var60 by 0.4
@@ -1574,6 +1588,13 @@ namespace
 						}
 						a.sounds->request(request.event, request.source, gain, pan, request.selector);
 						a.sound_sources.insert(request.source);
+						if(a.game && rumble_ready(a))
+						{
+							auto node = std::ranges::find(a.super_object_at, request.source);
+							if(node != a.super_object_at.end())
+								if(auto event = game::cutscene_rumble(a.game->game_dsb().levels[a.level_index], int(node - a.super_object_at.begin()), request.event))
+									play_rumble(a, *event);
+						}
 					}
 					else
 						a.sounds->request(request.event, 0, 1.0f, 0.0f, request.selector);
@@ -4447,7 +4468,7 @@ try
 			}
 		};
 		follow_skip_music();
-		if(!rumble_allowed(a)) stop_rumble(a);
+		if(!rumble_ready(a)) stop_rumble(a);
 		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out))
 		{
 			game::profiler::scope timed(game::profiler::zone::scripts);
@@ -4484,7 +4505,7 @@ try
 				a.loading_time = 0;
 			}
 		}
-		if(!rumble_allowed(a)) stop_rumble(a);
+		if(!rumble_ready(a)) stop_rumble(a);
 		if(a.loading_at != app::loading_phase::in)
 			change_requested_level(a);
 		// The sound follows the picture: the old level fades to silence as it comes in, stays quiet
