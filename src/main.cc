@@ -2827,6 +2827,7 @@ namespace
 			if(a.save_slot)
 				for(std::int32_t bit : a.story_bits) a.vm->set_story_bit(a.fix_actors, bit);
 			openrayman::game::initialize_level_cage_counter(*a.vm, header, levels[index]);
+			openrayman::game::initialize_hall_door_counts(*a.vm, header, tree, levels[index]);
 			if(header.main_actor)
 			{
 				// Rayman's health as the level starts: hit points, their maximum, the top and the saved byte

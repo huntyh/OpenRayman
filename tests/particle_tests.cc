@@ -375,7 +375,9 @@ TEST_CASE("particles: landing in water while running rings first, the wake follo
 		return std::ranges::count_if(p.all(), [&](const auto& particle) { return particle.flags == flags; });
 	};
 	particles::vec3 at{ 0, 0, 0 };
-	// Rayman runs into the water at 8 units a second; the scripts ask for a ripple every tick.
+	// Rayman lands running at 8 units a second: the splash (kind 39), then the scripts ask for a
+	// ripple every tick.
+	p.start(39, at, { 0, 0.8f, 0 }, 0x56, 0, now, 7);
 	for(int tick = 0; tick < 18; tick++, now += 1.0 / 60, at[0] += 8.0f / 60)
 		p.start(7, at, { 200, 0, 1 }, 0x55, 0, now, 7);
 	CHECK(count(0x10003300) >= 1); // the round ring
@@ -406,4 +408,25 @@ TEST_CASE("particles: wading leaves foot splashes, left and right in turn; swimm
 	REQUIRE(sides.size() >= 3);  // about 0.6 s of wading at 0.9 units a step
 	for(std::size_t i = 1; i < sides.size(); i++)
 		CHECK(sides[i] * sides[i - 1] < 0);
+}
+
+TEST_CASE("particles: running again after standing in the water is not a landing")
+{
+	particles p;
+	p.richer_water = true;
+	double now = 0;
+	auto count = [&](std::uint32_t flags) {
+		return std::ranges::count_if(p.all(), [&](const auto& particle) { return particle.flags == flags; });
+	};
+	particles::vec3 at{ 0, 0, 0 };
+	for(int tick = 0; tick < 60; tick++, now += 1.0 / 60, at[0] += 8.0f / 60)
+		p.start(7, at, { 200, 0, 1 }, 0x55, 0, now, 7, true);
+	// Standing still for 3 s makes no ripples; the old ones fade.
+	now += 3;
+	p.update(now, 3);
+	REQUIRE(count(0x10003300) == 0);
+	for(int tick = 0; tick < 18; tick++, now += 1.0 / 60, at[0] += 8.0f / 60)
+		p.start(7, at, { 200, 0, 1 }, 0x55, 0, now, 7, true);
+	CHECK(count(0x10003300) == 0); // no big landing ring
+	CHECK(count(0x30002003) > 0);  // the wake goes on
 }

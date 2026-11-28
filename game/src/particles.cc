@@ -315,30 +315,34 @@ namespace openrayman::game
 			// ripple was (smoothed). Kept on every call, also those the clock below turns away.
 			vec3 speed{};
 			bool landing = false;
+			bool fresh = false; // no speed known yet: the first ripple after a pause
 			{
 				water_track& track = m_water_tracks[owner];
 				const double since = now - track.time;
+				fresh = track.time < 0 || since >= 1.0;
 				if(track.time >= 0 && since > 0.001 && since < 1.0)
 					for(int i = 0; i < 3; i++)
 						track.speed[i] = 0.5f * track.speed[i] + 0.5f * float((point[i] - track.position[i]) / since);
 				else
-				{
 					track.speed = {};
-					if(track.time < 0 || since >= 1.0) track.entered = now;
-				}
 				track.position = point;
 				track.time = now;
 				speed = track.speed;
-				// Ours: for its first 0.4 s in the water a landing makes the round ring, even while
-				// moving, and the V wake starts after (user, 2026-11-25: falling in while running
-				// showed only the wake).
-				landing = now - track.entered < 0.4;
-				if(landing && now - track.entered < 1e-9) m_ripple_clock = now; // its first ring is not held back
+				// Ours: for its first 0.4 s after a landing splash (kind 39, below) the ripple is the
+				// round ring, even while moving, and the V wake starts after (user, 2026-11-25:
+				// falling in while running showed only the wake). Only the splash marks a landing:
+				// a pause in the ripples (standing still in the water makes none) is not one
+				// (user, 2026-11-28: starting to run again made the big landing rings).
+				landing = track.entered >= 0 && now - track.entered < 0.4;
 			}
 			vec3 v = vector;
 			if(v[0] > 300)
 				v[0] = 250;
 			const bool richer = richer_water && !m_fewer;
+			// Ours (card 53): with no speed yet the ripple can't tell running from standing, and
+			// the round ring it would make is the big one; the next call (a tick later) knows.
+			if(richer && fresh && !landing)
+				return;
 			const float pace = std::sqrt(speed[0] * speed[0] + speed[1] * speed[1]);
 			const bool moving = richer && pace > 1.5f && !landing;
 			if(moving)
@@ -553,6 +557,10 @@ namespace openrayman::game
 			// 0x464188: a splash standing on the point, the vector's Y × 0.5 big, slowly growing
 			// and fading over 2.5 s.
 			add(0x8001100, point, {}, 0.01f, vector[1] * 0.5f, material, now);
+			// Ours (card 53): the caller landed in water; its next ripples are the round ring,
+			// the first one right away (see kind 7).
+			m_water_tracks[owner].entered = now;
+			m_ripple_clock = now;
 			return;
 		}
 		if(kind == 60)

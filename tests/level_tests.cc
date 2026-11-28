@@ -6288,6 +6288,7 @@ TEST_CASE("real data: direct Woods start carries its first clear to the Hall and
 		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
 	auto registry = read_save_registry(files.memory, header, tree);
 	game::apply_save_entries(vm, tree, registry.general, general, registry.general_size);
+	game::initialize_hall_door_counts(vm, header, tree, "Mapmonde");
 	vm.menu_request = entry;
 	vm.save_folder.clear(); // isolated new session: no save prompt
 	game::input keys(m, read_input_actions(files));
@@ -6311,6 +6312,13 @@ TEST_CASE("real data: direct Woods start carries its first clear to the Hall and
 		// Loading a save puts the standing Rayman at a door after the camera has started following
 		// him. His idle mechanics records nothing, so the camera must still look at him there, not
 		// at his empty earlier spot (card 206). The Fairy Glade door is 12.7 units away.
+		// The arrival text (node 90) shows the Woods' counts, not 0 before the door counted
+		// them (user, 2026-11-28: 0/5 and 0/2 with a red swirl).
+		if(tick == 10)
+		{
+			CHECK(vm.screen_text().at(16).text == "5;5");
+			CHECK(vm.screen_text().at(17).text == "2;2");
+		}
 		if(tick == 20)
 			if(auto glade = game::global_placement(m, tree.node(8).at.address()))
 				game::teleport_actor(vm, vm.main_actor(), { glade->m[0][3], glade->m[1][3], glade->m[2][3] });

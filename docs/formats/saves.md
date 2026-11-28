@@ -185,9 +185,15 @@ On the first clear, the gate cutscene's mailbox command 99 reaches the stand-in 
 requests Mapmonde. The general registry carries the story array across the transition.
 The Hall's Woods door (node 7) counts the same collectible ranges into vars 12 and 13.
 The Fairy Glade door (node 8) matches the entry pair and sets bit 961. There are no
-separate saved per-door counters. A synthetic revisit save with all seven bits intact
-shows 5/5 and 2/2 in the Hall for both entry pairs, so the reported 0/5 and 0/2 display
-was not reproduced in this headless comparison.
+separate saved per-door counters. The door's vars were right in a headless comparison,
+but the arrival text was not: node 90 (the Hall's level text) prints the entry door's
+vars 12/13 on the same tick the door first counts them (both wait for controller node 5's
+var7 to reach 22). Node 90 wakes as a moving actor (standard +0x28) at the head of the run
+order, so it printed 0/5 and 0/2 with the swirl already red (every start, card 122 again
+2026-11-28; `ORTOOL_TEXT=1` shows it). `initialize_hall_door_counts` (first_visit.h) now
+writes each door's two counts from the same story-bit ranges when Mapmonde loads; the
+door's rule writes the same values a tick later. Whether the original gets this order
+differently was not settled (0x40AA10/0x40A7C0 read only roughly).
 
 Provenance for card 122 is own analysis of OpenRayman's startup/transition code and
 installed GOG level scripts using `ortool brain`, `ortool run`, and `ortool save` with a

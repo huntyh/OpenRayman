@@ -75,6 +75,47 @@ namespace openrayman::game
 		vm.set_variable(global, 4, value::integer(last - first + 1));
 		vm.set_variable(global, 5, value::integer(freed));
 	}
+	// The Hall of Doors (Mapmonde): each door (node 7's model, also 8..26 and the rest) counts its
+	// level's Lums and cages into vars 12 and 13 once every door has reported in (Hall controller
+	// node 5, var7 = 22), from the story bits var3..var4 and var5..var6 (function 249, inclusive;
+	// 0 when the two ends are equal). The text actor (node 90) waits for the same moment, but it
+	// wakes as a moving actor at the head of the run order, so on that tick it printed the entry
+	// door's counters before the door filled them: 0/5 and 0/2 at the Woods of Light after a load
+	// (user, 2026-11-28). The same counts are written here before the first tick; the door's own
+	// rule then writes the same values again.
+	inline void initialize_hall_door_counts(interpreter& vm, const level_header& header, const scene& tree, std::string_view level)
+	{
+		if(!std::ranges::equal(level, std::string_view("Mapmonde"),
+			[](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); }) || tree.nodes().size() <= 7)
+			return;
+		const live_memory& m = vm.memory();
+		auto model_of = [&](std::uint32_t self) -> std::uint32_t {
+			const auto actor = vm.actor_of(self);
+			const auto brain = actor && m.contains(actor + 0x0C, 4) ? m.u32(actor + 0x0C) : 0;
+			const auto mind = brain && m.contains(brain, 4) ? m.u32(brain) : 0;
+			return mind && m.contains(mind, 4) ? m.u32(mind) : 0;
+		};
+		const auto door_model = model_of(tree.node(7).at.address());
+		if(!door_model || header.fix_actors.size() < 3) return;
+		const auto global = vm.super_object_of(header.fix_actors[2].address());
+		if(!global) return;
+		const auto words = vm.story_words(std::span{&global, 1});
+		auto count = [&](const value& from, const value& to) {
+			const int a = from.as_int(), b = to.as_int();
+			if(a == b) return 0;
+			int n = 0;
+			for(int bit = std::min(a, b); bit <= std::max(a, b); ++bit)
+				n += story_has(words, std::uint32_t(bit));
+			return n;
+		};
+		for(auto self : vm.actors())
+			if(model_of(self) == door_model)
+			{
+				vm.set_variable(self, 12, value::integer(count(vm.get_variable(self, 3), vm.get_variable(self, 4))));
+				vm.set_variable(self, 13, value::integer(count(vm.get_variable(self, 5), vm.get_variable(self, 6))));
+			}
+	}
+
 	inline constexpr std::uint32_t revisit_story_bits[] = {
 		840, 841, 1089, 1091, 1092, 1133, 1175, 1176, 1177, 1396, 1397, 1398, 1399, 1400,
 	};

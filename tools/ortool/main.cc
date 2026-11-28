@@ -1,4 +1,4 @@
-#include <cwctype>
+﻿#include <cwctype>
 #include <charconv>
 #include <openrayman/game/saves.h>
 #include <openrayman/save_file.h>
@@ -1820,6 +1820,7 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 		game::load_save_slot(vm, game::save_root(), files, header, tree, save_slot);
 	else if(!first_visit) game::apply_revisit_state(vm, tree, name);
 	game::initialize_level_cage_counter(vm, header, name);
+	game::initialize_hall_door_counts(vm, header, tree, name);
 	// ORTOOL_IDS=1: each actor's id, flags and type (standard game +8, +0x29, +0x14).
 	if(std::getenv("ORTOOL_IDS"))
 		for(std::uint32_t so : actors)
@@ -2537,6 +2538,11 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	for(const auto& [node, e] : errors)
 		std::cout << std::format("node {:>4} stopped: {}\n", node, e);
 	std::cout << std::format("{} particles\n", vm.particles().all().size());
+	// ORTOOL_TEXT=1: every screen text slot in use at the end.
+	if(std::getenv("ORTOOL_TEXT"))
+		for(std::size_t slot = 0; slot < game::screen_text::slot_count; slot++)
+			if(vm.screen_text().at(slot).used)
+				std::cout << std::format("  text slot {}: \"{}\"\n", slot, vm.screen_text().at(slot).text);
 	// ORTOOL_PARTICLES=1: the live particles at the end, counted by flag word.
 	if(std::getenv("ORTOOL_PARTICLES"))
 	{
