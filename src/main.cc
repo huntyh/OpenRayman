@@ -2155,7 +2155,13 @@ namespace
 				if(flat && !segment && a.options.visual_improvements)
 				{
 					const auto& world = a.vm->world();
-					auto wet = [&](float x, float y) { return world.water_at(x, y, at[2] + 0.5f, at[2] - 0.5f).has_value(); };
+					// Water under the point and no ground above the surface there: the water's
+					// collision plane runs on under the banks (Learn_10's stream), so the bank's own
+					// ground rising over the water is what ends the ring.
+					auto wet = [&](float x, float y) {
+						return world.water_at(x, y, at[2] + 0.5f, at[2] - 0.5f).has_value()
+							&& !world.floor_at(x, y, at[2] + 3.0f, at[2] + 0.05f).has_value();
+					};
 					if(wet(at[0], at[1]))
 					{
 						constexpr int n = level_renderer::water_mask_size;
