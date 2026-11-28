@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 using openrayman::game::particles;
 
@@ -382,4 +383,27 @@ TEST_CASE("particles: landing in water while running rings first, the wake follo
 	for(int tick = 0; tick < 42; tick++, now += 1.0 / 60, at[0] += 8.0f / 60)
 		p.start(7, at, { 200, 0, 1 }, 0x55, 0, now, 7);
 	CHECK(count(0x30002003) > 0);  // swimming on: the V
+}
+
+TEST_CASE("particles: wading leaves foot splashes, left and right in turn; swimming doesn't")
+{
+	auto run = [](bool grounded) {
+		particles p;
+		p.richer_water = true;
+		double now = 0;
+		particles::vec3 at{ 0, 0, 0 };
+		// One second at 8 units a second, past the landing's first 0.4 s.
+		for(int tick = 0; tick < 60; tick++, now += 1.0 / 60, at[0] += 8.0f / 60)
+			p.start(7, at, { 200, 0, 1 }, 0x55, 0, now, 7, grounded);
+		std::vector<float> sides;
+		for(const auto& particle : p.all())
+			if(particle.flags == 0x10004100)
+				sides.push_back(particle.position[1]);
+		return sides;
+	};
+	CHECK(run(false).empty());
+	const auto sides = run(true);
+	REQUIRE(sides.size() >= 3);  // about 0.6 s of wading at 0.9 units a step
+	for(std::size_t i = 1; i < sides.size(); i++)
+		CHECK(sides[i] * sides[i - 1] < 0);
 }

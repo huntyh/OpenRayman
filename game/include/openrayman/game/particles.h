@@ -82,7 +82,9 @@ namespace openrayman::game
 		// Procedure 503's arguments: effect kind, a point, a vector, a game material, a number.
 		// `animation` gives how long a game material's animated texture runs (0 for a still one).
 		// `owner` is the actor whose script made the call (kept for the screen pictures and gauges).
-		void start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner = 0);
+		// `grounded`: the caller stands on the ground (its contact flag 0x1), so a ripple of
+		// kind 7 comes from wading, not swimming (ours, card 53: foot splashes).
+		void start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner = 0, bool grounded = false);
 		void set_animation_lengths(std::function<float(std::uint32_t)> lengths) { m_animation_length = std::move(lengths); }
 		bool richer_water = false;
 		// Ours (card 53): the drop and foam materials to use before the scripts have named them.
@@ -159,6 +161,9 @@ namespace openrayman::game
 			vec3 wake_at{};        // where its last pair of wake lines was laid
 			double wake_time = -1;
 			double entered = -1;   // when its ripples began after a pause: it landed in the water
+			vec3 step_at{};        // where its last foot splash was (wading only)
+			double step_time = -1;
+			float step_side = 1;   // which foot splashes next (+1 left, -1 right)
 		};
 		std::unordered_map<std::uint32_t, water_track> m_water_tracks;
 		// 0x4B9AE0: set once a kind-163 beam has started. From then on 0x4607E0 never empties the

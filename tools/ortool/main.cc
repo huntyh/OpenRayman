@@ -1710,6 +1710,8 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	auto saves = std::make_shared<game::save_session>();
 	game::install_save_handlers(vm, files, header, tree, folder, saves);
 	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), memory));
+	// ORTOOL_RICHER_WATER=1: the water extras of Visual improvements (card 53).
+	vm.particles().richer_water = std::getenv("ORTOOL_RICHER_WATER") != nullptr;
 	vm.set_animations(&bank);
 	// Use the viewer's initial start policy. "handover" is an ortool-only shortcut.
 	std::vector<std::uint32_t> fix_actors;
@@ -2535,6 +2537,13 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	for(const auto& [node, e] : errors)
 		std::cout << std::format("node {:>4} stopped: {}\n", node, e);
 	std::cout << std::format("{} particles\n", vm.particles().all().size());
+	// ORTOOL_PARTICLES=1: the live particles at the end, counted by flag word.
+	if(std::getenv("ORTOOL_PARTICLES"))
+	{
+		std::map<std::uint32_t, int> by_flags;
+		for(const auto& p : vm.particles().all()) by_flags[p.flags]++;
+		for(const auto& [flags, count] : by_flags) std::cout << std::format("  flags {:#010x}: {}\n", flags, count);
+	}
 	if(vm.quit_requested)
 		std::cout << "the scripts asked to quit\n";
 	if(!vm.level_request.empty())

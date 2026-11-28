@@ -5822,7 +5822,17 @@ namespace openrayman::game
 			next_arg(c, vector);
 			next_arg(c, material);
 			next_arg(c, number);
-			c.vm.particles().start(kind.as_int(), vec_of(point), vec_of(vector), material.word(), number.as_float(), c.vm.clock() / 1000.0, c.self);
+			// Ours (card 53): whether the caller stands on the ground (contact flag 0x1, as
+			// condition 27 reads it), so a ripple tells wading from swimming.
+			bool grounded = false;
+			if(kind.as_int() == 7)
+			{
+				live_memory& m = c.vm.memory();
+				const std::uint32_t base = dynamics_base(c, c.vm.target(c.self, true), 0x154);
+				const std::uint32_t report = base ? m.u32(base + 0x150) : 0;
+				grounded = report && m.contains(report + 4, 4) && (m.u32(report + 4) & 0x1);
+			}
+			c.vm.particles().start(kind.as_int(), vec_of(point), vec_of(vector), material.word(), number.as_float(), c.vm.clock() / 1000.0, c.self, grounded);
 			return c.args;
 		}
 

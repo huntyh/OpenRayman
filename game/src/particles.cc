@@ -85,7 +85,7 @@ namespace openrayman::game
 		}
 	}
 
-	void particles::start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner)
+	void particles::start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner, bool grounded)
 	{
 		if(kind == 83)
 		{
@@ -400,6 +400,38 @@ namespace openrayman::game
 					const float t = float(count) * step / gap;
 					track.wake_at = { track.wake_at[0] + gx * t, track.wake_at[1] + gy * t, point[2] };
 					track.wake_time = now;
+				}
+				// Ours (docs/IMPROVEMENTS.md, card 53): wading (on the ground, so not swimming), each
+				// foot breaks the water: every 0.9 units a small round ring at the left or right foot
+				// in turn, a little ahead of the point, that grows slowly and is gone in about half a
+				// second, with a few tiny drops kicked up around it (user, 2026-11-28).
+				if(grounded)
+				{
+					constexpr float stride = 0.9f;
+					const float sx = point[0] - track.step_at[0], sy = point[1] - track.step_at[1];
+					const float walked = std::sqrt(sx * sx + sy * sy);
+					if(track.step_time < 0 || now - track.step_time > 1.0 || walked > 8.0f)
+					{
+						track.step_at = point;
+						track.step_time = now;
+					}
+					else if(walked >= stride)
+					{
+						const float side = track.step_side;
+						track.step_side = -side;
+						track.step_at = point;
+						track.step_time = now;
+						const vec3 foot = { point[0] + 0.2f * fx - side * 0.22f * fy,
+							point[1] + 0.2f * fy + side * 0.22f * fx, point[2] };
+						if(particle* p = add(0x10004100, foot, {}, 0, 0.12f, material, now))
+							p->alpha = 0.7f * std::min(v[0], 255.0f);
+						if(m_drop_material)
+							for(int i = 0; i < 4; i++)
+							{
+								vec3 d = { random(-0.8f, 0.8f) + 0.3f * speed[0], random(-0.8f, 0.8f) + 0.3f * speed[1], random(1.2f, 2.4f) };
+								add(0x21001, foot, d, foot[2], random(0.015f, 0.03f), m_drop_material, now);
+							}
+					}
 				}
 			}
 			if(now < m_ripple_clock)
