@@ -4,6 +4,7 @@
 #include <openrayman/game/live_memory.h>
 
 #include <array>
+#include <vector>
 #include <cstdint>
 #include <deque>
 
@@ -54,6 +55,12 @@ namespace openrayman::game
 		// The address of action `index`, or 0 past the end.
 		std::uint32_t action(std::size_t index) const;
 
+		// Ours: while set, action `index` is also down whenever this pad button is, on top of what
+		// its own expression tests (the controller's A turning dialogue pages, action 21, while the
+		// data only names B). Takes effect at the next step(); clear_extra_buttons() drops them all.
+		void set_extra_button(std::size_t index, std::size_t pad, std::size_t button, bool on);
+		void clear_extra_buttons() { m_extra.clear(); }
+
 	private:
 		bool evaluate(std::uint32_t& at, std::uint32_t end);
 		bool pad_button_test(std::uint8_t kind, std::int16_t pad, std::int16_t button, std::uint8_t lo, std::uint8_t hi) const;
@@ -74,6 +81,8 @@ namespace openrayman::game
 		// matters, so the events replace it).
 		std::array<std::array<bool, pad_button_count>, pad_count> m_pad_buttons{};
 		std::array<std::array<bool, pad_button_count>, pad_count> m_pad_now{};
+		struct extra_button { std::size_t action, pad, button; };
+		std::vector<extra_button> m_extra;
 		std::array<std::array<bool, pad_button_count>, pad_count> m_pad_before{};
 		std::array<std::array<std::uint8_t, pad_button_count>, pad_count> m_pad_frames{};
 		std::array<std::array<std::int32_t, pad_axis_count>, pad_count> m_pad_axes{};

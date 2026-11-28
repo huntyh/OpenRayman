@@ -281,3 +281,20 @@ TEST_CASE("real data: with six saves the Delete list has no extra page past the 
 	std::filesystem::remove_all(root);
 	}
 }
+
+TEST_CASE("real data: the controller's A turns dialogue pages only while asked, and stays jump")
+{
+	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+	auto files=load_level_files(*data,"Mapmonde");
+	game::live_memory memory(files.memory);
+	game::input keys(memory,read_input_actions(files));
+	auto counter=[&](std::size_t action) { return memory.read<std::int32_t>(keys.action(action)+input_action::counter); };
+	keys.set_pad_button(0,11,true); keys.step();
+	CHECK(counter(10)>0);   // A jumps
+	CHECK(counter(21)<0);   // but doesn't turn a page
+	keys.set_extra_button(21,0,11,true); keys.step();
+	CHECK(counter(10)>0);   // still jumps (the Hall's doors)
+	CHECK(counter(21)==1);  // and turns the page
+	keys.set_extra_button(21,0,11,false); keys.step();
+	CHECK(counter(21)<0);
+}

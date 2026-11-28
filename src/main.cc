@@ -310,7 +310,8 @@ namespace
 			SDL_Gamepad* handle = nullptr;
 			std::size_t pad = 0; // the game's pad number: the first pad open is 0
 			mutable bool start = false; // Start, fed as the Esc key
-			mutable int layout = 0; // 0 play, 1 a menu (A confirms, B goes back), 2 a cutscene (A goes on)
+			mutable int layout = 0; // 0 play, 1 a menu (A confirms, B goes back)
+			mutable bool page_a = false; // A also turns dialogue pages (action 21) right now
 			mutable std::uint32_t masked = 0; // SDL buttons held when the layout changed, ignored until let go
 		};
 		std::vector<pad_slot> pads;
@@ -955,8 +956,7 @@ namespace
 		};
 		// Ours, as modern games do (user, 2026-11-25): while a menu is open A confirms (button 10)
 		// and B goes back (11); the game's data has it the other way round (B confirms, A backs).
-		// In a cutscene, or while a dialogue page shows, A presses 10 instead, as B does: it
-		// speeds up the typing and turns the page.
+		// Dialogue pages and cutscene skips are not done by swapping buttons: see feed_pad.
 		constexpr std::pair<SDL_GamepadButton, std::size_t> menu_buttons[] = {
 			{ SDL_GAMEPAD_BUTTON_SOUTH, 10 },
 			{ SDL_GAMEPAD_BUTTON_EAST, 11 },
@@ -999,7 +999,7 @@ namespace
 			return rayman && a.vm->get_variable(rayman, 16).as_int() == 0;
 		};
 		const bool cutscene = !menu && a.vm && (a.cutscene_skip.available(*a.vm) || (game::dialog_showing(*a.vm) && rayman_held()));
-		const int layout = menu ? 1 : cutscene ? 2 : 0;
+		const int layout = menu ? 1 : 0;
 		std::uint32_t held = 0;
 		for(int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && b < 32; b++)
 			if(SDL_GetGamepadButton(p.handle, SDL_GamepadButton(b))) held |= 1u << b;
@@ -1008,13 +1008,24 @@ namespace
 		auto pressed = [&](SDL_GamepadButton b) { return int(b) >= 0 && int(b) < 32 && (held & ~p.masked & (1u << int(b))) != 0; };
 		std::array<bool, openrayman::game::input::pad_button_count> down{};
 		for(const auto& [sdl, game] : pad_map::buttons)
-			if(!(menu && sdl == SDL_GAMEPAD_BUTTON_EAST) && !((menu || cutscene) && sdl == SDL_GAMEPAD_BUTTON_SOUTH))
+			if(!(menu && (sdl == SDL_GAMEPAD_BUTTON_EAST || sdl == SDL_GAMEPAD_BUTTON_SOUTH)))
 				down[game] = down[game] || pressed(sdl);
 		if(menu)
 			for(const auto& [sdl, game] : pad_map::menu_buttons)
 				down[game] = down[game] || pressed(sdl);
-		if(cutscene)
-			down[10] = down[10] || pressed(SDL_GAMEPAD_BUTTON_SOUTH);
+		// Ours (user, 2026-11-28): A stays jump (button 11) everywhere outside the menus. While a
+		// cutscene can be skipped, or a dialogue page shows with Rayman held, the action that turns
+		// pages and skips (21: Space, Num1, button 10 = B in the data) also takes A, so A goes on as
+		// in modern games and B still works as in the original. Swapping A to B here before broke
+		// the Hall of Doors, where a page shows while Rayman may still jump into a door. An A held
+		// when this begins counts only after it is let go, so the jump that started a talk doesn't
+		// also turn its first page.
+		const bool a_held = pressed(SDL_GAMEPAD_BUTTON_SOUTH);
+		if(!cutscene)
+			p.page_a = false;
+		else if(!p.page_a && !a_held)
+			p.page_a = true;
+		a.input->set_extra_button(21, p.pad, 11, p.page_a);
 		auto axis = [&](SDL_GamepadAxis sdl) { return std::int32_t(SDL_GetGamepadAxis(p.handle, sdl)); };
 		// Our choice, as in most games: the right stick pushed past half way left or right turns
 		// the camera like Q / W, within what the level's camera allows. Pushed right it presses button

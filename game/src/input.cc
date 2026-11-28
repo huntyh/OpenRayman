@@ -244,6 +244,8 @@ namespace openrayman::game
 				throw std::runtime_error(std::format("input action {} (expression 0x{:08X}, slot 0x{:08X}): {}", i, expression, at, e.what()));
 			}
 			m_analog_action = 0;
+			for(const auto& extra : m_extra)
+				down = down || (extra.action == i && m_pad_now[extra.pad][extra.button]);
 			std::int32_t counter = m_memory.read<std::int32_t>(a + input_action::counter);
 			if(down && counter > 0)
 				counter = counter == std::numeric_limits<std::int32_t>::max() ? counter : counter + 1;
@@ -255,5 +257,12 @@ namespace openrayman::game
 				counter = 1;
 			m_memory.write<std::int32_t>(a + input_action::counter, counter);
 		}
+	}
+
+	void input::set_extra_button(std::size_t index, std::size_t pad, std::size_t button, bool on)
+	{
+		std::erase_if(m_extra, [&](const extra_button& e) { return e.action == index && e.pad == pad && e.button == button; });
+		if(on && pad < pad_count && button < pad_button_count)
+			m_extra.push_back({ index, pad, button });
 	}
 }
