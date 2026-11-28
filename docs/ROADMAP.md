@@ -239,6 +239,8 @@ alongside it, the menu and the pirate ship's two intro levels first.
   second while Rayman slides (behaviour 38 on the ground); a soft pulse when a portal starts
   shrinking Rayman (procedure 173) or has him back at full size, and when the Hall of Doors'
   player (tree node 28) enters behaviour 4 (into the swirl) or 5 (out of it).
+  A blip per Lum: the world controller's count (var44 - var43) rising under the same total, or
+  health rising (a red Lum). F10 recordings log every pulse in sounds.txt.
 
 Dated details of everything above, and the user's look-by-look feedback, are in
 [ROADMAP_LOG.md](ROADMAP_LOG.md).

@@ -8,7 +8,9 @@ namespace openrayman::game
 {
 	namespace
 	{
-		// Full-strength values. Tune the two motors, duration and precedence together here.
+		// Full-strength values. Tune the two motors, duration and precedence together here. At the
+		// default 50% a motor value near 7000 for 70 ms was too weak to feel (the user's slide,
+		// 2026-11-28): keep the light moments around 12000+ after scaling, and 100 ms or longer.
 		struct preset { rumble_effect effect; int priority; };
 		constexpr std::array presets{
 			preset{{55000, 45000, 150}, 2}, // hit
@@ -17,13 +19,20 @@ namespace openrayman::game
 			preset{{40000, 32000, 300}, 3}, // cage
 			preset{{60000, 52000, 1500}, 4}, // imbue: a long strong pulse, most of loomglo2.wav (2.3 s)
 			preset{{62000, 56000, 260}, 3}, // impact: short and strong (BOING25 0.56 s, TOMBE3 0.43 s)
-			preset{{14000, 6000, 70}, 0}, // slide: a light tap every slide_pulse_ticks; anything else wins
-			preset{{16000, 4000, 220}, 1}, // portal: a soft low swell (user, 2026-11-28: "something subtle")
+			preset{{26000, 12000, 110}, 0}, // slide: a light tap every slide_pulse_ticks; anything else wins
+			preset{{28000, 8000, 250}, 1}, // portal: a soft low swell (user, 2026-11-28: "something subtle")
+			// swirl: a low hum while the silver Lum circles Rayman. loomsglo.wav loops from the swirl
+			// to the absorb, 4.4 s in the user's recording (ticks 3438..3702); the absorb's imbue
+			// takes over then, and a skip or a menu stops it sooner.
+			preset{{24000, 6000, 4400}, 2},
+			preset{{28000, 12000, 100}, 1}, // lum: a blip for a yellow Lum counted or a red Lum's health
 		};
 
 		struct cue { std::string_view level; int node; std::uint32_t event; rumble_moment moment; };
 		constexpr std::array cues{
 			// Jail_20: Globox hands Rayman the silver Lum; loomglo2.wav plays as it enters him.
+			// Before that the Lums swirl around him (loomsglo.wav, looping until the absorb).
+			cue{"Jail_20", 12, 0x014A0002, rumble_moment::swirl},
 			cue{"Jail_20", 12, 0x014A0000, rumble_moment::imbue},
 			// Jail_20's end: Globox knocks into Rayman on the ship's ledge (BOING25.wav).
 			cue{"Jail_20", 9, 0x00E10000, rumble_moment::impact},
@@ -103,7 +112,8 @@ namespace openrayman::game
 		// Using both distinguishes a new cage from initializing the chapter's HUD count.
 		// The slide (Jail_20's chute, Ly_10): behaviour 38, the one that makes the slide dust
 		// (particles.cc). Contact flag 0x1 (the dynamics report +4) keeps jumps off it quiet.
-		const auto base = word(word(field(actor, 8)));
+		// The dynamics base block is [[actor + 8]] (docs/formats/dynamics.md); field() reads the first.
+		const auto base = word(field(actor, 8));
 		const auto report = field(base, 0x150);
 		const bool sliding = behaviours && m.contains(list + 4) && m.u8(list + 4) > 38 &&
 			current == behaviours + 38 * 0xC && (field(report, 4) & 0x1);
@@ -117,7 +127,11 @@ namespace openrayman::game
 			const float x = m.f32(t + 0x34), y = m.f32(t + 0x38), z = m.f32(t + 0x3C);
 			scale = std::sqrt(x * x + y * y + z * z);
 		}
-		return {health, death_behaviour || direct_return, vm.get_variable(world, 46).as_int(), vm.get_variable(world, 5).as_int(), sliding, scale};
+		// The HUD shows var44 - var43 of var44 Lums (docs/formats/saves.md, "The HUD's counters").
+		const int lums_total = world ? vm.get_variable(world, 44).as_int() : -1;
+		const int lums_collected = world ? lums_total - vm.get_variable(world, 43).as_int() : -1;
+		return {health, death_behaviour || direct_return, vm.get_variable(world, 46).as_int(), vm.get_variable(world, 5).as_int(), sliding, scale,
+			lums_collected, lums_total};
 	}
 
 	std::optional<rumble_event> detect_rumble(rumble_sample before, rumble_sample after, float landing_speed)
@@ -131,6 +145,13 @@ namespace openrayman::game
 			return rumble_event{rumble_moment::cage};
 		if(before.health >= 0 && after.health >= 0 && after.health < before.health)
 			return rumble_event{rumble_moment::hit};
+		// A Lum: the counter rising while its total stays (a level setting up its total and the
+		// Lums already found isn't a pickup), or a red Lum's health.
+		if(before.lums_collected >= 0 && after.lums_total == before.lums_total &&
+			after.lums_collected > before.lums_collected)
+			return rumble_event{rumble_moment::lum};
+		if(before.health > 0 && after.health > before.health)
+			return rumble_event{rumble_moment::lum};
 		// A portal takes him in gradually (the first tick leaves him above half size); a level that
 		// opens in a portal sets him tiny at once, which isn't a swallow. Back to full size is the
 		// way out. Death's own shrink (behaviour 23) is caught by the dying test above.

@@ -572,6 +572,11 @@ namespace
 			a.rumble_until = now + effect.milliseconds;
 			a.rumble_priority = priority;
 		}
+		// F10 recordings list every pulse in sounds.txt, so a recording shows whether a moment fired
+		// at all or only felt too weak.
+		if(a.recording.active())
+			a.recording.sounds << std::format("tick {} rumble {} low {} high {} ms {} started {}\n", a.tick,
+				int(event.moment), effect.low, effect.high, effect.milliseconds, started ? 1 : 0);
 	}
 
 	bool cutscene_skip_blocked(const app& a)

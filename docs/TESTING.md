@@ -277,11 +277,12 @@ with Tab if needed. In **Options → Game**, leave Rumble On at 50% for the firs
       longer, stronger buzz (600 ms).
 - [ ] Press Start or Esc as a long buzz begins. It should stop immediately and stay quiet in
       the menu. Check that loading screens and skipping a cutscene with held Enter or A are quiet.
-- [ ] Cutscenes: Jail_20's silver Lum from Globox gives one long strong buzz (1.5 s) as the
+- [ ] Cutscenes: Jail_20's silver Lum from Globox: a low hum while the Lums swirl around Rayman, then one long strong buzz (1.5 s) as the
       Lum enters Rayman; Globox knocking into him on the ship's ledge and Learn_10's opening
       crash into the ground each give one short strong jolt.
 - [ ] Slides (Jail_20's chute, Ly_10): a light tap about twice a second while Rayman slides on
       the ground, nothing while he is in the air.
+- [ ] Lums: a short blip for each yellow Lum counted and for a red Lum that gives health back.
 - [ ] Portals: a soft low swell as a portal starts taking Rayman in (the end of Learn_10, the
       ends of levels), as one lets him out at a level start, and in the Hall of Doors as he jumps
       into a door's swirl and as he comes out of one.

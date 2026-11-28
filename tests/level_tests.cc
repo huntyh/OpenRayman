@@ -4269,6 +4269,19 @@ TEST_CASE("real data: Learn_10 rumble distinguishes a normal jump, high drop, hi
 		keys.step();
 		game::step(vm, actors);
 	}
+	{
+		// Standing on the ground, as behaviour 38 (the slide) he slides; as his own he doesn't.
+		// The first build read the dynamics one pointer too deep and never saw a slide (user,
+		// 2026-11-28: "the slide doesn't rumble").
+		const auto mind = m.u32(m.u32(vm.actor_of(rayman) + 0xC));
+		const auto normal = m.u32(mind + 4);
+		const auto behaviours = m.u32(m.u32(m.u32(mind)));
+		const auto own = m.u32(normal + 8);
+		CHECK_FALSE(game::sample_rumble(vm, rayman, 0).sliding);
+		m.write<std::uint32_t>(normal + 8, behaviours + 38 * 0xC);
+		CHECK(game::sample_rumble(vm, rayman, 0).sliding);
+		m.write<std::uint32_t>(normal + 8, own);
+	}
 
 	int hold = 1, damage = 0;
 	bool drop = false;
@@ -4277,6 +4290,35 @@ TEST_CASE("real data: Learn_10 rumble distinguishes a normal jump, high drop, hi
 	SUBCASE("drop from 12 units up") { drop = true; }
 	SUBCASE("nonfatal hit") { damage = 2; }
 	SUBCASE("fatal hit") { damage = 30; }
+	SUBCASE("Lum pickup")
+	{
+		// Rayman put on the first placed Lum (node 12, bit 1396): its script counts it on the world
+		// controller, which is one blip.
+		const auto world = vm.super_object_of(header.fix_actors.at(2).address());
+		const auto lum = game::global_placement(m, tree.node(12).at.address());
+		REQUIRE(lum);
+		auto at = *game::global_placement(m, rayman);
+		at.m[0][3] = lum->m[0][3]; at.m[1][3] = lum->m[1][3]; at.m[2][3] = lum->m[2][3] - 1;
+		game::set_global_placement(m, rayman, at);
+		const int collected = game::sample_rumble(vm, rayman, world).lums_collected;
+		int lum_pulses = 0, others = 0;
+		for(int tick = 0; tick < 90; ++tick)
+		{
+			keys.step();
+			const auto before = game::sample_rumble(vm, rayman, world);
+			game::step(vm, actors);
+			for(auto so : actors) if(vm.active(so))
+			{
+				auto standard = m.u32(vm.actor_of(so) + 4);
+				m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) & ~0x800u);
+			}
+			if(auto pulse = game::detect_rumble(before, game::sample_rumble(vm, rayman, world), 0))
+				(pulse->moment == game::rumble_moment::lum ? lum_pulses : others)++;
+		}
+		CHECK(game::sample_rumble(vm, rayman, world).lums_collected == collected + 1);
+		CHECK(lum_pulses == 1);
+		return;
+	}
 	const auto start = game::global_placement(m, rayman);
 	REQUIRE(start);
 	if(drop)

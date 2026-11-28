@@ -91,7 +91,7 @@ are kept as the game has them, since changing their timing could change gameplay
 
 | What | The game | OpenRayman | Since |
 | --- | --- | --- | --- |
-| Gamepad rumble | The PC game has no rumble. | Pads pulse when Rayman takes damage, dies, lands after a high fall, or breaks a cage, tap lightly twice a second while he slides, swell softly as a portal takes him in or lets him out (level portals and the Hall of Doors' swirls), and shake at cutscene moments the user picked (the silver Lum in Jail_20, Globox knocking into him on the ledge, the crash into the Woods of Light), each keyed to the map, the actor and the sound it starts. **Options → Game** has a rumble toggle and strength slider, saved in `openrayman.cfg` (default On at 50%). Menus, pause, loading screens and cutscene skips silence the motors. See [TESTING.md](TESTING.md) for the pad check (#102). | 4 |
+| Gamepad rumble | The PC game has no rumble. | Pads pulse when Rayman takes damage, dies, lands after a high fall, or breaks a cage, blip for each yellow Lum counted and each red Lum, tap lightly twice a second while he slides, swell softly as a portal takes him in or lets him out (level portals and the Hall of Doors' swirls), and shake at cutscene moments the user picked (the silver Lum in Jail_20, Globox knocking into him on the ledge, the crash into the Woods of Light), each keyed to the map, the actor and the sound it starts. **Options → Game** has a rumble toggle and strength slider, saved in `openrayman.cfg` (default On at 50%). Menus, pause, loading screens and cutscene skips silence the motors. See [TESTING.md](TESTING.md) for the pad check (#102). | 4 |
 
 ## Sound
 
