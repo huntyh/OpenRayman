@@ -335,6 +335,12 @@ namespace
 		std::optional<std::array<std::uint8_t, 4>> carried_entry;
 		openrayman::save_registry registry;
 		std::optional<std::vector<std::byte>> carried_general;
+		// The world controller (Fix actor 2) and its chapter cage counters, vars 4 (total) and 5
+		// (freed). In the exe they live in Fix's memory, which stays loaded from level to level, so
+		// what the Hall's door wrote on departure is still there in the chapter's next levels. They
+		// are not in General.sav, and ours reloads Fix with every level: carry them across.
+		std::uint32_t world_controller = 0;
+		std::optional<std::pair<std::int32_t, std::int32_t>> carried_cages;
 		// What the Menu level started from (Fix's own state) and which story bits it only inherited
 		// from the game it was reached from: New Game drops those (a fresh game after Abandon).
 		std::optional<std::vector<std::byte>> menu_boot_general;
@@ -1136,6 +1142,9 @@ namespace
 		a.carried_story = a.vm->story_words(a.fix_actors);
 		a.carried_entry = a.vm->menu_request;
 		a.carried_general = openrayman::game::capture_save_entries(*a.live, a.registry.general, a.registry.general_size);
+		a.carried_cages.reset();
+		if(a.world_controller && !starting_new_game)
+			a.carried_cages = std::pair{ a.vm->get_variable(a.world_controller, 4).as_int(), a.vm->get_variable(a.world_controller, 5).as_int() };
 		if(starting_new_game)
 		{
 			// A new game starts from Fix's own state even when the menu was reached from a game
@@ -2837,6 +2846,13 @@ namespace
 				openrayman::game::apply_revisit_state(*a.vm, tree, levels[index]);
 			if(a.save_slot)
 				for(std::int32_t bit : a.story_bits) a.vm->set_story_bit(a.fix_actors, bit);
+			a.world_controller = header.fix_actors.size() >= 3 ? a.vm->super_object_of(header.fix_actors[2].address()) : 0;
+			if(a.carried_cages && a.world_controller)
+			{
+				a.vm->set_variable(a.world_controller, 4, openrayman::game::value::integer(a.carried_cages->first));
+				a.vm->set_variable(a.world_controller, 5, openrayman::game::value::integer(a.carried_cages->second));
+			}
+			a.carried_cages.reset();
 			openrayman::game::initialize_level_cage_counter(*a.vm, header, levels[index]);
 			openrayman::game::initialize_hall_door_counts(*a.vm, header, tree, levels[index]);
 			if(header.main_actor)

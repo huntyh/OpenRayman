@@ -60,8 +60,12 @@ namespace openrayman::game
 
 	inline void initialize_level_cage_counter(interpreter& vm, const level_header& header, std::string_view level)
 	{
-		if(!std::ranges::equal(level, std::string_view("Learn_30"),
-			[](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); }) || header.fix_actors.size() < 3)
+		// The Fairy Glade chapter: its five levels all count their cages into the same var 5
+		// (Learn_30, Learn_31, Bast_20, Bast_22, Learn_60; Bast_20 showed 0/0, user 2026-11-28).
+		auto is = [&](std::string_view name) {
+			return std::ranges::equal(level, name, [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
+		};
+		if(!(is("Learn_30") || is("Learn_31") || is("Bast_20") || is("Bast_22") || is("Learn_60")) || header.fix_actors.size() < 3)
 			return;
 		const auto global = vm.super_object_of(header.fix_actors[2].address());
 		if(!global) return;

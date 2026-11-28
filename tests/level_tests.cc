@@ -7483,3 +7483,27 @@ TEST_CASE("real data: stopping a sideways climb on Learn_31 doesn't flip left an
 	CHECK(moved > 20);
 	CHECK(flips <= 2);
 }
+
+TEST_CASE("real data: every Fairy Glade level rebuilds the chapter's cage counter")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	for(const char* level : { "Learn_31", "Bast_20", "Bast_22", "Learn_60" })
+	{
+		INFO(level);
+		auto files = load_level_files(*data, level);
+		auto header = read_level_header(files);
+		game::live_memory memory(files.memory);
+		game::interpreter vm(memory, header.placements.at(0).super_object.address());
+		game::register_handlers(vm);
+		REQUIRE(header.fix_actors.size() >= 3);
+		const auto global = vm.super_object_of(header.fix_actors[2].address());
+		REQUIRE(global);
+		const std::array fix{global};
+		REQUIRE(vm.set_story_bit(fix, 843));
+		REQUIRE(vm.set_story_bit(fix, 846));
+		game::initialize_level_cage_counter(vm, header, level);
+		CHECK(vm.get_variable(global, 4).as_int() == 7); // was 0/0 in Bast_20 (user, 2026-11-28)
+		CHECK(vm.get_variable(global, 5).as_int() == 2);
+	}
+}
