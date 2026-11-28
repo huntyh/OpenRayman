@@ -402,9 +402,10 @@ namespace openrayman::game
 					track.wake_time = now;
 				}
 				// Ours (docs/IMPROVEMENTS.md, card 53): wading (on the ground, so not swimming), each
-				// foot breaks the water: every 0.9 units a small round ring at the left or right foot
-				// in turn, a little ahead of the point, that grows slowly and is gone in about half a
-				// second, with a few tiny drops kicked up around it (user, 2026-11-28).
+				// foot breaks the water: every 0.9 units a ring wave starts at the left or right foot
+				// in turn, a little ahead of the point, and spreads outward (1.3 units a second) while
+				// it fades over about a second, so a trail of widening circles follows his steps
+				// (user, 2026-11-28). No drops: those are the running ripples' own.
 				if(grounded)
 				{
 					constexpr float stride = 0.9f;
@@ -423,14 +424,8 @@ namespace openrayman::game
 						track.step_time = now;
 						const vec3 foot = { point[0] + 0.2f * fx - side * 0.22f * fy,
 							point[1] + 0.2f * fy + side * 0.22f * fx, point[2] };
-						if(particle* p = add(0x10004100, foot, {}, 0, 0.12f, material, now))
-							p->alpha = 0.7f * std::min(v[0], 255.0f);
-						if(m_drop_material)
-							for(int i = 0; i < 4; i++)
-							{
-								vec3 d = { random(-0.8f, 0.8f) + 0.3f * speed[0], random(-0.8f, 0.8f) + 0.3f * speed[1], random(1.2f, 2.4f) };
-								add(0x21001, foot, d, foot[2], random(0.015f, 0.03f), m_drop_material, now);
-							}
+						if(particle* p = add(0x10002100, foot, {}, 0, 0.1f, material, now))
+							p->alpha = 0.6f * std::min(v[0], 255.0f);
 					}
 				}
 			}

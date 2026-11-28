@@ -397,7 +397,7 @@ TEST_CASE("particles: wading leaves foot splashes, left and right in turn; swimm
 			p.start(7, at, { 200, 0, 1 }, 0x55, 0, now, 7, grounded);
 		std::vector<float> sides;
 		for(const auto& particle : p.all())
-			if(particle.flags == 0x10004100)
+			if(particle.flags == 0x10002100)
 				sides.push_back(particle.position[1]);
 		return sides;
 	};
