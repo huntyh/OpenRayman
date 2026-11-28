@@ -52,6 +52,7 @@ namespace openrayman::game
 			return;
 		m_pad_buttons[pad].fill(false);
 		m_pad_axes[pad].fill(0);
+		std::erase_if(m_extra, [pad](const extra_button& e) { return e.pad == pad; });
 	}
 
 	bool input::pad_button(std::size_t pad, std::size_t button) const

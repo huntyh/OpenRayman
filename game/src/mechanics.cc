@@ -1156,14 +1156,15 @@ namespace openrayman::game
 			// depends on the frame; avoid rebuilding static zone meshes for every animation tick.
 			std::uint32_t entries = word(key.objects + 4);
 			std::uint16_t objects = key.objects ? half(key.objects + 0xC) : 0;
-			bool has_geometry = cached.objects == key.objects && (!cached.triangles.empty() || cached.sector)
-				? cached.animated_parts : false;
-			if(cached.objects != key.objects || (cached.triangles.empty() && !cached.sector))
+			// Built before: triangles, box ray shapes (kind 8) or a zone sector.
+			const bool built = !cached.triangles.empty() || !cached.ray_shapes.empty() || cached.sector;
+			bool has_geometry = cached.objects == key.objects && built ? cached.animated_parts : false;
+			if(cached.objects != key.objects || !built)
 				for(std::uint32_t i = 0; i < objects; i++)
 					if(word(word(word(entries + i * 20 + 4) + 4) + 0xC)) { has_geometry = true; break; }
 			key.animated_parts = has_geometry;
 			if(!has_geometry) key.frame = 0;
-			if(!cached.triangles.empty() || cached.sector)
+			if(built)
 				// Script-edited channels (moved, scaled, transformed) aren't in the key: such an actor's
 				// parts can move with nothing above changing, so it is posed afresh each time.
 				if(cached.placement == key.placement && cached.state == key.state && cached.frame == key.frame && cached.objects == key.objects

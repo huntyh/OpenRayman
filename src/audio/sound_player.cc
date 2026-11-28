@@ -1,4 +1,4 @@
-﻿#include <audio/sound_player.h>
+#include <audio/sound_player.h>
 #include <audio/music_fade.h>
 
 #include <SDL3/SDL_log.h>

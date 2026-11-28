@@ -1,4 +1,4 @@
-﻿#include <cwctype>
+#include <cwctype>
 #include <charconv>
 #include <openrayman/game/saves.h>
 #include <openrayman/save_file.h>
@@ -1697,9 +1697,18 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	}
 	game::set_dialog_resolver(vm, files);
 	// A copy of our save folder: the scripts autosave (entering the Hall of Doors, say), and a
-	// headless run must never change the player's saves (it rewrote a slot, 2026-11-26).
+	// headless run must never change the player's saves (it rewrote a slot, 2026-11-26). The copy
+	// is removed when the run ends, however it ends.
+	struct remove_on_exit
+	{
+		std::filesystem::path path;
+		~remove_on_exit() { std::error_code ignored; if(!path.empty()) std::filesystem::remove_all(path, ignored); }
+	};
+	remove_on_exit saves_copy_guard;
+	std::filesystem::path& saves_copy = saves_copy_guard.path;
 	{
 		const auto copy = std::filesystem::temp_directory_path() / std::format("ortool-saves-{}", std::random_device{}());
+		saves_copy = copy;
 		std::error_code error;
 		std::filesystem::remove_all(copy, error);
 		std::filesystem::create_directories(copy, error);
@@ -1817,7 +1826,7 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 		}
 	vm.set_actors(actors);
 	if(save_slot)
-		game::load_save_slot(vm, game::save_root(), files, header, tree, save_slot);
+		game::load_save_slot(vm, std::filesystem::path(vm.save_folder), files, header, tree, save_slot);
 	else if(!first_visit) game::apply_revisit_state(vm, tree, name);
 	game::initialize_level_cage_counter(vm, header, name);
 	game::initialize_hall_door_counts(vm, header, tree, name);

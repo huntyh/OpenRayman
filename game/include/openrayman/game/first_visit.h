@@ -104,11 +104,13 @@ namespace openrayman::game
 		const auto global = vm.super_object_of(header.fix_actors[2].address());
 		if(!global) return;
 		const auto words = vm.story_words(std::span{&global, 1});
+		// As the door's rule: 0 when the two ends are equal (condition 5 before function 249),
+		// else function 249's count from `from` up to `to` (none when `from` is past `to`).
 		auto count = [&](const value& from, const value& to) {
 			const int a = from.as_int(), b = to.as_int();
 			if(a == b) return 0;
 			int n = 0;
-			for(int bit = std::min(a, b); bit <= std::max(a, b); ++bit)
+			for(int bit = std::max(a, 1); bit <= b; ++bit)
 				n += story_has(words, std::uint32_t(bit));
 			return n;
 		};

@@ -183,7 +183,7 @@ namespace openrayman::game
 					vec3 at{};
 					for(int axis = 0; axis < 3; ++axis)
 						at[axis] = point[axis] + (float(i) + m_line_phase) * spacing[axis];
-					add(0x6000, at, {}, 2.0f, 0.7f, material, now)->alpha = 400;
+					if(particle* p = add(0x6000, at, {}, 2.0f, 0.7f, material, now)) p->alpha = 400;
 				}
 			}
 			m_line_phase = std::fmod(m_line_phase + 6.123456f * m_last_step, 1.0f);

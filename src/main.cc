@@ -1143,7 +1143,9 @@ namespace
 		a.carried_entry = a.vm->menu_request;
 		a.carried_general = openrayman::game::capture_save_entries(*a.live, a.registry.general, a.registry.general_size);
 		a.carried_cages.reset();
-		if(a.world_controller && !starting_new_game)
+		// Not into the Menu (Abandon), so they can't come back with a save it loads.
+		const bool to_menu = std::ranges::equal(*found, std::string_view("Menu"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+		if(a.world_controller && !starting_new_game && !to_menu)
 			a.carried_cages = std::pair{ a.vm->get_variable(a.world_controller, 4).as_int(), a.vm->get_variable(a.world_controller, 5).as_int() };
 		if(starting_new_game)
 		{
@@ -1168,6 +1170,7 @@ namespace
 		{
 			// The menu loaded a slot (function 91): its levels replace this run's progress.
 			a.saves->loaded = false;
+			a.carried_cages.reset();
 			a.level_progress.clear();
 			for(const auto& [level, bytes] : a.saves->levels)
 				if(auto at = std::ranges::find_if(levels, [&](const std::string& l) { return std::ranges::equal(l, level, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }); }); at != levels.end())
