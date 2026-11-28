@@ -147,10 +147,30 @@ var1, the count that controls the script's choice of check. The startup pass at
 through the model's shared pointer, so the on-disk shared bytes alone do not establish
 the byte sequence observed by the first live spawn.
 
-Where this came from. Own analysis of the GOG Rayman2.exe disassembly and of the
-installed Learn_10 data and scripts with `ortool peek` and `ortool brain`.
-The live template's +4 and the first generated instance's starting values still need
-to be confirmed before changing OpenRayman's restore or clone behavior.
+**Confirmed live (2026-11-28, `H:2export\livears202.txt`, a Learn_10 revisit):** the
+template's +4 is null in the real game too, and its first generated instance starts with
+exactly the shared buffer: var0 0, var1 25, and the same SHA-256 of bytes 8..0x278 as the
+shared buffer in the level data on disk (so 0x467210 doesn't change those bytes). The
+instance appears every 16.384 s (clock 12321, 28705, 45089) and is gone again soon after.
+OpenRayman now does the same: a generated actor starts from the template's initial buffer,
+else the model's shared one; `reset_variables` restores from the shared buffer when +4 is null.
+
+**The anti-tamper check.** This actor is a checksum check. With var1 entries it picks one at
+random, sums the squares of the words var2[i]..var3[i] (each read with function 283), and
+when the sum differs from var4[i] it bumps a counter on var5 and sets the pirate flag
+(`actor 6.var63 := 1`); a second branch checks the three tables against their last
+entries. Function 283 (0x47B170 case 0x11B) returns the u32 at 0x517000 + its argument:
+the exe's read-only section `.extra` (file offset 0xA6C00, 0x9C000 bytes in the GOG
+Rayman2.exe, the size of `.text`). Ours (`install_exe_reads`) loads that section from the
+installed exe at run time and answers from it; nothing of it is stored. Without it every
+check failed once the shared-buffer start was in place (the November cutscene-skip
+difference was this actor, not stale values). With it the pirate flag stays clear over a
+4000-tick Learn_10 run. The same routine's other cases (0x113..0x11A) are the XOR/AND/OR/
+divide/multiply/add/subtract operators.
+
+Where this came from. Own analysis of the GOG Rayman2.exe disassembly (0x466ED0, 0x466950,
+0x47B170, the PE section table) and of the installed Learn_10 data and scripts with
+`ortool peek` and `ortool brain`, plus the live read above.
 
 ## Saved variables
 

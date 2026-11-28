@@ -2579,6 +2579,7 @@ namespace
 			a.vm->particles().richer_water = a.options.visual_improvements;
 			a.vm->set_oxygen_pickup_material(files.memory);
 			openrayman::game::register_handlers(*a.vm);
+			openrayman::game::install_exe_reads(*a.vm, a.game->data_dir().parent_path());
 			if(a.carried_entry) a.vm->menu_request = *std::exchange(a.carried_entry, {});
 			openrayman::game::register_dialog_handlers(*a.vm);
 			auto saved_language = openrayman::game::read_language(openrayman::game::save_root());

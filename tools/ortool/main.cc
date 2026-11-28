@@ -1686,6 +1686,7 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	std::cout << "\n";
 	game::interpreter vm(memory, main_actor);
 	game::register_handlers(vm);
+	game::install_exe_reads(vm, folder);
 	game::register_dialog_handlers(vm);
 	// Diagnostic equivalent of procedure 343 before arriving from another level.
 	if(const char* entry = std::getenv("ORTOOL_ENTRY"))

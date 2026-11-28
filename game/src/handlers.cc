@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 
@@ -7301,6 +7302,45 @@ namespace openrayman::game
 	void teleport_actor(interpreter& vm, std::uint32_t super_object, vec3 where)
 	{
 		if(super_object) move_super_object(vm, super_object, where);
+	}
+
+	void install_exe_reads(interpreter& vm, const std::filesystem::path& game_folder)
+	{
+		// The PE section table: find `.extra` and keep its bytes as the file has them (it is
+		// read-only, so memory holds the same). The GOG exe maps it at 0x517000.
+		auto extra = std::make_shared<std::vector<std::uint8_t>>();
+		for(const auto& name : { "Rayman2.exe", "rayman2.exe", "RAYMAN2.EXE" })
+		{
+			std::error_code error;
+			const auto path = game_folder / name;
+			if(!std::filesystem::is_regular_file(path, error)) continue;
+			std::ifstream in(path, std::ios::binary);
+			std::vector<std::uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			auto u16 = [&](std::size_t at) { return at + 2 <= file.size() ? std::uint32_t(file[at] | file[at + 1] << 8) : 0u; };
+			auto u32 = [&](std::size_t at) { return at + 4 <= file.size() ? std::uint32_t(file[at] | file[at + 1] << 8 | file[at + 2] << 16 | std::uint32_t(file[at + 3]) << 24) : 0u; };
+			const std::size_t pe = u32(0x3C);
+			if(pe + 24 > file.size() || u32(pe) != 0x4550) break;
+			const std::size_t sections = pe + 24 + u16(pe + 20);
+			for(std::uint32_t i = 0; i < u16(pe + 6); ++i)
+			{
+				const std::size_t at = sections + 40 * i;
+				if(at + 40 > file.size() || std::memcmp(file.data() + at, ".extra\0", 7) != 0) continue;
+				const std::size_t size = u32(at + 16), offset = u32(at + 20);
+				if(offset < file.size())
+					extra->assign(file.begin() + std::ptrdiff_t(offset), file.begin() + std::ptrdiff_t(std::min(file.size(), offset + size)));
+				break;
+			}
+			break;
+		}
+		vm.on_function(283, [extra](call& c, value& out) {
+			value a; next_arg(c, a);
+			const std::uint32_t at = a.word();
+			std::uint32_t word = 0;
+			if(std::uint64_t(at) + 4 <= extra->size())
+				std::memcpy(&word, extra->data() + at, 4);
+			out = value::integer(std::int32_t(word));
+			return c.args;
+		});
 	}
 
 	void register_handlers(interpreter& vm)

@@ -192,11 +192,11 @@ namespace openrayman::game
 				// Variables: +0 the model's declaration (through a pointer; its byte size at +8), +4
 				// the initial values, +8 the current ones.
 				// 0x466ED0 makes them only for a declaration with a size, and starts the current values
-				// from the initial ones. Without those it reads the model's shared buffer (the
-				// declaration's first word), but ours holds stale values for some Fix templates
-				// (clock-like numbers in Learn_10's node 81 template), likely because the real game
-				// gives every actor an initial buffer at load and never takes this path. Until a live
-				// read settles it, start from the template's current values, as before.
+				// from the template's initial ones, or without those (+4 null, 0x467020) from the
+				// model's shared buffer, the declaration's first word. Confirmed live (card 202,
+				// H:2export\livears202.txt): Learn_10's barrel template has +4 null in the real
+				// game too, and its first spawn starts with exactly the shared buffer's bytes (var0 0,
+				// var1 25, the same hash of the rest), which match the level data on disk.
 				m.write<std::uint32_t>(mind + 0x0C, 0); // no variables unless made below, never the template's
 				std::uint32_t variables_from = m.u32(mind_from + 0x0C);
 				std::uint32_t declaration_at = variables_from && m.contains(variables_from, 4) ? m.u32(variables_from) : 0;
@@ -206,7 +206,8 @@ namespace openrayman::game
 				{
 					std::uint32_t variables = copy(variables_from, variables_size);
 					std::uint32_t initial = m.u32(variables_from + 4);
-					std::uint32_t source = initial ? initial : m.u32(variables_from + 8);
+					std::uint32_t source = initial ? initial : m.contains(declaration, 4) ? m.u32(declaration) : 0;
+					if(!source) source = m.u32(variables_from + 8); // no shared buffer either: the template's own
 					m.write<std::uint32_t>(variables + 8, source ? copy(source, size) : take(size));
 					m.write<std::uint32_t>(mind + 0x0C, variables);
 				}

@@ -5561,11 +5561,11 @@ TEST_CASE("assignments: a missing other actor writes nowhere, array element part
 	f.vm.eval(f.so, f.script, out);
 	CHECK(f.m.f32(storage + 16 + 24 + 4) == 0.0f);
 
-	// Without its own initial buffer the actor keeps its values for now: 0x466950 would read the
-	// model's shared buffer, which holds stale values in some of our Fix models (see generated.cc).
+	// Without its own initial buffer the actor resets from the model's shared buffer, as 0x466950
+	// does (confirmed live, card 202).
 	f.m.write<std::int32_t>(shared + 4, 42); f.m.write<std::int32_t>(storage + 4, 3);
 	f.vm.reset_variables(f.so, 0);
-	CHECK(f.m.read<std::int32_t>(storage + 4) == 3);
+	CHECK(f.m.read<std::int32_t>(storage + 4) == 42);
 }
 
 TEST_CASE("procedure 365 captures channel one and replays the captured event")
@@ -5764,6 +5764,7 @@ TEST_CASE("real data: cutscene skip matches normal hand-over state")
 		game::live_memory m(files.memory);
 		game::interpreter vm(m, rayman);
 		game::register_handlers(vm);
+		game::install_exe_reads(vm, *dir); // the anti-tamper checksums read the exe (card 202)
 		game::register_dialog_handlers(vm);
 		game::set_dialog_resolver(vm, files);
 		vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
@@ -5814,7 +5815,18 @@ TEST_CASE("real data: cutscene skip matches normal hand-over state")
 		CHECK(end.level_request.empty());
 		const auto mind = m.u32(m.u32(vm.actor_of(rayman) + 0xC));
 		end.behaviour = m.u32(m.u32(mind + 4) + 8);
-		end.generated = vm.generated().alive();
+		// The anti-tamper check actor (its model's variables: 0x750 bytes, 15 of them; spawned every
+		// few seconds and gone soon after, card 202) is left out: whether it happens to exist at
+		// this tick is timing, not the scene. Its checks must pass in both runs: the pirate flag
+		// (Fix actor 6's var63) stays clear.
+		for(auto so : vm.generated().alive())
+		{
+			const auto model = m.u32(m.u32(m.u32(vm.actor_of(so) + 0xC)));
+			const auto declaration = model ? m.u32(model + 8) : 0;
+			const bool checker = declaration && m.u32(declaration + 8) == 0x750 && m.u8(declaration + 0xC) == 15;
+			if(!checker) end.generated.push_back(so);
+		}
+		CHECK(vm.get_variable(tree.node(6).at.address(), 63).as_int() == 0);
 		for(auto so : actors)
 			if(auto pose = game::global_placement(m, so)) end.transforms.push_back(pose->m);
 		REQUIRE(game::global_placement(m, rayman));
