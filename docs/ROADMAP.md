@@ -236,7 +236,9 @@ alongside it, the menu and the pirate ship's two intro levels first.
   by Codex).
   Since 2026-11-28 also cutscene cues from the user's F10 recordings (map + actor + sound:
   Jail_20 silver Lum, Globox on the ledge, Learn_10's crash) and a light pulse every half
-  second while Rayman slides (behaviour 38 on the ground).
+  second while Rayman slides (behaviour 38 on the ground); a soft pulse when a portal starts
+  shrinking Rayman (procedure 173) or has him back at full size, and when the Hall of Doors'
+  player (tree node 28) enters behaviour 4 (into the swirl) or 5 (out of it).
 
 Dated details of everything above, and the user's look-by-look feedback, are in
 [ROADMAP_LOG.md](ROADMAP_LOG.md).

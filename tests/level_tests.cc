@@ -3353,6 +3353,58 @@ TEST_CASE("real data: input actions follow the keys")
 	CHECK(memory.read<std::int32_t>(keys.action(13) + input_action::counter) == 1);
 }
 
+TEST_CASE("real data: a level portal lets Rayman out with one soft rumble")
+{
+	// Learn_30's portal (node 63) takes its arrival branch when its var0 is set (a level entered
+	// through it): it sets Rayman tiny at once and grows him back (procedure 173). The sudden
+	// shrink isn't a swallow; reaching full size again is one portal pulse.
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	level_files files = load_level_files(*data, "Learn_30");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	std::uint32_t rayman = header.placements.at(0).super_object.address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree)));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor) actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	const auto portal = tree.node(63).at.address();
+	REQUIRE(vm.actor_of(portal));
+	vm.set_variable(portal, 0, game::value::integer(1));
+	game::input keys(m, read_input_actions(files));
+	const auto world = vm.super_object_of(header.fix_actors.at(2).address());
+	float smallest = 1;
+	int portal_pulses = 0, other_pulses = 0;
+	for(int tick = 0; tick < 480; ++tick)
+	{
+		keys.step();
+		const auto before = game::sample_rumble(vm, rayman, world);
+		game::step(vm, actors);
+		const auto after = game::sample_rumble(vm, rayman, world);
+		smallest = std::min(smallest, after.scale);
+		if(auto pulse = game::detect_rumble(before, after, vm.main_actor_landing_speed))
+			(pulse->moment == game::rumble_moment::portal ? portal_pulses : other_pulses)++;
+	}
+	INFO("smallest scale ", smallest);
+	CHECK(smallest < 0.1f);
+	CHECK(game::sample_rumble(vm, rayman, world).scale > 0.999f);
+	CHECK(portal_pulses == 1);
+	CHECK(other_pulses == 0);
+}
+
 TEST_CASE("real data: Learn_10 portal camera lands with a clear view")
 {
 	auto dir = real_game_dir();

@@ -319,6 +319,7 @@ namespace
 		Uint64 rumble_until = 0;
 		int rumble_priority = 0;
 		long slide_pulse_tick = -1000; // the slide's last light pulse (rumble.h, slide_pulse_ticks)
+		int hall_behaviour = -1; // the Hall of Doors player's behaviour last tick (rumble.h, hall_rumble)
 		// --keys Up:60-200,A:100-110: keys held over script ticks, to replay input for screenshots.
 		struct held_key { std::uint8_t key; long from, to; };
 		std::vector<held_key> held_keys;
@@ -498,7 +499,7 @@ namespace
 	// scene's script has handed the main actor to someone else, so only this stops a pulse.
 	bool rumble_ready(const app& a)
 	{
-		return a.vm && a.rumble_rayman &&
+		return a.vm &&
 			a.playing && a.animating && a.scripts && !a.screenshot && !a.silent_run &&
 			a.options.rumble && a.options.rumble_strength > 0 && !a.pads.empty() &&
 			!a.vm->paused() && !menu_open(a) && !a.options_ui.active &&
@@ -508,7 +509,7 @@ namespace
 
 	bool rumble_allowed(const app& a)
 	{
-		return rumble_ready(a) && a.vm->main_actor() == a.rumble_rayman;
+		return rumble_ready(a) && a.rumble_rayman && a.vm->main_actor() == a.rumble_rayman;
 	}
 
 	// An actor's behaviour list (its model's first) and the behaviour its normal intelligence runs
@@ -1503,6 +1504,23 @@ namespace
 					a.slide_pulse_tick = a.tick;
 				}
 			}
+			// The Hall of Doors' player (not Fix Rayman, so the samples above don't run there): its
+			// jump into a door's swirl and its way out of one.
+			// Its node is the scene tree's (ortool brain's numbering), not the actor list's.
+			std::uint32_t hall_player = 0;
+			if(a.game && rumble_ready(a))
+				for(std::size_t i = 0; i < a.actors.actors.size() && i < a.super_object_at.size(); ++i)
+					if(a.actors.actors[i].node == 28) { hall_player = a.super_object_at[i]; break; }
+			if(hall_player)
+			{
+				const auto read = normal_behaviour(*a.live, hall_player);
+				const int now = read.list && read.behaviour >= read.list ? int((read.behaviour - read.list) / 0xC) : -1;
+				// The way out (behaviour 5) can already run on the first tick we see.
+				if(now != a.hall_behaviour && (a.hall_behaviour >= 0 || now == 5))
+					if(auto event = game::hall_rumble(a.game->game_dsb().levels[a.level_index], 28, now))
+						play_rumble(a, *event);
+				a.hall_behaviour = now;
+			}
 			// Our choice (docs/IMPROVEMENTS.md): a level that opens with a cutscene starts with its bars already
 			// in. The bars' actor (the one calling procedure 314; Fix's world actor) grows its var60 by 0.4
 			// a millisecond towards 195 (var58, small bars) or 325.417 (var57, large) and clears the request
@@ -2403,6 +2421,7 @@ namespace
 		a.actor_note.clear();
 		stop_rumble(a);
 		a.rumble_rayman = a.rumble_world = 0;
+		a.hall_behaviour = -1;
 		a.cutscene_skip.reset();
 		// What the last level showed per actor slot means nothing in this one: a looping
 		// animation's index or a blend source from the old bank, a climb's world transform.

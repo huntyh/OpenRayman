@@ -282,6 +282,9 @@ with Tab if needed. In **Options → Game**, leave Rumble On at 50% for the firs
       crash into the ground each give one short strong jolt.
 - [ ] Slides (Jail_20's chute, Ly_10): a light tap about twice a second while Rayman slides on
       the ground, nothing while he is in the air.
+- [ ] Portals: a soft low swell as a portal starts taking Rayman in (the end of Learn_10, the
+      ends of levels), as one lets him out at a level start, and in the Hall of Doors as he jumps
+      into a door's swirl and as he comes out of one.
 - [ ] Repeat a hit or high drop at 10% and 100%, then turn Rumble Off. Check that Off is quiet
       and that both settings persist after relaunch.
 

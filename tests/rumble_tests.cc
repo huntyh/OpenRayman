@@ -83,3 +83,29 @@ TEST_CASE("The slide pulse is light, short and gives way to everything else")
 	for(auto other : {rumble_moment::hit, rumble_moment::death, rumble_moment::landing, rumble_moment::cage, rumble_moment::imbue, rumble_moment::impact})
 		CHECK(rumble_priority(rumble_moment::slide) < rumble_priority(other));
 }
+
+TEST_CASE("Portals pulse softly as Rayman shrinks into one and as he is back to full size")
+{
+	auto with_scale = [](float scale) { rumble_sample s{12, false, 7, 1}; s.scale = scale; return s; };
+	auto moment = [](rumble_sample before, rumble_sample after) {
+		auto e = detect_rumble(before, after, 0);
+		return e ? int(e->moment) : -1;
+	};
+	const int portal = int(rumble_moment::portal);
+	CHECK(moment(with_scale(1), with_scale(0.994f)) == portal); // a portal starts taking him in
+	CHECK(moment(with_scale(0.9f), with_scale(0.8f)) == -1);     // still shrinking
+	CHECK(moment(with_scale(1), with_scale(0.01f)) == -1);       // a level opening in a portal
+	CHECK(moment(with_scale(0.95f), with_scale(1)) == portal);   // let out
+	CHECK(moment(with_scale(1), with_scale(1)) == -1);
+	// Death's shrink (behaviour 23) stays the death's.
+	auto dying = with_scale(0.9f); dying.dying = true;
+	CHECK(moment(with_scale(1), dying) == int(rumble_moment::death));
+	CHECK(moment(dying, with_scale(1)) == -1);
+	CHECK(scaled_rumble(rumble_moment::portal, 10).low < scaled_rumble(rumble_moment::hit, 10).low);
+
+	CHECK(hall_rumble("Mapmonde", 28, 4));
+	CHECK(hall_rumble("mapmonde", 28, 5));
+	CHECK_FALSE(hall_rumble("Mapmonde", 28, 1));
+	CHECK_FALSE(hall_rumble("Mapmonde", 27, 4));
+	CHECK_FALSE(hall_rumble("Learn_10", 28, 4));
+}
