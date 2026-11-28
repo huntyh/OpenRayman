@@ -108,7 +108,13 @@ namespace openrayman
 			// Ours (card 53): an oriented quad that samples only a thin band of the texture's rim
 			// (u 0.3..0.7 along axis_y, v 0..0.12 across), for wake arms made of a ripple ring.
 			bool rim = false;
+			// Ours (Visual improvements): a flat particle on water fades out where there is no
+			// water under it, so a growing ripple stops at the bank instead of spreading over
+			// it. water_mask_size × water_mask_size values (1 water, 0 none) over the square,
+			// row by row from its -X/-Y corner; empty draws it whole.
+			std::vector<float> water_mask;
 		};
+		static constexpr int water_mask_size = 9;
 		void set_particles(std::vector<particle> particles) { m_particles = std::move(particles); }
 
 		// What the level collides with, drawn see-through over everything when shown: one colour
