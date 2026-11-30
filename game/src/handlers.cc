@@ -7712,4 +7712,887 @@ namespace openrayman::game
 		vm.on_procedure(499, camera_focus);
 		vm.on_procedure(500, restore_camera_parameters);
 	}
+
+	// Script handler aliases by Rayman 2 PC table and index.
+	// Original names from Rayman 3's debug info (LawlessCowboy/ray3, reference only).
+	// Behaviour confirmed against Rayman2.exe unless marked likely (by order and
+	// plausible behaviour). See docs/formats/scripts.md for provenance and R3 IDs.
+	//
+	// Procedure
+	// 0: eProc_SetHitPoints
+	// 1: eProc_SetHitPointsInit
+	// 2: eProc_SetHitPointsToInitValue
+	// 3: eProc_SetHitPointsToMaxValue
+	// 4: eProc_AddHitPoints
+	// 5: eProc_SubHitPoints
+	// 6: eProc_SetHitPointsMax
+	// 7: eProc_SetHitPointsMaxToInitValue
+	// 8: eProc_SetHitPointsMaxToMaxValue
+	// 9: eProc_AddHitPointsMax
+	// 10: eProc_SubHitPointsMax
+	// 11: eProc_TransparentDisplay (likely)
+	// 12: eProc_SetTransparency (likely)
+	// 13: eProc_ACT_SetDrawFlag (likely)
+	// 14: eProc_ModuleTransparentDisplay (likely)
+	// 15: eProc_ModuleTransparentDisplay2 (likely)
+	// 16: eProc_SetModuleTransparency (likely)
+	// 17: eProc_SetModuleTransparency2 (likely)
+	// 18: eProc_ListAffectPersoZDD
+	// 19: eProc_ListAffectModuleZDD
+	// 20: eProc_ListAffectPersoZDE
+	// 21: eProc_ListAffectModuleZDE
+	// 22: eProc_ListAffectPersoTypeZDE
+	// 23: eProc_ListAffectModuleTypeZDE
+	// 24: eProc_ListAffectTypeZDEWithTypeZDE
+	// 25: eProc_AddPersoInList (likely)
+	// 26: eProc_AddPersoInListAt (likely)
+	// 27: eProc_DeletePersoAtInList (likely)
+	// 28: eProc_FindPersoAndDeleteInList (likely)
+	// 29: eProc_ListSelect (likely)
+	// 30: eProc_ListUnSelect (likely)
+	// 31: eProc_ListSort (likely)
+	// 32: eProc_ListSortByFamily (likely)
+	// 33: eProc_ListSortByModel (likely)
+	// 34: eProc_FillListWithAllPersoOfAFamily (likely)
+	// 35: eProc_FillListWithAllPersoOfAModel (likely)
+	// 36: eProc_DeleteFamilyInList (likely)
+	// 37: eProc_DeleteModelInList (likely)
+	// 38: eProc_ListUnion (likely)
+	// 39: eProc_ListInter (likely)
+	// 40: eProc_ListDiff (likely)
+	// 41: eProc_ListAdd (likely)
+	// 42: eProc_FogActivate
+	// 43: eProc_SetFogColor
+	// 44: eProc_SetFogNearFarInf
+	// 45: eProc_SetFogBlend
+	// 46: eProc_RestoreFog
+	// 47: eProc_SaveFog
+	// 48: eProc_Magnet_ActiveMagnet (likely)
+	// 49: eProc_Magnet_DeactiveMagnet (likely)
+	// 50: eProc_Magnet_SetStrength (likely)
+	// 51: eProc_Magnet_SetFar (likely)
+	// 52: eProc_Magnet_SetNear (likely)
+	// 53: eProc_Magnet_SetDuration (likely)
+	// 54: eProc_FootPath_AddFootPrint (likely)
+	// 55: eProc_FootPath_Clear (likely)
+	// 56: eProc_SinEffect_SetFreq (likely)
+	// 57: eProc_SinEffect_SetAmplitude (likely)
+	// 58: eProc_SinEffect_SetState (likely)
+	// 59: eProc_SinEffect_SetFreq3D (likely)
+	// 62: eProc_SPO_SetDrawFlag (likely)
+	// 63: eProc_SPO_SetEngineDisplayModeFlag (likely)
+	// 64: eProc_DeactivateBut (likely)
+	// 65: eProc_ActivateBut (likely)
+	// 67: eProc_ChangeComport
+	// 68: eProc_ChangeComportReflex
+	// 69: eProc_ChangeMyComport
+	// 70: eProc_ChangeMyComportReflex
+	// 71: eProc_ChangeMyComportAndMyReflex
+	// 72: eProc_ChangeAction
+	// 73: eProc_ChangeActionForce
+	// 74: eProc_ChangeActionRandom
+	// 75: eProc_ChangeActionWithEvents
+	// 76: eKeyWord_Boucle (likely)
+	// 77: eKeyWord_FinBoucle (likely)
+	// 78: eKeyWord_Break (likely)
+	// 79: eProc_PlayerIsDead (likely)
+	// 80: eProc_ResetDynamicsWithCard (likely)
+	// 81: eProc_BreakAI (likely)
+	// 82: eProc_IgnoreTraceFlagForNextPicking (likely)
+	// 83: eProc_SetMainActor (likely)
+	// 84: eProc_ActivateObject (likely)
+	// 85: eProc_DesactivateObject (likely)
+	// 86: eProc_ChangeMap (likely)
+	// 88: eProc_SetActionReturn (likely)
+	// 89: eProc_FactorAnimationFrameRate (likely)
+	// 90: eProc_SetCharacterPriority (likely)
+	// 91: eProc_ForcePersoHandling (likely)
+	// 92: eProc_PlayerIsDeadWithPlacement (likely)
+	// 93: eProc_ReinitTableObjects (likely)
+	// 94: eProc_ChangeCurrentObjectTable (likely)
+	// 95: eProc_BuildObjectTableFromTableAndString (likely)
+	// 96: eProc_BuildObjectTableFromFormattedString (likely)
+	// 101: eProc_QuitGame (likely)
+	// 102: eProc_ActivateChannel (likely)
+	// 103: eProc_DeactivateChannel (likely)
+	// 104: eProc_PersoLightOn (likely)
+	// 105: eProc_PersoLightOff (likely)
+	// 106: eProc_SetPersoLightColor (likely)
+	// 107: eProc_SetPersoLightNearFar (likely)
+	// 108: eProc_SetPersoLightLittleBigAlpha (likely)
+	// 109: eProc_SetPersoLightGyrophare (likely)
+	// 110: eProc_SetPersoLightPulse (likely)
+	// 111: eProc_SetPersoLightParalleleType (likely)
+	// 112: eProc_SetPersoLightSphericalType (likely)
+	// 113: eProc_SetPersoLightHotSpotType (likely)
+	// 114: eProc_SetPersoLightAmbientType (likely)
+	// 120: eProc_DefaultDisplay (likely)
+	// 121: eProc_DisplayVignette
+	// 122: eProc_DeleteVignette
+	// 123: eProc_PRT_SetGeneratorOn (likely)
+	// 124: eProc_PRT_SetGeneratorOff (likely)
+	// 125: eProc_PRT_SetGenerator (likely)
+	// 126: eProc_PRT_SetModeNone (likely)
+	// 127: eProc_PRT_SetModeContinuous (likely)
+	// 128: eProc_PRT_SetModeCrenel (likely)
+	// 129: eProc_PRT_SetModeProbability (likely)
+	// 130: eProc_PRT_SetNumberConstant (likely)
+	// 131: eProc_PRT_SetNumberProbabilist (likely)
+	// 132: eProc_PRT_SetInfiniteLifeTime (likely)
+	// 133: eProc_PRT_SetConstantLifeTime (likely)
+	// 134: eProc_PRT_SetPobabilistLifeTime (likely)
+	// 135: eProc_Turn (likely)
+	// 136: eProc_Turn2 (likely)
+	// 137: eProc_DeltaTurnPerso (likely)
+	// 138: eProc_TurnPerso (likely)
+	// 139: eProc_KillPerso (likely)
+	// 140: eProc_KillPersoAndClearVariable (likely)
+	// 157: eProc_SetPersoAbsolutePosition (likely)
+	// 158: eProc_SetPersoAtModulePosition (likely)
+	// 160: eProc_RelativeMovePerso (likely)
+	// 161: eProc_ChangePersoAnySighting (likely)
+	// 162: eProc_ChangePersoSightingWithOffset (likely)
+	// 163: eProc_RotatePersoAroundX (likely)
+	// 164: eProc_RotatePersoAroundY (likely)
+	// 165: eProc_RotatePersoAroundZ (likely)
+	// 166: eProc_RotatePersoAroundVector (likely)
+	// 167: eProc_RotatePersoAroundVectorWithOffset (likely)
+	// 168: eProc_RotatePersoAroundXwithOffset (likely)
+	// 169: eProc_RotatePersoAroundYwithOffset (likely)
+	// 170: eProc_RotatePersoAroundZwithOffset (likely)
+	// 171: eProc_SetFullPersoOrientation (likely)
+	// 172: eProc_SetFullPersoOrientationWithOffset (likely)
+	// 173: eProc_ZoomPerso (likely)
+	// 174: eProc_ChangeOneCustomBit (likely)
+	// 175: eProc_ChangeManyCustomBits (likely)
+	// 176: eProc_ImposeSpeed (likely)
+	// 177: eProc_ImposeSpeedX (likely)
+	// 178: eProc_ImposeSpeedY (likely)
+	// 179: eProc_ImposeSpeedZ (likely)
+	// 180: eProc_ImposeSpeedXY (likely)
+	// 181: eProc_ImposeSpeedXYZ (likely)
+	// 182: eProc_ImposeAbsoluteSpeed (likely)
+	// 183: eProc_ImposeAbsoluteSpeedX (likely)
+	// 184: eProc_ImposeAbsoluteSpeedY (likely)
+	// 185: eProc_ImposeAbsoluteSpeedZ (likely)
+	// 186: eProc_ImposeAbsoluteSpeedXY (likely)
+	// 187: eProc_ImposeAbsoluteSpeedXYZ (likely)
+	// 188: eProc_ProposeSpeed (likely)
+	// 189: eProc_ProposeSpeedX (likely)
+	// 190: eProc_ProposeSpeedY (likely)
+	// 191: eProc_ProposeSpeedZ (likely)
+	// 192: eProc_ProposeSpeedXY (likely)
+	// 193: eProc_ProposeSpeedXYZ (likely)
+	// 194: eProc_ProposeAbsoluteSpeed (likely)
+	// 195: eProc_ProposeAbsoluteSpeedX (likely)
+	// 196: eProc_ProposeAbsoluteSpeedY (likely)
+	// 197: eProc_ProposeAbsoluteSpeedZ (likely)
+	// 198: eProc_ProposeAbsoluteSpeedXY (likely)
+	// 199: eProc_ProposeAbsoluteSpeedXYZ (likely)
+	// 200: eProc_FixePositionPerso (likely)
+	// 201: eProc_AddSpeed (likely)
+	// 202: eProc_AddSpeedX (likely)
+	// 203: eProc_AddSpeedY (likely)
+	// 204: eProc_AddSpeedZ (likely)
+	// 205: eProc_AddSpeedXY (likely)
+	// 206: eProc_AddSpeedXYZ (likely)
+	// 207: eProc_AddAbsoluteSpeed (likely)
+	// 208: eProc_AddAbsoluteSpeedX (likely)
+	// 209: eProc_AddAbsoluteSpeedY (likely)
+	// 210: eProc_AddAbsoluteSpeedZ (likely)
+	// 211: eProc_AddAbsoluteSpeedXY (likely)
+	// 212: eProc_AddAbsoluteSpeedXYZ (likely)
+	// 213: eProc_PrepareMorph (likely)
+	// 214: eProc_PrepareMorphMT (likely)
+	// 215: eProc_StopMorph (likely)
+	// 216: eProc_ReleaseAllModulesControl (likely)
+	// 217: eProc_ChangeModuleSighting (likely)
+	// 218: eProc_SetModuleAbsolutePosition (likely)
+	// 219: eProc_RelativeMoveModule (likely)
+	// 220: eProc_ChangeModuleSightingWithOffset (likely)
+	// 221: eProc_RotateModuleAroundX (likely)
+	// 222: eProc_RotateModuleAroundY (likely)
+	// 223: eProc_RotateModuleAroundZ (likely)
+	// 224: eProc_RotateModuleAroundVector (likely)
+	// 225: eProc_RotateModuleAroundVectorWithOffset (likely)
+	// 226: eProc_RotateModuleAroundXwithOffset (likely)
+	// 227: eProc_RotateModuleAroundYwithOffset (likely)
+	// 228: eProc_RotateModuleAroundZwithOffset (likely)
+	// 229: eProc_SetFullModuleOrientation (likely)
+	// 230: eProc_SetFullModuleOrientationWithOffset (likely)
+	// 231: eProc_ZoomModule (likely)
+	// 232: eProc_SetColliderType (likely)
+	// 233: eProc_SetColliderActor (likely)
+	// 234: eProc_SetColliderVector (likely)
+	// 235: eProc_ResetLastCollisionActor (likely)
+	// 236: eProc_ClearCollisionReport (likely)
+	// 239: eProc_StringAddChar (likely)
+	// 240: eProc_StringReplaceChar (likely)
+	// 241: eProc_StringRemoveChar (likely)
+	// 242: eProc_ChangeLanguage (likely)
+	// 244: eProc_SetMechanicAnimation (likely)
+	// 245: eProc_SetMechanicCollide (likely)
+	// 246: eProc_SetMechanicGravity (likely)
+	// 247: eProc_SetMechanicTilt (likely)
+	// 248: eProc_SetMechanicGi (likely)
+	// 249: eProc_SetMechanicClimb (likely)
+	// 250: eProc_SetMechanicOnGround (likely)
+	// 251: eProc_SetMechanicSpider (likely)
+	// 252: eProc_SetMechanicShoot (likely)
+	// 253: eProc_SetMechanicSwim (likely)
+	// 254: eProc_SetMechanicNeverFall (likely)
+	// 255: eProc_SetMechanicNewMechanic (likely)
+	// 256: eProc_SetMechanicCollisionControl (likely)
+	// 257: eProc_SetMechanicKeepSpeedZ (likely)
+	// 258: eProc_SetMechanicSpeedLimit (likely)
+	// 259: eProc_SetMechanicInertia (likely)
+	// 260: eProc_SetMechanicStream (likely)
+	// 261: eProc_SetMechanicStickOnPlatform (likely)
+	// 262: eProc_SetMechanicScale (likely)
+	// 263: eProc_SetMechanicGravityFactor
+	// 264: eProc_SetMechanicSlide
+	// 265: eProc_SetMechanicRebound
+	// 266: eProc_SetMechanicSlopeLimit
+	// 267: eProc_SetMechanicInertiaX
+	// 268: eProc_SetMechanicInertiaY
+	// 269: eProc_SetMechanicInertiaZ
+	// 270: eProc_SetMechanicInertiaXYZ
+	// 271: eProc_SetMechanicTiltIntensity
+	// 272: eProc_SetMechanicTiltInertia
+	// 273: eProc_SetMechanicTiltOrigin
+	// 274: eProc_SetMechanicSpeedMax
+	// 275: eProc_SetMechanicStreamPriority
+	// 276: eProc_SetMechanicStreamSpeed
+	// 277: eProc_SetMechanicStreamFactor
+	// 278: eProc_AddMechanicStreamSpeed
+	// 280: eProc_MoveLimit (likely)
+	// 281: eProc_MoveLimitX (likely)
+	// 282: eProc_MoveLimitY (likely)
+	// 283: eProc_MoveLimitZ (likely)
+	// 284: eProc_MoveLimitXYZ (likely)
+	// 285: eProc_StopMoveLimitX (likely)
+	// 286: eProc_StopMoveLimitY (likely)
+	// 287: eProc_StopMoveLimitZ (likely)
+	// 288: eProc_StopMoveLimitXYZ (likely)
+	// 289: eProc_SetPlatformLink (likely)
+	// 290: eProc_FreePlatformLink (likely)
+	// 291: eProc_MecSetScale (likely)
+	// 292: eProc_MecSetSlideFactorXYZ (likely)
+	// 293: eProc_MecSetSlideFactorX (likely)
+	// 294: eProc_MecSetSlideFactorY (likely)
+	// 295: eProc_MecSetSlideFactorZ (likely)
+	// 296: eProc_MecSetClimbSpeedLimit (likely)
+	// 297: eProc_MecSetHangingLimit (likely)
+	// 298: eProc_MecSetHangingOff (likely)
+	// 299: eProc_MecSetBaseCoeff (likely)
+	// 300: eProc_MecSetWalkCoeff (likely)
+	// 301: eProc_HierSetFather (likely)
+	// 302: eProc_HierFreeFather (likely)
+	// 303: eProc_HierListOfSon (likely)
+	// 304: eProc_HierSetPlatformType (likely)
+	// 305: eProc_HierControlLink (likely)
+	// 306: eProc_HierFreezeEngine (likely)
+	// 307: eProc_FixePositionZDM (likely)
+	// 308: eProc_FixePositionZDD (likely)
+	// 309: eProc_FixePositionZDE (likely)
+	// 310: eProc_ChangeGameMaterialZDE (likely)
+	// 311: eProc_SPO_ChangeFlag (likely)
+	// 312: eProc_SPO_ChangeFlagRecursively (likely)
+	// 313: eProc_ActChangeSpoFlag (likely)
+	// 314: eProc_ChangeScreenSize (likely)
+	// 315: eProc_ChangeScreenClip (likely)
+	// 316: eProc_ChangeScreenPos (likely)
+	// 317: eProc_ChangeScreenPosPercent (likely)
+	// 318: eProc_DisplayShadow (likely)
+	// 319: eProc_ChangeShadowHeight (likely)
+	// 320: eProc_ChangeShadowVector (likely)
+	// 321: eProc_ForceActivationZDD (likely)
+	// 322: eProc_ForceActivationZDM (likely)
+	// 323: eProc_ForceActivationZDE (likely)
+	// 324: eProc_ForceActivationZDR (likely)
+	// 325: eProc_ForceDesactivationZDD (likely)
+	// 326: eProc_ForceDesactivationZDM (likely)
+	// 327: eProc_ForceDesactivationZDE (likely)
+	// 328: eProc_ForceDesactivationZDR (likely)
+	// 329: eProc_LibereActivationZDD (likely)
+	// 330: eProc_LibereActivationZDM (likely)
+	// 331: eProc_LibereActivationZDE (likely)
+	// 332: eProc_LibereActivationZDR (likely)
+	// 333: eProc_ActiveZDR (likely)
+	// 334: eProc_SetNoCollisionWithMap (likely)
+	// 335: eProc_SetNoCollisionWithProjectile (likely)
+	// 336: eProc_SetNoCollisionWithSecondCharact (likely)
+	// 337: eProc_SetNoCollisionWithMainCharact (likely)
+	// 338: eProc_SetNoCollisionWithOtherSectors (likely)
+	// 339: eProc_SetNoCollisionZdeWithProjectile (likely)
+	// 340: eProc_SetCollComputeFrequency (likely)
+	// 341: eProc_SetBrainComputeFrequency (likely)
+	// 346: eProc_ReadAnalogJoystick (likely)
+	// 347: eProc_SetAnalogJoystickAxes (likely)
+	// 349: eProc_GetPadCalibration (likely)
+	// 350: eProc_SetPadCalibration (likely)
+	// 351: eProc_SetBooleanInArray (likely)
+	// 352: eProc_SetDefaultFormatCharacter (likely)
+	// 369: eProc_ShellExecute (likely)
+	// 370: eProc_FixePointsDeMagie
+	// 371: eProc_FixePointsDeMagieMax
+	// 372: eProc_InitPointsDeMagie
+	// 373: eProc_InitPointsDeMagieMax
+	// 374: eProc_AjoutePointsDeMagie
+	// 375: eProc_AjoutePointsDeMagieMax
+	// 376: eProc_EnlevePointsDeMagie
+	// 377: eProc_EnlevePointsDeMagieMax
+	// 378: eProc_FixePointsDair
+	// 379: eProc_FixePointsDairMax
+	// 380: eProc_InitPointsDair
+	// 381: eProc_InitPointsDairMax
+	// 382: eProc_AjoutePointsDair
+	// 383: eProc_AjoutePointsDairMax
+	// 384: eProc_EnlevePointsDair
+	// 385: eProc_EnlevePointsDairMax
+	// 387: eProc_FixeLumierePersoOnOff (likely)
+	// 395: eProc_ChangeTypeOfWP (likely)
+	// 396: eProc_SetCapabilities (likely)
+	// 397: eProc_AddCapabilities (likely)
+	// 398: eProc_SubCapabilities (likely)
+	// 399: eProc_ChangeCapabilities (likely)
+	// 400: eProc_ReinitGraph (likely)
+	// 401: eProc_FixeVitesseTexture (likely)
+	// 402: eProc_ScrollingOnOff (likely)
+	// 403: eProc_FixeDecalageTexture (likely)
+	// 404: eProc_ScrollingPause (likely)
+	// 405: eProc_ChangeCurrFrame (likely)
+	// 406: eProc_ChangeRandomFrame (likely)
+	// 407: eProc_FreezeAnim
+	// 408: eProc_UnFreezeAnim
+	// 409: eProc_SetSuperimposed
+	// 410: eProc_MJ_SetSuperimposed
+	// 411: eProc_ReleaseSuperimposed
+	// 415: eProc_TurnToPositionAngle
+	// 416: eProc_TurnToPositionSpeed
+	// 418: eProc_ActiveJoystickAnal (likely)
+	// 419: eProc_UnActiveJoystickAnal (likely)
+	// 420: eProc_SetZDMSizeSphere (likely)
+	// 421: eProc_SetZDDSizeCone (likely)
+	// 433: eProc_ChangePersoSighting (likely)
+	// 435: eProc_InitKeyBoardBouton (likely)
+	// 436: eProc_PadSetCenterposition (likely)
+	// 437: eProc_PadSetMaximalValues (likely)
+	// 441: eProc_SaveSinusContext
+	// 442: eProc_RestoreSinusContext
+	// 444: eProc_Cam_UpdatePosition (likely)
+	// 445: eProc_Cam_ChangeShiftTarget
+	// 446: eProc_Cam_ChangeShiftPos
+	// 447: eProc_Cam_ChangeDistMin
+	// 448: eProc_Cam_ChangeDistMax
+	// 449: eProc_Cam_ChangeBoundDistMin
+	// 450: eProc_Cam_ChangeBoundDistMax
+	// 451: eProc_Cam_ChangeAngleAlpha
+	// 452: eProc_Cam_ChangeAngleShiftAlpha
+	// 453: eProc_Cam_ChangeAngleTheta
+	// 454: eProc_Cam_ChangeAngleShiftTheta
+	// 455: eProc_Cam_ChangeLinearSpeed
+	// 456: eProc_Cam_ChangeLinearIncreaseSpeed
+	// 457: eProc_Cam_ChangeLinearDecreaseSpeed
+	// 458: eProc_Cam_ChangeAngularSpeed
+	// 459: eProc_Cam_ChangeAngularIncreaseSpeed
+	// 460: eProc_Cam_ChangeAngularDecreaseSpeed
+	// 461: eProc_Cam_ChangeTargetSpeed
+	// 462: eProc_Cam_ChangeTargetIncreaseSpeed
+	// 463: eProc_Cam_ChangeTargetDecreaseSpeed
+	// 464: eProc_Cam_ChangeFocal
+	// 465: eProc_Cam_ChangeZMin
+	// 466: eProc_Cam_ChangeZMax
+	// 467: eProc_Cam_ChangeTgtPerso (likely)
+	// 468: eProc_Cam_ChangeSecondTgtPerso (likely)
+	// 469: eProc_Cam_ChangeChannel (likely)
+	// 470: eProc_Cam_Activate (likely)
+	// 471: eProc_Cam_AssociateViewport (likely)
+	// 472: eProc_Cam_ResetIAFlags
+	// 473: eProc_Cam_SetFlagNoDynamicTarget
+	// 474: eProc_Cam_SetFlagNoAverageMoveTgtPerso
+	// 475: eProc_Cam_SetFlagNoParseCutAngle
+	// 476: eProc_Cam_SetFlagNoVisibility
+	// 477: eProc_Cam_SetFlagNoVisibilityWithDynHie
+	// 478: eProc_Cam_SetFlagNoDynChangeTheta
+	// 479: eProc_Cam_SetFlagNoShiftUntilPosReached
+	// 480: eProc_Cam_SetFlagNoDynSpeed
+	// 481: eProc_Cam_ResetDNMFlags
+	// 482: eProc_Cam_SetFlagNoLinearParsing
+	// 483: eProc_Cam_SetFlagNoLinearInertia
+	// 484: eProc_Cam_SetFlagNoAngularParsing
+	// 485: eProc_Cam_SetFlagNoAngularInertia
+	// 486: eProc_Cam_SetFlagNoTargetParsing
+	// 487: eProc_Cam_SetFlagNoTargetInertia
+	// 488: eProc_Cam_SetFlagFixedOrientation
+	// 489: eProc_Cam_SetFlagNoObstacle
+	// 490: eProc_Cam_SetFlagNoCollisionWhenNotMoving
+	// 491: eProc_Cam_ChangeConstants (likely)
+	// 492: eProc_Cam_SaveConstants (likely)
+	// 493: eProc_Cam_RestoreConstants (likely)
+	// 495: eProc_Cam_ForceTarget
+	// 496: eProc_Cam_ForcePosition
+	// 497: eProc_Cam_ForceRefAxis
+	// 500: eProc_Cam_ForceNormalState
+	// 501: eProc_Cam_ForceMovingOnRail (likely)
+	//
+	// Function
+	// 0: eFunc_GetPersoAbsolutePosition
+	// 1: eFunc_GetMyAbsolutePosition
+	// 2: eFunc_GetAngleAroundZToPerso
+	// 3: eFunc_DistanceToPerso
+	// 4: eFunc_DistanceXToPerso
+	// 5: eFunc_DistanceYToPerso
+	// 6: eFunc_DistanceZToPerso
+	// 7: eFunc_DistanceXYToPerso
+	// 8: eFunc_DistanceXZToPerso
+	// 9: eFunc_DistanceYZToPerso
+	// 10: eFunc_DistanceToPersoCenter
+	// 11: eFunc_DistanceXToPersoCenter
+	// 12: eFunc_DistanceYToPersoCenter
+	// 13: eFunc_DistanceZToPersoCenter
+	// 14: eFunc_DistanceXYToPersoCenter
+	// 15: eFunc_DistanceXZToPersoCenter
+	// 16: eFunc_DistanceYZToPersoCenter
+	// 17: eFunc_DistanceToWP
+	// 18: eFunc_GetWPAbsolutePosition
+	// 19: eFunc_Int
+	// 20: eFunc_RandomInt
+	// 21: eFunc_Real (likely)
+	// 22: eFunc_Sinus (likely)
+	// 23: eFunc_Cosinus (likely)
+	// 24: eFunc_Square (likely)
+	// 25: eFunc_SquareRoot (likely)
+	// 26: eFunc_RandomReal (likely)
+	// 27: eFunc_MinimumReal (likely)
+	// 28: eFunc_MaximumReal (likely)
+	// 29: eFunc_DegreeToRadian (likely)
+	// 30: eFunc_RadianToDegree (likely)
+	// 31: eFunc_AbsoluteValue
+	// 32: eFunc_LimitRealInRange (likely)
+	// 33: eFunc_Sign (likely)
+	// 34: eFunc_Cube (likely)
+	// 35: eFunc_Modulo (likely)
+	// 36: eFunc_TernInf
+	// 37: eFunc_TernSup
+	// 38: eFunc_TernEq
+	// 39: eFunc_TernInfEq
+	// 40: eFunc_TernSupEq
+	// 41: eFunc_TernOp
+	// 42: eFunc_TemporalRealCombination
+	// 43: eFunc_GetHitPoints
+	// 44: eFunc_AddAndGetHitPoints
+	// 45: eFunc_SubAndGetHitPoints
+	// 46: eFunc_GetHitPointsMax
+	// 47: eFunc_AddAndGetHitPointsMax
+	// 48: eFunc_SubAndGetHitPointsMax
+	// 49: eFunc_ListSize
+	// 50: eFunc_GivePersoInList
+	// 51: eFunc_AbsoluteVector (likely)
+	// 52: eFunc_RelativeVector (likely)
+	// 53: eFunc_VecteurLocalToGlobal (likely)
+	// 54: eFunc_VecteurGlobalToLocal (likely)
+	// 55: eFunc_GetMagnetStrength (likely)
+	// 56: eFunc_GetMagnetFar (likely)
+	// 57: eFunc_GetMagnetNear (likely)
+	// 58: eFunc_GetMagnetDuration (likely)
+	// 59: eFunc_SPO_GetDrawFlag
+	// 60: eFunc_GetTime
+	// 61: eFunc_GetElapsedTime
+	// 62: eFunc_GetDeltaT
+	// 63: eFunc_GetFrameLength (likely)
+	// 64: eFunc_InputAnalogicValue (likely)
+	// 66: eFunc_GenerateObject
+	// 67: eFunc_CountGeneratedObjects
+	// 69: eFunc_GetSubMapId (likely)
+	// 70: eFunc_AddColor
+	// 71: eFunc_AddRed
+	// 72: eFunc_AddGreen
+	// 73: eFunc_AddBlue
+	// 74: eFunc_AddAlpha
+	// 75: eFunc_ColorRedGreenBlueAlpha
+	// 76: eFunc_ColorRedGreenBlue
+	// 77: eFunc_ColorRed
+	// 78: eFunc_ColorGreen
+	// 79: eFunc_ColorBlue
+	// 80: eFunc_ColorAlpha
+	// 81: eFunc_GetVMTColor (likely)
+	// 82: eFunc_GetVMTSpecularCoef (likely)
+	// 83: eFunc_GetVMTSpecularExponent (likely)
+	// 84: eFunc_GetVMTDiffuseCoef (likely)
+	// 85: eFunc_GetVMTAmbientCoef (likely)
+	// 86: eFunc_GetVMTTextureScrollingCoefU (likely)
+	// 87: eFunc_GetVMTTextureScrollingCoefV (likely)
+	// 88: eFunc_GetVMTFrame (likely)
+	// 89: eFunc_GetVMTNumberOfFrames (likely)
+	// 96: eFunc_LitPointsDeMagie
+	// 97: eFunc_LitPointsDeMagieMax
+	// 98: eFunc_AjouteEtLitPointsDeMagie
+	// 99: eFunc_AjouteEtLitPointsDeMagieMax
+	// 100: eFunc_EnleveEtLitPointsDeMagie
+	// 101: eFunc_EnleveEtLitPointsDeMagieMax
+	// 102: eFunc_LitPointsDair
+	// 103: eFunc_LitPointsDairMax
+	// 104: eFunc_AjouteEtLitPointsDair
+	// 105: eFunc_AjouteEtLitPointsDairMax
+	// 106: eFunc_EnleveEtLitPointsDair
+	// 107: eFunc_EnleveEtLitPointsDairMax
+	// 114: eFunc_ReseauWPLePlusProche (likely)
+	// 116: eFunc_ReseauWPLePlusDansLAxe (likely)
+	// 117: eFunc_ReseauWPLePlusDansLAxe2 (likely)
+	// 118: eFunc_NetworkNextWPWithCapa (likely)
+	// 119: eFunc_NetworkAffectTypeOfConnectedWP
+	// 120: eFunc_NetworkAffectTypeOfConnectedWPWithCapa
+	// 121: eFunc_ReseauCheminLePlusCourt
+	// 122: eFunc_NetworkBuildOrderedPath
+	// 123: eFunc_NetworkBuildOrderedPathCircular
+	// 126: eFunc_ReseauLitIndexCourant (likely)
+	// 127: eFunc_ReseauForceIndexCourant (likely)
+	// 128: eFunc_ReseauLitPremierIndex (likely)
+	// 129: eFunc_ReseauLitDernierIndex (likely)
+	// 130: eFunc_ReseauIncrementIndex (likely)
+	// 131: eFunc_ReseauDecrementIndex (likely)
+	// 132: eFunc_ReseauLitWPAIndex (likely)
+	// 133: eFunc_ReseauLitCapaciteLiaisonAIndex (likely)
+	// 134: eFunc_ReseauChangeCapaciteLiaisonAIndex (likely)
+	// 135: eFunc_ReseauLitPoidsLiaisonAIndex (likely)
+	// 136: eFunc_ReseauChangePoidsLiaisonAIndex (likely)
+	// 137: eFunc_NetworkGetIndexOfWPInMSWay (likely)
+	// 138: eFunc_NetworkForceWPToCurrent (likely)
+	// 146: eFunc_GetScrollSpeed
+	// 147: eFunc_MTGetScrollSpeed
+	// 148: eFunc_GetNbFrame
+	// 149: eFunc_DotProduct
+	// 150: eFunc_CrossProduct
+	// 151: eFunc_Normalize
+	// 154: eFunc_GetCenterZDEType (likely)
+	// 155: eFunc_GetCenterZDMType (likely)
+	// 156: eFunc_GetCenterZDRType (likely)
+	// 157: eFunc_GetCenterZDDType (likely)
+	// 162: eFunc_GetPersoZoomFactor (likely)
+	// 163: eFunc_GetPersoSighting (likely)
+	// 164: eFunc_GetPersoHorizon (likely)
+	// 165: eFunc_GetPersoBanking (likely)
+	// 166: eFunc_LitPositionZDM (likely)
+	// 167: eFunc_LitPositionZDE (likely)
+	// 168: eFunc_LitPositionZDD (likely)
+	// 169: eFunc_LitCentreZDM (likely)
+	// 170: eFunc_LitCentreZDE (likely)
+	// 171: eFunc_LitCentreZDD (likely)
+	// 172: eFunc_LitAxeZDM (likely)
+	// 173: eFunc_LitAxeZDE (likely)
+	// 174: eFunc_LitAxeZDD (likely)
+	// 175: eFunc_LitDimensionZDM (likely)
+	// 176: eFunc_LitDimensionZDE (likely)
+	// 177: eFunc_LitDimensionZDD (likely)
+	// 178: eFunc_VecteurPointAxe (likely)
+	// 179: eFunc_VecteurPointSegment (likely)
+	// 180: eFunc_VectorContribution (likely)
+	// 181: eFunc_VectorCombination (likely)
+	// 182: eFunc_TemporalVectorCombination (likely)
+	// 183: eFunc_ScaledVector (likely)
+	// 184: eFunc_GetVectorNorm (likely)
+	// 185: eFunc_RotateVector (likely)
+	// 186: eFunc_VectorAngle (likely)
+	// 187: eFunc_VectorCos (likely)
+	// 188: eFunc_VectorSin (likely)
+	// 189: eFunc_GetNormalCollideVector (likely)
+	// 190: eFunc_GetNormalCollideVector2 (likely)
+	// 191: eFunc_GetCollidePoint (likely)
+	// 192: eFunc_GetCollidePoint2 (likely)
+	// 193: eFunc_GetHandsCollidePoint (likely)
+	// 194: eFunc_GetCollideRate (likely)
+	// 195: eFunc_GetCollideRate2 (likely)
+	// 196: eFunc_GetCollideMaterialType (likely)
+	// 197: eFunc_GetCollideMaterialType2 (likely)
+	// 198: eFunc_GetCollisionPoint (likely)
+	// 199: eFunc_GetCollisionVector (likely)
+	// 200: eFunc_GetCollisionPerso (likely)
+	// 201: eFunc_GetCollisionPointMaterial (likely)
+	// 204: eFunc_GetCurrentCollidedGMT (likely)
+	// 205: eFunc_GetColliderType (likely)
+	// 206: eFunc_GetColliderActor (likely)
+	// 207: eFunc_GetColliderVector (likely)
+	// 208: eFunc_GetLastCollisionActor (likely)
+	// 209: eFunc_ComputeRebondVector (likely)
+	// 210: eFunc_GetModuleAbsolutePosition (likely)
+	// 211: eFunc_GetModuleRelativePosition (likely)
+	// 212: eFunc_GetModuleZoomFactor (likely)
+	// 213: eFunc_GetModuleSighting (likely)
+	// 214: eFunc_CastIntegerToChannel
+	// 221: eFunc_GetMechanicGravityFactor
+	// 222: eFunc_GetMechanicSlide
+	// 223: eFunc_GetMechanicRebound
+	// 224: eFunc_GetMechanicSlopeLimit
+	// 225: eFunc_GetMechanicInertiaX
+	// 226: eFunc_GetMechanicInertiaY
+	// 227: eFunc_GetMechanicInertiaZ
+	// 228: eFunc_GetMechanicTiltIntensity
+	// 229: eFunc_GetMechanicTiltInertia
+	// 230: eFunc_GetMechanicTiltOrigin
+	// 231: eFunc_GetMechanicMaxSpeed
+	// 232: eFunc_GetMechanicStreamPriority
+	// 233: eFunc_GetMechanicStreamSpeed
+	// 234: eFunc_GetMechanicStreamFactor
+	// 235: eFunc_GetSlideFactorX
+	// 236: eFunc_GetSlideFactorY
+	// 237: eFunc_GetSlideFactorZ
+	// 238: eFunc_JumpImpulsion (likely)
+	// 239: eFunc_GetSpeedAnim (likely)
+	// 240: eFunc_HierGetFather (likely)
+	// 241: eFunc_GetActivationZDD (likely)
+	// 242: eFunc_GetActivationZDM (likely)
+	// 243: eFunc_GetActivationZDE (likely)
+	// 244: eFunc_GetActivationZDR (likely)
+	// 245: eFunc_GetCollisionFrequency (likely)
+	// 246: eFunc_GetBrainFrequency (likely)
+	// 247: eFunc_GetLightFrequency (likely)
+	// 248: eFunc_GetBooleanInArray
+	// 249: eFunc_GetNumberOfBooleanInArray
+	// 252: eFunc_GetCurrentLanguageId
+	// 253: eFunc_GetNbLanguages
+	// 254: eFunc_GetLanguageText
+	// 255: eFunc_TextToInt
+	// 275: eFunc_Xor
+	// 276: eFunc_And
+	// 277: eFunc_Or
+	// 278: eFunc_Not
+	// 279: eFunc_DivUnsigned
+	// 280: eFunc_MulUnsigned
+	// 281: eFunc_AddUnsigned
+	// 282: eFunc_SubUnsigned
+	// 284: eFct_Cam_GetShiftTarget
+	// 285: eFct_Cam_GetShiftPos
+	// 286: eFct_Cam_GetDistMin
+	// 287: eFct_Cam_GetDistMax
+	// 288: eFct_Cam_GetBoundDistMin
+	// 289: eFct_Cam_GetBoundDistMax
+	// 290: eFct_Cam_GetAngleAlpha
+	// 291: eFct_Cam_GetAngleShiftAlpha
+	// 292: eFct_Cam_GetAngleTheta
+	// 293: eFct_Cam_GetAngleShiftTheta
+	// 294: eFct_Cam_GetLinearSpeed
+	// 295: eFct_Cam_GetLinearIncreaseSpeed
+	// 296: eFct_Cam_GetLinearDecreaseSpeed
+	// 297: eFct_Cam_GetAngularSpeed
+	// 298: eFct_Cam_GetAngularIncreaseSpeed
+	// 299: eFct_Cam_GetAngularDecreaseSpeed
+	// 300: eFct_Cam_GetTargetSpeed
+	// 301: eFct_Cam_GetTargetIncreaseSpeed
+	// 302: eFct_Cam_GetTargetDecreaseSpeed
+	// 303: eFct_Cam_GetFocal
+	// 304: eFct_Cam_GetZMin
+	// 305: eFct_Cam_GetZMax
+	// 306: eFct_Cam_GetTargetedSuperObject (likely)
+	// 307: eFct_Cam_GetTypeOfViewport (likely)
+	// 308: eFct_Cam_GetCameraOfViewport (likely)
+	// 309: eFct_Cam_GetMainCamera (likely)
+	// 310: eFct_Cam_ComputeTargetWithTgtPerso
+	// 311: eFct_Cam_GetCurrentTargetPosition
+	// 312: eFct_Cam_GetSectorCameraType
+	// 313: eFct_Cam_GetBestPos
+	//
+	// Condition
+	// 0: eCond_Et
+	// 1: eCond_Ou
+	// 2: eCond_Not
+	// 3: eCond_XOr
+	// 4: eCond_Equal
+	// 5: eCond_Different
+	// 6: eCond_Lesser
+	// 7: eCond_Greater
+	// 8: eCond_LesserOrEqual
+	// 9: eCond_GreaterOrEqual
+	// 10: eCond_CollidePersoZDDNoWithPerso
+	// 11: eCond_CollideModuleZDDNoWithPerso
+	// 12: eCond_CollidePersoAllZDDWithPerso
+	// 13: eCond_CollidePersoZDDWithAnyPerso
+	// 14: eCond_CollideModuleZDDWithAnyPerso
+	// 15: eCond_CollidePersoZDENoWithPersoZDENo (likely)
+	// 16: eCond_CollideModuleZDENoWithPersoZDENo (likely)
+	// 17: eCond_CollidePersoZDENoWithModuleZDENo (likely)
+	// 18: eCond_CollideModuleZDENoWithModuleZDENo (likely)
+	// 19: eCond_CollidePersoZDENoWithPersoTypeZDE (likely)
+	// 20: eCond_CollideModuleZDENoWithPersoTypeZDE (likely)
+	// 21: eCond_CollidePersoTypeZDEWithPersoTypeZDE (likely)
+	// 22: eCond_CollidePersoAllZDEWithPersoAllZDE (likely)
+	// 23: eCond_CollidePersoTypeZDEWithPersoAllZDE (likely)
+	// 24: eCond_CollidePersoAllZDEWithPersoTypeZDE (likely)
+	// 25: eCond_CollidePersoZDENoWithTypeZDE (likely)
+	// 26: eCond_CollideModuleZDENoWithTypeZDE (likely)
+	// 27: eCond_CollideWithGround
+	// 28: eCond_CollideWithWall
+	// 29: eCond_CollideWithNothing
+	// 30: eCond_CollideWithCeiling
+	// 31: eCond_CollideWithPerso
+	// 32: eCond_CollideWithWater
+	// 33: eCond_CollideWithThisPerso
+	// 34: eCond_ZDMCollideWithGround
+	// 35: eCond_ZDMCollideWithWall
+	// 36: eCond_ZDMCollideWithNothing
+	// 37: eCond_ZDMCollideWithCeiling
+	// 38: eCond_IsPersoInList
+	// 39: eCond_IsModelInList
+	// 40: eCond_IsFamilyInList
+	// 41: eCond_ListEmptyTest
+	// 42: eCond_UserEvent_IsSet
+	// 43: eCond_UserEvent_IsSet2
+	// 44: eCond_PressedBut
+	// 45: eCond_JustPressedBut
+	// 46: eCond_ReleasedBut
+	// 47: eCond_JustReleasedBut
+	// 48: eCond_IsTimeElapsed
+	// 49: eCond_IsValidObject
+	// 50: eCond_IsValidWayPoint (likely)
+	// 51: eCond_IsValidGMT (likely)
+	// 52: eCond_IsValidVMT (likely)
+	// 53: eCond_IsValidAction (likely)
+	// 54: eCond_SeePerso
+	// 55: eCond_IsActivable
+	// 56: eCond_IsAlreadyHandled
+	// 58: eCond_IsPersoLightOn (likely)
+	// 59: eCond_IsPersoLightPulseOn (likely)
+	// 60: eCond_IsPersoLightGyroPhareOn (likely)
+	// 61: eCond_IsZDMCollideWithObstacle
+	// 62: eCond_IsZDMCollideWithWall
+	// 63: eCond_IsZDMCollideWithGround
+	// 64: eCond_IsZDMCollideWithCeiling
+	// 65: eCond_CmtIdentifierContainsMask (likely)
+	// 66: eCond_HitByCollider (likely)
+	// 67: eCond_IsTypeOfGMTCollide (likely)
+	// 68: eCond_IsInComport (likely)
+	// 69: eCond_IsInReflexComport (likely)
+	// 70: eCond_IsInAction (likely)
+	// 71: eCond_ChangeActionEnable (likely)
+	// 74: eCond_CollisionWP
+	// 75: eCond_IsCustomBitSet
+	// 76: eCond_IsPersoActive (likely)
+	// 77: eCond_CheckActionEnd (likely)
+	// 78: eCond_IsCurrentStateCustomBitSet (likely)
+	// 79: eCond_IsGiBlock
+	// 80: eCond_IsMechanicBlock
+	// 81: eCond_IsMechanicAnimation
+	// 82: eCond_IsMechanicCollide
+	// 83: eCond_IsMechanicGravity
+	// 84: eCond_IsMechanicTilt
+	// 85: eCond_IsMechanicGi
+	// 86: eCond_IsMechanicClimb
+	// 87: eCond_IsMechanicOnGround
+	// 88: eCond_IsMechanicSpider
+	// 89: eCond_IsMechanicShoot
+	// 90: eCond_IsMechanicSwim
+	// 91: eCond_IsMechanicNeverFall
+	// 92: eCond_IsMechanicCollisionControl
+	// 93: eCond_IsMechanicKeepSpeedZ
+	// 94: eCond_IsMechanicSpeedLimit
+	// 95: eCond_IsMechanicInertia
+	// 96: eCond_IsMechanicStream
+	// 97: eCond_IsMechanicStickOnPlatform
+	// 98: eCond_IsMechanicPatformCrash
+	// 99: eCond_IsMechanicScale
+	// 100: eCond_IsMechanicExec
+	// 101: eCond_CanFall
+	// 102: eCond_IsMechanicCrash
+	// 103: eCond_IsNullVector
+	// 104: eCond_HierIsSonOfActor
+	// 106: eCond_CheckAnimEnd
+	// 107: eCond_HasTheCapability
+	// 108: eCond_HasOneOfTheCapabilities
+	// 109: eCond_HasTheCapabilityNumber
+	// 110: eCond_PersoHasTheCapability
+	// 111: eCond_PersoHasOneOfTheCapabilities
+	// 112: eCond_PersoHasTheCapabilityNumber
+	// 114: eCond_NEstPasEnCollisionAvecMap (likely)
+	// 115: eCond_NEstPasEnCollisionAvecProjectile (likely)
+	// 116: eCond_NEstPasEnCollisionAvecSecondCharact (likely)
+	// 117: eCond_NEstPasEnCollisionAvecMainCharact (likely)
+	// 118: eCond_NEstPasEnCollisionAvecAutresSecteurs (likely)
+	// 119: eCond_IsInFamily
+	// 120: eCond_IsInModel
+	// 128: eCond_Cam_IsActive
+	// 129: eCond_Cam_IsViewportOwner
+	// 130: eCond_Cam_IsFlagNoDynamicTarget
+	// 131: eCond_Cam_IsFlagNoAverageMoveTgtPerso
+	// 132: eCond_Cam_IsFlagNoParseCutAngle
+	// 133: eCond_Cam_IsFlagNoVisibility
+	// 134: eCond_Cam_IsFlagNoVisibilityWithDynHie
+	// 135: eCond_Cam_IsFlagNoDynChangeTheta
+	// 136: eCond_Cam_IsFlagNoShiftUntilPosReached
+	// 137: eCond_Cam_IsFlagNoDynSpeed
+	// 138: eCond_Cam_IsFlagNoLinearParsing
+	// 139: eCond_Cam_IsFlagNoLinearInertia
+	// 140: eCond_Cam_IsFlagNoAngularParsing
+	// 141: eCond_Cam_IsFlagNoAngularInertia
+	// 142: eCond_Cam_IsFlagNoTargetParsing
+	// 143: eCond_Cam_IsFlagNoTargetInertia
+	// 144: eCond_Cam_IsFlagNoObstacle
+	// 145: eCond_Cam_IsFlagFixedOrientation
+	// 146: eCond_Cam_IsFlagForcedPosition
+	// 147: eCond_Cam_IsFlagForcedTarget
+	// 148: eCond_Cam_IsFlagForcedAxis
+	//
+	// Operator
+	// 0: eOperator_ScalarPlusScalar
+	// 1: eOperator_ScalarMinusScalar
+	// 2: eOperator_ScalarMulScalar
+	// 3: eOperator_ScalarDivScalar
+	// 4: eOperator_ScalarUnaryMinus
+	// 5: eOperator_PlusAffect
+	// 6: eOperator_MinusAffect
+	// 7: eOperator_MulAffect
+	// 8: eOperator_DivAffect
+	// 9: eOperator_PlusPlusAffect
+	// 10: eOperator_MinusMinusAffect
+	// 11: eOperator_Affect
+	// 12: eOperator_Dot
+	// 13: eOperator_GetVectorX
+	// 14: eOperator_GetVectorY
+	// 15: eOperator_GetVectorZ
+	// 16: eOperator_VectorPlusVector
+	// 17: eOperator_VectorMinusVector
+	// 18: eOperator_VectorMulScalar
+	// 19: eOperator_VectorDivScalar
+	// 20: eOperator_VectorUnaryMinus
+	// 21: eOperator_SetVectorX (likely)
+	// 22: eOperator_SetVectorY (likely)
+	// 23: eOperator_SetVectorZ (likely)
+	// 24: eOperator_Ultra
+	// 25: eOperator_ModelCast
+	// 26: eOperator_Array
+	// 27: eOperator_AffectArray
+	//
+	// Meta-action
+	// 0: eMetaAction_FrozenWait
+	// 1: eMetaAction_ExecuteAction
+	// 2: eMetaAction_WaitEndOfAction
+	// 3: eMetaAction_WaitEndOfAnim
+	// 4: eMetaAction_CamCineMoveAToBTgtC (likely)
+	// 5: eMetaAction_CamCineMoveAToBTgtAC
+	// 6: eMetaAction_CamCinePosATgtB (likely)
+	// 7: eMetaAction_CamCinePosAMoveTgtBToC (likely)
+	// 8: eMetaAction_CamCinePosATgtBTurnPosH (likely)
+	// 9: eMetaAction_CamCinePosATgtBTurnTgtH (likely)
+	// 10: eMetaAction_CamCinePosATgtBTurnPosV (likely)
+	// 11: eMetaAction_CamCinePosATgtBTurnTgtV (likely)
+	//
+	// Keyword
+	// 0: eKeyWord_If
+	// 1: eKeyWord_IfNot
+	// 2: eKeyWord_If2
+	// 3: eKeyWord_If4
+	// 4: eKeyWord_If8
+	// 5: eKeyWord_If16
+	// 6: eKeyWord_IfDebug
+	// 7: eKeyWord_IfNotU64 (likely)
+	// 8: eKeyWord_Then
+	// 9: eKeyWord_Else
+	// 10: eKeyWord_EngineGoto
+	// 11: eKeyWord_Me
+	// 12: eKeyWord_MainActor
+	// 13: eKeyWord_Nobody
+	// 14: eKeyWord_NoSuperObject
+	// 15: eKeyWord_Nowhere
+	// 16: eKeyWord_EmptyText
+	// 19: eKeyWord_NoAction
+
 }
