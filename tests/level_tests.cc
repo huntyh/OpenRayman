@@ -6078,6 +6078,59 @@ TEST_CASE("real data: Jail_20 cell scene: the pirate carrying Globox wakes and w
 	CHECK(visible_parts.size() == 11);
 }
 
+TEST_CASE("real data: Ly_10 gains downhill speed on the first slippery face")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	auto files = load_level_files(*data, "Ly_10");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	const auto rayman = header.main_actor->address();
+	game::live_memory m(files.memory);
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& entry : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(entry.node).at.address(), entry.world);
+	for(auto bit : game::start_story_bits("Ly_10", false)) REQUIRE(vm.set_story_bit(actors, bit));
+	game::apply_revisit_state(vm, tree, "Ly_10");
+	game::input keys(m, read_input_actions(files));
+
+	const auto base = m.u32(m.u32(vm.actor_of(rayman) + 8));
+	const auto report = m.u32(base + 0x150);
+	constexpr int first_tick = 388, last_tick = 422;
+	double time_speed = 0, time_squared = 0;
+	for(int tick = 0; tick <= last_tick; ++tick)
+	{
+		keys.set_key(0xC8, tick >= 336 && tick < 385);
+		keys.step();
+		game::step(vm, actors);
+		if(tick < first_tick) continue;
+		REQUIRE((m.u32(report + 4) & 1) != 0);
+		REQUIRE(m.f32(report + 0x3C) == doctest::Approx(0.878f).epsilon(0.003f));
+		// Fit speed projected onto the fall line of the recorded face.
+		const double downhill = 0.270f * m.f32(base + 0x3C)
+			- 0.836f * m.f32(base + 0x40) - 0.478f * m.f32(base + 0x44);
+		const double time = (tick - (first_tick + last_tick) / 2) / 60.0;
+		time_speed += time * downhill;
+		time_squared += time * time;
+	}
+	// Retail was about 10 per mechanics second. Allow for the different approach
+	// heading and contact approximation while catching the old 12.2 replay.
+	CHECK(time_speed / time_squared == doctest::Approx(10).epsilon(0.10));
+}
+
 TEST_CASE("real data: Jail_20 walking into the chute cuts the camera and reaches the slide")
 {
 	auto dir = real_game_dir();

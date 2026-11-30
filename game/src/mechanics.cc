@@ -1714,11 +1714,13 @@ namespace openrayman::game
 				f = corrected_factor(f) * contact;
 			inertia(factors);
 		}
-		// Gravity (0x43DF40): from last tick's vertical speed, g in units per second squared, down.
+		// 0x43DF40 uses the stored vertical speed. The inertia pass above accounts for
+		// the previous pivot. Our world-space support approximation moves the rider
+		// separately, so leave last tick's carry out while a support is recorded.
 		if(gravity)
 		{
 			float vertical = m.f32(b + base::speed + 8);
-			if(!(m.u32(b + base::end_flags) & 0x10) && medium_block)
+			if(complex_block && m.u32(b + 0x284) && !(m.u32(b + base::end_flags) & 0x10))
 				vertical -= m.f32(b + 0x1BC) / dt;
 			target[2] = current[2] + dt * (vertical - m.f32(b + base::gravity) * dt);
 		}
