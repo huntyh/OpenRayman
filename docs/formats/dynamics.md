@@ -54,7 +54,9 @@ per-actor entry (0x412150) installs the current state's every tick.
    speed a tick, which is why the script's large sideways push (procedure 189) only bends the slide
    slowly (r2live, 2026-11-07; Ghidra's decompile hides the 1 − (1 − k)⁴ step, read with capstone).
    Rayman: k = 0.4, 0.4, 1.
-2. Gravity, if on (0x43DF40): target.z = z + dt·(last speed z − g·dt).
+2. Gravity, if on (0x43DF40): target.z = z + dt·(last speed z − g·dt). This uses the stored
+   vertical speed at +0x44. The subtraction of +0x1B4..+0x1BC belongs to the inertia pass at
+   0x43DDA0.
 3. The first and third script speeds replace the axes they name (0x43E350, 0x43E42A; a jump is procedure 179 on z, overriding gravity while it is sent) (0x43E4E0), then the per-axis
    limit is applied (0x43EAC0) in the actor's own axes: the move is turned into them (0x444AC0 with the inverse matrix, 0x444D60), each component clipped to limit × dt, and turned back.
 4. speed = (target − position) / dt (0x436A30). Landing drops it.
@@ -111,10 +113,7 @@ inspection of the installed executable and capstone at 0x436A30, 2026-11-08.
   flag 0x2 is set, whereas our approximation assigns it from the ground. Explicit response data
   is selected when the game material's +4 pointer is nonzero (0x42DE30); its values in the
   executable's contact record are at +0x58 and +0x5C (0x4360B0/0x436130). These differences and
-  the contact geometry still need to be resolved. A teleported test accelerates near the recorded
-  rate but has a different sideways velocity and starting posture, so it does not reproduce the
-  reported slowdown conclusively. Source: own executable analysis and the Ly_10 live trace;
-  measurements are in `build/slope_accel_notes.md`.
+  the contact geometry still need to be resolved.
 
 - Procedure 297 (climbing over a ledge, 0x46C710 case 0x129) sets end flag 0x400000, flags 0x182,
   +0x1C = 1, +0x20 = 0 and the height +0x1EC; 298 (0x46CE00 case 0x12A) clears 0x400000 only. With
@@ -149,6 +148,35 @@ The requested horizontal speed loses the part directed into the wall. Rayman's r
 40 reads the wall normal to end his hop against the Learn_10 portal tablet. Actors placed
 by a script skip wall resolution for that tick, as before (teleport resets both matrices
 at 0x432DA0). Floor, ceiling and water queries continue to determine vertical response.
+
+### Ly_10's first slippery face (card #1)
+
+The 2026-11-02 roadmap entry refers to the slide just ahead of the Ly_10 spawn, entered at
+about `(-4781.64, -8545.22, -8245.92)` in `slope_ly10_2026-10-31.txt` in the live recordings.
+Behaviour 38 starts at clock 6337. The early 6513–7153 segment reproduces the old retail
+figure, about 10.38 units/s² on the recorded clock. The notes accompanying the old OpenRayman
+figure of 10.7 describe a teleport with a different heading and posture. The retail clock
+advances by 16 ms per frame, while displacement divided by logged speed on the steady stretch
+gives about 1/60 s per mechanics step. The comparison below uses 60 steps/s for both runs.
+
+Fit a line to stored speed projected downhill using the first slippery face's normal
+`(0.147, -0.455, 0.878)`. Match the OpenRayman endpoints by the positions projected onto the same
+fall line. The headless run starts from the normal Ly_10 spawn with
+`ortool run "<game folder>" Ly_10 510 118 Up:336-385` and `ORTOOL_DYNAMICS=1` and
+`ORTOOL_CONTACTS=1`. Its approach runs about 1.6 units to the side of the recorded path.
+
+| Retail clock range | Retail (units/s²) | OpenRayman before | OpenRayman after |
+| --- | ---: | ---: | ---: |
+| 6513–7153, early descent | 9.97 | 12.16 | 10.69 |
+| 7217–8177, later on the same face | 12.53 | 12.01 | 11.99 |
+
+Own analysis of the retail executable at 0x43DF40 and 0x43DDA0, checked against
+`slope_ly10_2026-10-31.txt` and the headless replay. OpenRayman had subtracted the previous
+pivot displacement's Z contribution a second time when building the gravity move. As Rayman
+leans into the slide, his feet move up around the pivot, so the extra subtraction increased
+the downhill acceleration. Using the stored Z speed in the gravity step brings the early
+descent closer. The difference later on the face remains, with the full 0x43B360 contact
+resolver and the recorded approach still approximated.
 
 ### Jail_20's chute entrance (card 106)
 
@@ -225,8 +253,9 @@ it or teleporting the rider releases it. Static actors such as Learn_10 node 66 
 can still be floors, without carrying the rider sideways as they move out from under it.
 
 Carry displacement is kept at base +0x1B4, and the reported speed includes it. Inertia subtracts
-that displacement before retaining last tick's motion (0x43DDA0); our vertical gravity step also
-leaves it out, to avoid continuing a stopped platform's vertical movement. The installation flag
+that displacement before retaining last tick's motion (0x43DDA0). OpenRayman's world-space support
+approximation also leaves it out of gravity while +0x284 records a support, so the rider does not
+continue a stopped platform's vertical movement. The installation flag
 0x10, which temporarily bypasses that subtraction, clears after one tick (0x4327D9's mask at
 0x4327EB). Synthetic regression coverage includes an off-centre rider, horizontal and vertical
 translation, a 90-degree turn, inertia without drift, and loss of support.
