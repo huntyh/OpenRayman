@@ -202,7 +202,13 @@ namespace openrayman::game
 		const bool down = keys.key(0xD0) || keys.pad_axis(0, 5) > 16384;
 		const bool up_pressed = up && !up_down, down_pressed = down && !down_down;
 		up_down = up; down_down = down;
-		if(current != behaviour) { selected = false; behaviour = current; }
+		if(current != behaviour) {
+			// Reflex 6 draws the Load list's paging pictures in slots 21/22. The
+			// script clears them on Back, but not when Load succeeds or fails.
+			if(behaviour == list + 10 * 12)
+				vm.particles().take_screen_images(21, 22);
+			selected = false; behaviour = current;
+		}
 		// Ours: the Delete lists show every save (saves.cc, on_delete_list), five a page. The script
 		// counts their pages from the save count, which reads one more there, so with 5, 10, ... saves
 		// the last page would hold only a position past the end (the user's phantom "RAY",

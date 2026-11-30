@@ -11,8 +11,39 @@
 #include <openrayman/game/ui_text.h>
 #include <doctest/doctest.h>
 #include <random>
+#include <fstream>
 
 using namespace openrayman;
+
+TEST_CASE("real data: failed Load clears the paging hands")
+{
+	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+	auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
+	game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
+	game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
+	auto root=std::filesystem::temp_directory_path()/("openrayman-load-fail-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
+	for(unsigned i=1;i<=6;++i) game::write_save_slot(root,*dir,i,{}, {}, "RAY",0);
+	for(unsigned i=1;i<=6;++i) { std::ofstream damaged(root/("Slot"+std::to_string(i))/"General.sav",std::ios::binary|std::ios::trunc); damaged << "damaged"; }
+	auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
+	std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
+	vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); const auto controller=tree.node(6).at.address();
+	game::menu_back_entry back; game::install_menu_back_routing(vm,keys,controller);
+	vm.before_think=[&](std::uint32_t actor) {return actor==controller && back.update(vm,keys,controller);};
+	const auto behaviour=[&]{ const auto mind=memory.u32(memory.u32(memory.u32(controller+4)+0xC));
+		return (memory.u32(memory.u32(mind+4)+8)-memory.u32(memory.u32(memory.u32(mind))))/12; };
+	const auto hands=[&]{ for(const auto& image:vm.particles().screen_images()) if(image.slot==21 || image.slot==22) return true; return false; };
+	bool saw_hand=false, failed=false, returned=false; int enter_at=-1;
+	for(int tick=0;tick<1800;++tick) {
+		if(tick==550) { REQUIRE(game::script_menu_entry(vm,controller,1,false)); game::select_script_menu_entry(vm,controller,1,false); }
+		if(behaviour()==10 && hands()) saw_hand=true;
+		if(!failed && behaviour()==25) { failed=true; enter_at=tick+60; }
+		if(failed && tick>enter_at && behaviour()!=25) { returned=true; CHECK_FALSE(hands()); break; }
+		keys.set_key(0x1c,tick==240 || tick==600 || tick==750 || tick==enter_at); keys.step();
+		game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
+	}
+	CHECK(saw_hand); CHECK(failed); CHECK(returned);
+	std::filesystem::remove_all(root);
+}
 
 TEST_CASE("Every custom UI key has five translations and Options follows the language")
 {

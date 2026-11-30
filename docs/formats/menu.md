@@ -401,6 +401,14 @@ No arrow-position adjustment has been made. Own analysis of the GOG executable, 
 
 ### New Game
 
+The Load list's reflex 6 draws its paging hands as kind-125 screen pictures in
+slots 21 and 22. Its Back branch clears them, but its success and failure
+branches leave them behind. OpenRayman clears both when behaviour 10 ends,
+including when a failed load leads back to the main menu. This is our cleanup;
+the paging pictures themselves are drawn by the game's script. Provenance:
+own analysis of the installed Menu node 6 scripts and OpenRayman's screen-picture
+state, with an isolated damaged-save regression (card 189).
+
 New Game (entry 0) opens the name entry (`AAA`, behaviour 7: arrows pick the three letters).
 Enter on it checks for a slot of that name (function 95, 0x47D730: the slot number holding the
 same three letters, or 0), names the slot (procedure 431, 0x4702A0: name plus percentage, as
