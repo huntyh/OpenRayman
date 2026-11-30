@@ -80,6 +80,14 @@ centred and scaled, so we use the values as they are. If the pair is longer than
 push. The keys' easing and walking half don't apply to the stick. Own analysis (capstone and the
 decompile), card 101.
 
+**No diagonal speed bug on PC.** Two keys held at once (Up+Right) don't give a longer input:
+both components are multiplied by 0.7071 (0x49CC20) before easing, so the diagonal has length 100
+like a straight push (rounded to (70, 70), length 99). The stick's scaling to 100 does the same for
+a full diagonal. So Rayman isn't faster on diagonals, and there is nothing to fix. OpenRayman's
+procedure 346 does the same. Own analysis of 0x46E450 and the constants in the installed exe
+(Codex research, 2026-11-30, `H:\r2export\research\DIAGONAL.md`). A headless run gave 9.65 vs
+9.93 units/s, but over different ground, so it isn't a controlled check.
+
 ## The pads, and how SDL3 maps onto them
 
 The exe keeps up to four pads (its state block at 0x509E60, 0x28 bytes each, with type 3 and 4 =
