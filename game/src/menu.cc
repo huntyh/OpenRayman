@@ -51,24 +51,11 @@ namespace openrayman::game
 			keys.key(0x1C) || keys.key(0x9C) || keys.pad_button(0, start_button), keys.key(1)};
 		const auto before = m_held;
 		m_held = held;
-		const bool naming = !overwrite && menu_name_screen(vm, controller);
-		if(!naming) {
-			m_active = false;
-			m_resume = overwrite;
-			m_request = request::none;
-			return false;
-		}
-		if(!m_active) {
-			m_active = true;
-			if(!m_resume) {
-				m_draft.clear();
-				m_selected = 0;
-				m_accents = false;
-			}
-			m_resume = false;
-		}
+		if(!sync(vm, controller, overwrite)) return false;
 
 		auto pressed = [&](int key) { return held[key] && !before[key]; };
+		// Moving through the grid (pad, stick or arrow keys) or a pad's A/B shows it.
+		if(pressed(0) || pressed(1) || pressed(2) || pressed(3) || pressed(4) || pressed(5)) m_grid = true;
 		const int count = int(letters().size());
 		const int rows = (count + name_columns - 1) / name_columns;
 		int row = m_selected < count ? m_selected / name_columns : rows;
@@ -89,9 +76,33 @@ namespace openrayman::game
 		return true;
 	}
 
+	bool menu_name_editor::sync(interpreter& vm, std::uint32_t controller, bool overwrite)
+	{
+		const bool naming = !overwrite && menu_name_screen(vm, controller);
+		if(!naming) {
+			m_active = false;
+			m_resume = overwrite;
+			m_request = request::none;
+			return false;
+		}
+		if(!m_active) {
+			m_active = true;
+			if(!m_resume) {
+				m_draft.clear();
+				m_selected = 0;
+				m_accents = false;
+				m_grid = m_prefer_grid;
+			}
+			m_resume = false;
+		}
+		return true;
+	}
+
 	void menu_name_editor::type(std::string_view utf8)
 	{
-		if(m_active) append_menu_name(m_draft, utf8);
+		if(!m_active) return;
+		append_menu_name(m_draft, utf8);
+		m_grid = false;
 	}
 
 	void menu_name_editor::erase()
@@ -135,6 +146,11 @@ namespace openrayman::game
 		result.set(0, 500, 85, "/C:" + tr(ui_key::name_title), 255, 16);
 		result.set(1, 500, name_y, "/C:" + m_draft, 255, name_size);
 		result.set_field(1, 7, 1);
+		if(!m_grid) {
+			// Keyboard: just the name and how to finish it (the stock screen's place for the hint).
+			result.set(2, 500, 330, "/C:" + tr(ui_key::name_hint), 255, 11);
+			return result;
+		}
 		result.set(2, 500, 770, "/C:" + tr(ui_key::name_hint), 255, 11);
 		result.set(3, 500, 825, "/C:" + tr(ui_key::name_pad_hint), 255, 11);
 		auto key = [&](int i, float centre, float y, std::string label, float size) {

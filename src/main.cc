@@ -1523,6 +1523,11 @@ namespace
 			openrayman::game::step(*a.vm, a.thinkers, [](std::uint32_t self, const std::exception& e) {
 				SDL_Log("Script error, actor 0x%08X: %s", self, e.what());
 			});
+			// The tick may have opened the name screen: take it over now, before it is drawn
+			// (otherwise the stock three-letter screen shows for a frame, user 2026-11-30).
+			if(a.menu_controller)
+				a.name_editor.sync(*a.vm, a.menu_controller, a.saves->confirmation &&
+					(a.saves->confirmation_kind == 1 || a.saves->confirmation_kind == 2));
 			if(!rumble_ready(a))
 				stop_rumble(a);
 			else if(check_rumble)
@@ -4126,6 +4131,8 @@ try
 			break;
 
 		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+			a.name_editor.prefer_grid(true);
+			[[fallthrough]];
 		case SDL_EVENT_GAMEPAD_BUTTON_UP:
 		case SDL_EVENT_GAMEPAD_AXIS_MOTION:
 			// Only while playing, like the keyboard (feed_pad checks).
@@ -4147,6 +4154,7 @@ try
 			break;
 
 		case SDL_EVENT_KEY_DOWN:
+			if(!event->key.repeat) a.name_editor.prefer_grid(false);
 			if(event->key.scancode == SDL_SCANCODE_PAUSE && !event->key.repeat && !cutscene_skip_blocked(a) && a.cutscene_skip.available(*a.vm))
 			{
 				a.cutscene_skip.press(SDL_GetTicks());

@@ -18,7 +18,15 @@ namespace openrayman::game
 		static constexpr int name_y = 165, name_size = 25, first_key_slot = 4;
 		void bind(interpreter& vm, input& keys, std::uint32_t controller);
 		bool update(interpreter& vm, const input& keys, std::uint32_t controller, bool overwrite);
+		// Switch on (or off) as soon as the script has opened (or left) its name screen. Called
+		// after each tick, so the stock three-letter screen is never drawn in between.
+		bool sync(interpreter& vm, std::uint32_t controller, bool overwrite);
 		bool active() const { return m_active; }
+		// The letter grid is for pads (ours): it shows when the editor opens after pad input, or
+		// once the pad or the arrow keys are used; typing on a keyboard hides it again.
+		void prefer_grid(bool pad) { m_prefer_grid = pad; }
+		bool grid() const { return m_grid; }
+		void show_grid(bool on) { m_grid = on; }
 		void type(std::string_view utf8);
 		void erase();
 		screen_text slots(unsigned language) const;
@@ -31,6 +39,7 @@ namespace openrayman::game
 		std::array<bool, 8> m_held{};
 		int m_selected = 0;
 		bool m_active = false, m_accents = false, m_resume = false;
+		bool m_grid = false, m_prefer_grid = false;
 		request m_request = request::none;
 	};
 	// Adds a virtual last row without changing the scripts' save-slot arrays.

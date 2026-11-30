@@ -139,9 +139,44 @@ TEST_CASE("Save name grid, overwrite prompt and full save rows fit the menu canv
 		};
 		check(rows);
 		for(unsigned language = 0; language < 5; ++language) {
-			check(editor.slots(language));
+			for(bool grid : {false, true}) { editor.show_grid(grid); check(editor.slots(language)); }
 			check(game::confirmation_slots(session, language));
 		}
+	}
+}
+
+TEST_CASE("real data: the name editor takes over on the tick the screen opens; the grid follows the device")
+{
+	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+	for(bool pad : {false, true}) {
+	auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
+	game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
+	game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
+	auto root=(std::filesystem::temp_directory_path() / "openrayman-tests")/("grid-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
+	auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
+	std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
+	vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); auto controller=tree.node(6).at.address();
+	game::menu_name_editor editor;
+	editor.bind(vm, keys, controller);
+	vm.before_think=[&](std::uint32_t actor) { if(actor == controller) editor.update(vm, keys, controller, false); return false; };
+	editor.prefer_grid(pad);
+	int opened = -1;
+	for(int tick=0;tick<760 && opened < 0;++tick) {
+		keys.set_key(0x1c,tick==240 || tick==600); keys.step();
+		game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
+		editor.sync(vm, controller, false); // as the frontend does after every tick
+		if(game::menu_name_screen(vm,controller)) { opened = tick; CHECK(editor.active()); }
+	}
+	REQUIRE(opened >= 0);
+	CHECK(editor.grid() == pad);
+	CHECK((editor.slots(0).at(game::menu_name_editor::first_key_slot).used) == pad);
+	// An arrow key (or the pad) brings the grid up; typing on a keyboard puts it away.
+	keys.set_key(0xd0,true); keys.step(); game::step(vm,actors); keys.set_key(0xd0,false); keys.step(); game::step(vm,actors);
+	CHECK(editor.grid());
+	editor.type("ray");
+	CHECK_FALSE(editor.grid());
+	CHECK(editor.slots(0).at(1).text == "/C:RAY");
+	std::error_code ignored; std::filesystem::remove_all(root, ignored);
 	}
 }
 
@@ -159,6 +194,7 @@ TEST_CASE("real data: Esc, empty-draft B and grid Back leave name entry without 
 	vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); auto controller=tree.node(6).at.address();
 	game::menu_back_entry back;
 	game::menu_name_editor editor;
+	editor.prefer_grid(route == leave::grid);
 	game::install_menu_back_routing(vm, keys, controller);
 	editor.bind(vm, keys, controller);
 	vm.before_think=[&](std::uint32_t actor) {

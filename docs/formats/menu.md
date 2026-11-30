@@ -773,7 +773,13 @@ are `/c:`.
 
 OpenRayman's name editor (#210) suspends reflex 2 during name entry and draws its
 own draft, grid and localized hints with the menu font on the centred menu
-canvas. Keyboard and platform text input use the same draft as the grid. On a
+canvas. It takes over right after the tick in which the script opens its name
+screen, so the stock three-letter screen is never drawn (it flashed for a frame
+before, user 2026-11-30). The letter grid is for pads: it shows when the last
+input before the screen opened was a pad button, or once the pad or the arrow
+keys are used; typing on the keyboard hides it again and leaves only the name
+and the "type the name, then press Enter" hint. Keyboard and platform text input
+use the same draft as the grid. On a
 pad, the d-pad or left stick moves, A activates a key, B deletes and backs out
 when the draft is empty, and Start confirms. The action row switches pages and
 offers Space, Delete, Done and Back. Enter confirms and Esc takes the stock
