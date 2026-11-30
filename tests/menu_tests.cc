@@ -274,6 +274,10 @@ TEST_CASE("real data: the name editor takes over on the tick the screen opens; t
 	editor.type("ray");
 	CHECK_FALSE(editor.grid());
 	CHECK(editor.slots(0).at(1).text == "/C:RAY");
+	{ // Typing: the butterfly perches on the name's last letter.
+		const auto text=editor.slots(0); const auto r=game::screen_slot_rectangle(text.at(1),1000,750); const auto [bx,by]=editor.butterfly();
+		CHECK(float(bx)>r.x+r.width*0.6f); CHECK(float(bx)<r.x+r.width); CHECK(by==int(text.at(1).y));
+	}
 	std::error_code ignored; std::filesystem::remove_all(root, ignored);
 	}
 }

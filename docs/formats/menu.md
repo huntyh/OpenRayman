@@ -451,6 +451,11 @@ the rest 100 apart, centred on the old column. The version line uses screen slot
 
 ### The butterfly cursor
 
+Where we aim it (ours, user 2026-12-01): the scripts aim it at an entry's centre at the entry's
+height, and it settles on top of the text, so every target we set does the same through
+`menu_perch`: our Options rows, the selected key of the name grid or the name's last letter, and
+the selected Yes/No of our question screen (the pause menu's Lum, var46/47, likewise).
+
 Own analysis of the Menu scripts and GOG executable: node 6 creates the butterfly from the actor
 template at `04/01 +0x14` and gives it a reference back to node 6. The butterfly reads the screen
 target from that controller's variables 53 and 54. It eases its own coordinates towards the target
@@ -746,7 +751,7 @@ window display's SDL fullscreen modes. `display_width`, `display_height` and
 or stale modes fall back to that display's preferred mode. Borderless explicitly
 clears the mode; Exclusive supplies one before entering fullscreen. The SDL
 platform guard hides these desktop entries on Android. Options rows use size 11 (fitted down for long mode strings)
-and the butterfly target x=150, clear of the centred language/value text.
+and the butterfly perches on the selected row (see "The butterfly cursor").
 Provenance: our UI design; SDL3 official video API documentation for mode semantics.
 
 ## Centred confirmations (#142)
@@ -792,8 +797,8 @@ goes through behaviour 7 to 8, and Enter on a failed Load's "can't be loaded" sc
 (in the original; ours returns to the main menu, see docs/IMPROVEMENTS.md) goes through behaviour 11, which writes the stock name (`AAA`) and turns on reflex 2
 200 ms before moving to 8 (own analysis of the Menu scripts). Both count as the name
 screen, so neither path shows the stock line. The draft is yellow, like a selected
-entry; without the grid the title, draft and hint sit mid-screen. The butterfly lands
-left of the draft, or of the selected key with the grid (user, 2026-11-30). The letter grid is for pads: it shows when the last
+entry; without the grid the title, draft and hint sit mid-screen. The butterfly perches
+on the draft's last letter, or on the selected key with the grid (user, 2026-12-01). The letter grid is for pads: it shows when the last
 input before the screen opened was a pad button, or once the pad or the arrow
 keys are used; typing on the keyboard hides it again and leaves only the name
 and the "type the name, then press Enter" hint. Keyboard and platform text input

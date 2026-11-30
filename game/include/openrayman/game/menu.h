@@ -56,6 +56,10 @@ namespace openrayman::game
 	// The version line for the menus' lower-right corner (slot version_slot).
 	inline constexpr std::size_t version_slot = 45;
 	void show_menu_version(screen_text& text, bool show);
+	// Where the menu butterfly (or the pause menu's Lum) aims to perch on a slot's text: its centre
+	// at the slot's height, as the scripts aim it at their entries; it then sits on top of the text.
+	// last_letter: over the text's last letter instead (a name being typed).
+	std::pair<int, int> menu_perch(const screen_text& text, std::size_t slot, bool last_letter = false);
 	// Adds a virtual last row without changing the scripts' save-slot arrays.
 	class menu_back_entry
 	{

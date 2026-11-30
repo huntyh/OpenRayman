@@ -587,16 +587,10 @@ namespace
 			!a.vm || menu_open(a) || a.loading_at != app::loading_phase::none;
 	}
 
-	// Where the menu butterfly (or the pause menu's Lum) goes on our Options pages: on the selected
-	// row like the script's own entries (x 500), or just left of a row that carries a value.
+	// Where the menu butterfly (or the pause menu's Lum) perches on our Options pages: the selected row.
 	std::pair<int, int> options_cursor(const app& a, const game::screen_text& text)
 	{
-		const auto row = std::size_t(a.options_ui.selected);
-		const int y = a.options_ui.row_y(row, a.options);
-		if(a.options_ui.current == game::options_page::page::root || row + 1 >= game::screen_text::slot_count) return {500, y};
-		const auto bounds = game::screen_slot_rectangle(text.at(row + 1), 1000, 750);
-		if(bounds.width <= 0) return {500, y};
-		return {std::max(40, int(bounds.x) - 45), y};
+		return game::menu_perch(text, std::size_t(a.options_ui.selected) + 1); // row n is slot n + 1
 	}
 
 	bool editing_save_name(const app& a)
@@ -1541,6 +1535,14 @@ namespace
 			if(a.menu_controller)
 				a.name_editor.sync(*a.vm, a.menu_controller, a.saves->confirmation &&
 					(a.saves->confirmation_kind == 1 || a.saves->confirmation_kind == 2));
+			// Our Yes/No question: the butterfly (or the pause Lum) perches on the selected answer.
+			if(a.saves->confirmation && a.saves->confirmation_actor)
+			{
+				const auto [x, y] = game::menu_perch(game::confirmation_slots(*a.saves, a.vm->language), a.saves->confirmation_choice ? 2 : 3);
+				const bool paused = a.vm->paused();
+				a.vm->set_variable(a.saves->confirmation_actor, paused ? 46u : 53u, game::value::integer(x));
+				a.vm->set_variable(a.saves->confirmation_actor, paused ? 47u : 54u, game::value::integer(y));
+			}
 			// The menus' Site entry goes; the version sits in the corner instead (user, 2026-11-30).
 			if(a.menu_controller || a.pause_controller)
 			{

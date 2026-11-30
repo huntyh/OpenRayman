@@ -178,21 +178,12 @@ namespace openrayman::game
 
 	std::pair<int, int> menu_name_editor::butterfly() const
 	{
-		// From the same slot layout that draws the key or the name.
+		// On the selected key with the grid; typing, on the name's last letter, where the next one
+		// goes (user, 2026-12-01). An empty name: the middle of its line.
 		const auto text = slots(0);
-		const std::size_t slot = m_grid ? std::size_t(first_key_slot + m_selected) : 1;
-		const auto& s = text.at(slot);
-		if(!s.used) return {500, draft_y()};
-		// On the selected key, the way the script's butterfly perches on an entry's centre (user, 2026-12-01).
-		if(m_grid) {
-			const auto bounds = screen_slot_rectangle(s, 1000, 750);
-			return {bounds.width > 0 ? int(bounds.x + bounds.width / 2) : int(s.x), int(s.y)};
-		}
-		// Typing: at the end of the name, where the next letter goes (user, 2026-11-30).
-		const auto metrics = screen_slot_metrics(s.size);
-		float width = 0;
-		for(char ch : std::string_view(s.text).substr(3)) width += float(ch == ' ' ? metrics.space : metrics.advance);
-		return {std::min(960, int(s.x + width / 2) + 45), int(s.y)};
+		if(m_grid) return menu_perch(text, std::size_t(first_key_slot + m_selected));
+		if(m_draft.empty()) return {500, draft_y()};
+		return menu_perch(text, 1, true);
 	}
 
 	namespace
@@ -203,6 +194,17 @@ namespace openrayman::game
 		constexpr menu_layout pause_layout{17, 9, 10, 11, 12, 13, 14, 16, 46, 47};
 		constexpr std::uint32_t site_text = 0x16A;
 		constexpr int entry_step = 100;
+	}
+
+	std::pair<int, int> menu_perch(const screen_text& text, std::size_t slot, bool last_letter)
+	{
+		if(slot >= screen_text::slot_count || !text.at(slot).used) return {500, 500};
+		const auto& s = text.at(slot);
+		const auto bounds = screen_slot_rectangle(s, 1000, 750);
+		if(bounds.width <= 0) return {500, int(s.y)};
+		if(!last_letter) return {int(bounds.x + bounds.width / 2), int(s.y)};
+		const float letter = float(screen_slot_metrics(s.display_size()).advance);
+		return {int(bounds.x + bounds.width - std::min(letter, bounds.width) / 2), int(s.y)};
 	}
 
 	bool drop_site_entry(interpreter& vm, std::uint32_t controller, bool pause)
