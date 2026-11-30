@@ -178,19 +178,86 @@ namespace openrayman::game
 
 	std::pair<int, int> menu_name_editor::butterfly() const
 	{
-		// The key or name's left edge, from the same slot layout that draws it.
+		// From the same slot layout that draws the key or the name.
 		const auto text = slots(0);
 		const std::size_t slot = m_grid ? std::size_t(first_key_slot + m_selected) : 1;
 		const auto& s = text.at(slot);
 		if(!s.used) return {500, draft_y()};
-		float left = s.x;
-		if(s.text.starts_with("/C:")) {
-			const auto metrics = screen_slot_metrics(s.size);
-			float width = 0;
-			for(char ch : std::string_view(s.text).substr(3)) width += float(ch == ' ' ? metrics.space : metrics.advance);
-			left = s.x - width / 2;
+		if(m_grid) return {std::max(40, int(s.x) - 45), int(s.y)};
+		// Typing: at the end of the name, where the next letter goes (user, 2026-11-30).
+		const auto metrics = screen_slot_metrics(s.size);
+		float width = 0;
+		for(char ch : std::string_view(s.text).substr(3)) width += float(ch == ' ' ? metrics.space : metrics.advance);
+		return {std::min(960, int(s.x + width / 2) + 45), int(s.y)};
+	}
+
+	namespace
+	{
+		struct menu_layout { unsigned count, text, x, y, state, target_x, target_y, selected, butterfly_x, butterfly_y; };
+		// Main menu: node 6 of Menu; pause: Fix's controller at 04/00 +0x13E64 (docs/formats/menu.md).
+		constexpr menu_layout main_layout{21, 11, 12, 13, 14, 15, 16, 17, 53, 54};
+		constexpr menu_layout pause_layout{17, 9, 10, 11, 12, 13, 14, 16, 46, 47};
+		constexpr std::uint32_t site_text = 0x16A;
+		constexpr int entry_step = 100;
+	}
+
+	bool drop_site_entry(interpreter& vm, std::uint32_t controller, bool pause)
+	{
+		if(!controller) return false;
+		const auto& l = pause ? pause_layout : main_layout;
+		auto& m = vm.memory();
+		const int count = vm.get_variable(controller, l.count).as_int();
+		if(count < 2 || count > 8) return false;
+		auto element = [&](unsigned variable, int i) -> std::uint32_t {
+			const auto array = vm.get_variable(controller, variable);
+			if(array.type != value_type::buffer || !m.contains(array.word(), 8) || i < 0 || i >= m.u8(array.word() + 4)) return 0;
+			return array.word() + 8 + unsigned(i) * 4;
+		};
+		int site = -1;
+		for(int i = 0; i < count && site < 0; ++i)
+			if(const auto at = element(l.text, i); at && m.u32(at) == site_text) site = i;
+		if(site < 0) return false;
+		const auto state = element(l.state, site);
+		if(!state) return false;
+		if(m.read<std::int32_t>(state) != 0) {
+			// The script has (re)built the menu: hide the entry and close the gap, once per build,
+			// only over the script's own layout (entries a step apart).
+			const auto first = element(l.y, 0);
+			if(!first) return false;
+			const int top = m.read<std::int32_t>(first);
+			for(int i = 0; i < count; ++i) {
+				const auto y = element(l.y, i);
+				if(!y || m.read<std::int32_t>(y) != top + i * entry_step) return false;
+			}
+			m.write<std::int32_t>(state, 0);
+			vm.screen_text().remove(std::size_t(site));
+			int row = 0;
+			for(int i = 0; i < count; ++i) {
+				if(i == site) continue;
+				const int y = top + entry_step / 2 + row++ * entry_step;
+				m.write<std::int32_t>(element(l.y, i), y);
+				if(const auto target = element(l.target_y, i)) m.write<std::int32_t>(target, y);
+				if(i < int(screen_text::slot_count) && vm.screen_text().at(std::size_t(i)).used)
+					vm.screen_text().move(std::size_t(i), vm.screen_text().at(std::size_t(i)).x, float(y));
+			}
+			// The butterfly heads for the selected entry's new place.
+			const int selected = vm.get_variable(controller, l.selected).as_int();
+			if(const auto target = element(l.target_y, selected == site ? 0 : selected))
+				vm.set_variable(controller, l.butterfly_y, value::integer(m.read<std::int32_t>(target)));
 		}
-		return {std::max(40, int(left) - 45), int(s.y)};
+		return vm.screen_text().at(0).used;
+	}
+
+	void show_menu_version(screen_text& text, bool show)
+	{
+		if(!show) { if(text.at(version_slot).used) text.remove(version_slot); return; }
+		const std::string label = "OpenRayman " OPENRAYMAN_VERSION;
+		constexpr float size = 8;
+		const auto metrics = screen_slot_metrics(size);
+		float width = 0;
+		for(char ch : label) width += float(ch == ' ' ? metrics.space : metrics.advance);
+		if(text.at(version_slot).used && text.at(version_slot).text == label) return;
+		text.set(version_slot, 985 - width, 960, label, 160, size);
 	}
 
 	void install_menu_back_routing(interpreter& vm, input& keys, std::uint32_t controller)

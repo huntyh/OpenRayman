@@ -196,6 +196,7 @@ namespace
 		bool name_input_active = false;
 		game::menu_name_editor name_editor;
 		std::uint32_t menu_controller = 0;
+		std::uint32_t pause_controller = 0; // Fix's in-game menu (04/00 +0x13E64), 0 on the Menu level
 		std::optional<SDL_FingerID> menu_finger;
 		float finger_x = 0, finger_y = 0;
 		bool finger_moved = false;
@@ -1528,6 +1529,13 @@ namespace
 			if(a.menu_controller)
 				a.name_editor.sync(*a.vm, a.menu_controller, a.saves->confirmation &&
 					(a.saves->confirmation_kind == 1 || a.saves->confirmation_kind == 2));
+			// The menus' Site entry goes; the version sits in the corner instead (user, 2026-11-30).
+			if(a.menu_controller || a.pause_controller)
+			{
+				const bool menu = a.menu_controller ? game::drop_site_entry(*a.vm, a.menu_controller, false)
+					: a.vm->paused() && game::drop_site_entry(*a.vm, a.pause_controller, true);
+				game::show_menu_version(a.vm->screen_text(), menu);
+			}
 			if(!rumble_ready(a))
 				stop_rumble(a);
 			else if(check_rumble)
@@ -2773,6 +2781,7 @@ namespace
 			if(a.input) a.cutscene_skip.bind(*a.vm, *a.input, files);
 			update_name_text_input(a, false);
 			a.menu_controller = 0;
+			a.pause_controller = 0;
 			a.name_editor = {};
 			a.options_ui = {};
 			a.menu_back = {};
@@ -2842,16 +2851,17 @@ namespace
 					else
 					{
 						vm.screen_text() = a.options_previous_text;
-						constexpr int labels[] = {0x166, 0x167, 0x16d, 0x168, 0x16a, 0x16b};
+						constexpr int labels[] = {0x166, 0x167, 0x16d, 0x168, 0, 0x16b}; // 4: dropped, see drop_site_entry
 						for(std::size_t i = 0; i < 6; ++i)
-							if(auto label = game::resolve_dialog_value(vm, game::value::of(game::value_type::id, labels[i])))
+							if(!labels[i]) continue;
+							else if(auto label = game::resolve_dialog_value(vm, game::value::of(game::value_type::id, labels[i])))
 							{
 								vm.screen_text().set_text(i, *label); // keeps the slot's wobble and flags
 								vm.screen_text().set_field(i, 7, i == 3 ? 3.0f : 1.0f);
 								vm.screen_text().set_field(i, 1, i == 3 ? 1.0f : 0.0f);
 							}
 						vm.set_variable(self, 53, game::value::integer(500));
-						vm.set_variable(self, 54, game::value::integer(550));
+						vm.set_variable(self, 54, game::value::integer(int(vm.screen_text().at(3).y))); // Options' row
 						a.options_releasing = true;
 					}
 					return true;
@@ -2868,6 +2878,7 @@ namespace
 				for(auto so : a.vm->actors())
 					if(pause_actor && a.vm->actor_of(so) == pause_actor) { pause = so; break; }
 				if(!pause) SDL_Log("Pause menu controller not found: the game's own Options stay in the pause menu");
+				a.pause_controller = pause;
 				if(pause)
 					a.vm->before_think = [&a, pause](std::uint32_t self) {
 						if(self != pause || !a.input || !a.vm->paused()) return false;

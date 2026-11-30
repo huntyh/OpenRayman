@@ -65,6 +65,10 @@ namespace openrayman::game
 		// procedure 507 (0x465BE0): write one character, the menu's typing effect. Ignored when the
 		// slot has no string, exactly as the exe checks the text pointer first.
 		bool put_char(std::size_t index, std::size_t at, char c);
+		// Ours: move a slot that holds a string, keeping everything else (a menu entry re-spaced).
+		bool move(std::size_t index, float x, float y);
+		// Ours: empty a slot, as if nothing had been set there.
+		void remove(std::size_t index);
 
 		const slot& at(std::size_t index) const { return m_slots[index]; }
 		const std::vector<slot>& all() const { return m_slots; }

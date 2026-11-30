@@ -1,5 +1,6 @@
 #include "test_util.h"
 #include <openrayman/game/dialog.h>
+#include <openrayman/game/first_visit.h>
 #include <openrayman/game/input.h>
 #include <openrayman/game/handlers.h>
 #include <openrayman/game/animation_player.h>
@@ -88,6 +89,49 @@ TEST_CASE("real data: Enter on a failed Load goes back to the main menu; New Gam
 	const auto english=game::make_dialog_resolver(memory,files,0);
 	for(int id : {390,391,392}) { const auto text=english(id); REQUIRE(text); CHECK(text->find("The game can't")!=std::string::npos); }
 	std::error_code ignored; std::filesystem::remove_all(root,ignored);
+}
+TEST_CASE("real data: the main and pause menus drop the Site entry, close the gap and show the version")
+{
+	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+	// The main menu at start, the main menu from a game (Esc in the Hall of Doors: var24), the pause menu.
+	for(int variant : {0, 1, 2}) {
+		const bool pause=variant==2;
+		INFO("variant ",variant);
+		auto files=load_level_files(*data,pause ? "Learn_10" : "Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
+		game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
+		game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
+		auto root=(std::filesystem::temp_directory_path() / "openrayman-tests")/("site-entry-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
+		auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
+		std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
+		if(pause) game::apply_revisit_state(vm,tree,"Learn_10");
+		vm.set_actors(actors); game::input keys(memory,read_input_actions(files));
+		std::uint32_t controller=pause ? 0 : tree.node(6).at.address();
+		const int site=pause ? 3 : 4, selected=pause ? 16 : 17;
+		if(variant==1) vm.menu_request[0]=1; // as a game leaves it (343) before the Menu loads: not the boot menu
+		bool shown=false;
+		auto tick=[&](int key) {
+			if(key) keys.set_key(key,true); keys.step(); game::step(vm,actors);
+			if(pause && !controller && vm.paused()) controller=vm.screen_text().at(0).owner;
+			shown=game::drop_site_entry(vm,controller,pause);
+			game::show_menu_version(vm.screen_text(),shown);
+			if(key) keys.set_key(key,false);
+		};
+		for(int i=0;i<450;++i) tick(pause ? (i>=240 && i<245 ? 1 : 0) : (i==240 && variant==0 ? 0x1c : 0)); // the boot menu asks for the language first
+		REQUIRE(controller); REQUIRE(shown);
+		if(!pause) { const auto first=game::resolve_dialog_value(vm,game::value::of(game::value_type::id,variant==1 ? 0x16C : 0x166)); REQUIRE(first); CHECK(vm.screen_text().at(0).text==*first); }
+		CHECK_FALSE(vm.screen_text().at(std::size_t(site)).used);
+		CHECK(vm.screen_text().at(game::version_slot).used);
+		CHECK(vm.screen_text().at(game::version_slot).text.starts_with("OpenRayman "));
+		// Five rows, a step apart and centred where the six were.
+		std::vector<float> rows; for(int i=0;i<6;++i) if(i!=site) { REQUIRE(vm.screen_text().at(std::size_t(i)).used); rows.push_back(vm.screen_text().at(std::size_t(i)).y); }
+		const float top=pause ? 250.0f : 300.0f;
+		for(std::size_t i=0;i<rows.size();++i) CHECK(rows[i]==doctest::Approx(top+100.0f*float(i)));
+		// Down from the entry above it lands on the one below it.
+		REQUIRE(game::select_script_menu_entry(vm,controller,site-1,pause));
+		for(int i=0;i<60;++i) tick(i>=5 && i<25 ? 0xd0 : 0);
+		CHECK(vm.get_variable(controller,unsigned(selected)).as_int()==site+1);
+		std::error_code ignored; std::filesystem::remove_all(root,ignored);
+	}
 }
 TEST_CASE("Every custom UI key has five translations and Options follows the language")
 {

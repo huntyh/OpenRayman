@@ -437,6 +437,18 @@ The Menu scripts for node 7 select from eight waypoint references according to n
 then use function 18 and procedure 200 to place node 7. Its initial waypoint also depends on story
 bit 1006. This is based on our own reading of the level scripts.
 
+### Dropping the Site entry (ours)
+
+Both menus keep parallel per-entry arrays on their controller: main menu (Menu node 6) text var11,
+draw x/y var12/13, state var14, butterfly target x/y var15/16, count var21, selection var17;
+pause menu (Fix 04/00 +0x13E64) text var9, x/y var10/11, state var12, target var13/14, count
+var17, selection var16 (own analysis of the scripts, `ortool brain`). Navigation (reflex 0 on the
+main menu) only moves to entries whose state is above 1 and not 4, and the draw loop skips state
+0. After each tick `drop_site_entry` finds the entry with text 0x16A wherever a (re)build put it
+(main menu row 4 in both versions: boot menu when procedure 344's pair is 0, var24 = 1, and the
+from-game one; pause menu row 3), sets its state to 0, empties its screen slot and re-spaces
+the rest 100 apart, centred on the old column. The version line uses screen slot 45.
+
 ### The butterfly cursor
 
 Own analysis of the Menu scripts and GOG executable: node 6 creates the butterfly from the actor

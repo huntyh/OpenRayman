@@ -19,7 +19,7 @@ namespace openrayman::game
 		// Name line height: high above the letter grid (pads), mid-screen with the keyboard (user, 2026-11-30).
 		static constexpr int name_y = 165, keyboard_name_y = 460, name_size = 25, first_key_slot = 4;
 		int draft_y() const { return m_grid ? name_y : keyboard_name_y; }
-		// Where the butterfly lands: beside the selected key with the grid, else left of the name.
+		// Where the butterfly lands: beside the selected key with the grid, else after the name.
 		std::pair<int, int> butterfly() const;
 		void bind(interpreter& vm, input& keys, std::uint32_t controller);
 		bool update(interpreter& vm, const input& keys, std::uint32_t controller, bool overwrite);
@@ -47,6 +47,15 @@ namespace openrayman::game
 		bool m_grid = false, m_prefer_grid = false;
 		request m_request = request::none;
 	};
+	// Ours (user, 2026-11-30): the main and pause menus drop their "Site Rayman2" entry (text
+	// 0x16A, shown as our version), and the entries below it move up so the column stays centred.
+	// The entry keeps its index, so the scripts' own branches are unchanged; state 0 hides it and
+	// takes it out of navigation. Call after each tick. True while that menu's entries are on
+	// screen (where the version then shows in the corner).
+	bool drop_site_entry(interpreter& vm, std::uint32_t controller, bool pause);
+	// The version line for the menus' lower-right corner (slot version_slot).
+	inline constexpr std::size_t version_slot = 45;
+	void show_menu_version(screen_text& text, bool show);
 	// Adds a virtual last row without changing the scripts' save-slot arrays.
 	class menu_back_entry
 	{

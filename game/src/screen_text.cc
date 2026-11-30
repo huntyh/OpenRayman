@@ -88,6 +88,19 @@ namespace openrayman::game
 		return true;
 	}
 
+	bool screen_text::move(std::size_t index, float x, float y)
+	{
+		if(index >= m_slots.size() || !m_slots[index].used) return false;
+		m_slots[index].x = x;
+		m_slots[index].y = y;
+		return true;
+	}
+
+	void screen_text::remove(std::size_t index)
+	{
+		if(index < m_slots.size()) m_slots[index] = slot{};
+	}
+
 	bool screen_text::set_field(std::size_t index, int what, float value)
 	{
 		if(!in_range(index))
