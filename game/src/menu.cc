@@ -5,6 +5,7 @@
 #include <openrayman/game/saves.h>
 #include <openrayman/game/ui_text.h>
 #include <algorithm>
+#include <memory>
 
 namespace openrayman::game
 {
@@ -195,13 +196,23 @@ namespace openrayman::game
 	void install_menu_back_routing(interpreter& vm, input& keys, std::uint32_t controller)
 	{
 		auto previous = vm.on_input_condition;
-		vm.on_input_condition = [&vm, &keys, controller, previous](std::uint32_t actor, unsigned condition, std::uint32_t action) -> std::optional<bool> {
+		// The press that closes a failed Load's "can't be loaded" (behaviour 25) is the one the
+		// main menu it switches to would read again on the same tick (a behaviour change restarts
+		// the script, 0x469600) and take as New Game. Ours: it counts once, so the player lands on
+		// the main menu (user, 2026-11-30).
+		auto spent = std::make_shared<std::uint32_t>(0);
+		vm.on_input_condition = [&vm, &keys, controller, previous, spent](std::uint32_t actor, unsigned condition, std::uint32_t action) -> std::optional<bool> {
 			if(previous) if(auto result = previous(actor, condition, action)) return result;
-			if(actor != controller || condition != 45 || (action != keys.action(7) && action != keys.action(8))) return std::nullopt;
+			if(actor != controller || condition != 45 || !action) return std::nullopt;
 			auto& m = vm.memory();
 			const auto mind = m.u32(m.u32(m.u32(controller + 4) + 0xC));
 			const auto list = m.u32(m.u32(m.u32(mind)));
 			const auto current = m.u32(m.u32(mind + 4) + 8);
+			const bool pressed = m.read<std::int32_t>(action + input_action::counter) == 1;
+			if(*spent == action && !pressed) *spent = 0;
+			if(pressed && current == list + 25 * 12) *spent = action;
+			else if(pressed && *spent == action) return false;
+			if(action != keys.action(7) && action != keys.action(8)) return std::nullopt;
 			bool page = false;
 			for(unsigned i : {3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 12u, 13u, 14u})
 				if(current == list + i * 12) { page = true; break; }

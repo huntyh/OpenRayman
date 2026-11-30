@@ -45,7 +45,7 @@ TEST_CASE("real data: failed Load clears the paging hands")
 	std::filesystem::remove_all(root);
 }
 
-TEST_CASE("real data: after a failed Load, New Game's name screen is ours from its first tick")
+TEST_CASE("real data: Enter on a failed Load goes back to the main menu; New Game there is ours from its first tick")
 {
 	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
 	auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
@@ -68,18 +68,25 @@ TEST_CASE("real data: after a failed Load, New Game's name screen is ours from i
 		return (memory.u32(memory.u32(mind+4)+8)-memory.u32(memory.u32(memory.u32(mind))))/12; };
 	const auto reflex=[&]{ const auto mind=memory.u32(memory.u32(memory.u32(controller+4)+0xC));
 		return (memory.u32(memory.u32(mind+8)+8)-memory.u32(memory.u32(memory.u32(mind)+4)))/12; };
-	bool failed=false; int enter_at=-1, opened=-1;
+	bool failed=false, menu=false; int enter_at=-1, again=-1, opened=-1;
 	for(int tick=0;tick<2600 && opened<0;++tick) {
 		if(tick==550) { REQUIRE(game::script_menu_entry(vm,controller,1,false)); game::select_script_menu_entry(vm,controller,1,false); }
 		if(!failed && behaviour()==25) { failed=true; enter_at=tick+60; }
-		keys.set_key(0x1c,tick==240 || tick==600 || tick==750 || tick==enter_at); keys.step();
+		// The press that closes the error only closes it: the main menu, not New Game's name screen.
+		if(failed && tick>enter_at && again<0 && behaviour()!=25) { menu=true; again=tick+120; }
+		if(failed && again<0) CHECK(reflex()!=2);
+		keys.set_key(0x1c,tick==240 || tick==600 || tick==750 || tick==enter_at || tick==again); keys.step();
 		game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
 		editor.sync(vm,controller,overwrite());
+		if(menu && tick<again) { CHECK(reflex()!=2); CHECK_FALSE(game::menu_name_screen(vm,controller)); }
 		// The stock name line ("AAA") must never show: the editor is on whenever the letter reflex is.
 		if(failed && reflex()==2) CHECK(editor.active());
 		if(game::menu_name_screen(vm,controller)) { opened=tick; CHECK(editor.active()); }
 	}
-	CHECK(failed); CHECK(opened>=0);
+	CHECK(failed); CHECK(menu); CHECK(opened>again);
+	// The game's English error reads "gale"; we correct it.
+	const auto english=game::make_dialog_resolver(memory,files,0);
+	for(int id : {390,391,392}) { const auto text=english(id); REQUIRE(text); CHECK(text->find("The game can't")!=std::string::npos); }
 	std::error_code ignored; std::filesystem::remove_all(root,ignored);
 }
 TEST_CASE("Every custom UI key has five translations and Options follows the language")

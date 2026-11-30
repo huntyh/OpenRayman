@@ -570,6 +570,14 @@ namespace openrayman::game
 			}
 			return std::nullopt;
 		}
+
+		// Typos in the game's own text, corrected (docs/IMPROVEMENTS.md). English 390..392 read
+		// "Err. The gale can't be Saved/Loaded/Deleted" (user, 2026-11-30).
+		std::string fix_text(std::string text)
+		{
+			if(const auto at = text.find("The gale can't"); at != std::string::npos) text.replace(at + 4, 4, "game");
+			return text;
+		}
 	}
 
 	dialog_resolver make_dialog_resolver(live_memory& memory, const level_files& files, unsigned language)
@@ -611,7 +619,7 @@ namespace openrayman::game
 			while(p && memory.contains(p) && text.size() < 65536)
 			{
 				char c = char(memory.u8(p++));
-				if(!c) return text;
+				if(!c) return fix_text(std::move(text));
 				text.push_back(c);
 			}
 			return std::nullopt;

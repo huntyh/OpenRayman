@@ -777,7 +777,7 @@ canvas. It takes over right after the tick in which the script opens its name
 screen, so the stock three-letter screen is never drawn (it flashed for a frame
 before, user 2026-11-30). The script reaches that screen two ways: New Game
 goes through behaviour 7 to 8, and Enter on a failed Load's "can't be loaded" screen
-goes through behaviour 11, which writes the stock name (`AAA`) and turns on reflex 2
+(in the original; ours returns to the main menu, see docs/IMPROVEMENTS.md) goes through behaviour 11, which writes the stock name (`AAA`) and turns on reflex 2
 200 ms before moving to 8 (own analysis of the Menu scripts). Both count as the name
 screen, so neither path shows the stock line. The draft is yellow, like a selected
 entry; without the grid the title, draft and hint sit mid-screen. The butterfly lands
