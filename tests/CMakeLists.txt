@@ -44,7 +44,7 @@ function(ortool_check name expected)
 endfunction()
 
 ortool_check(help
-	dc9eb07bd23321af3f4b2ed3a65350da3999a56dbaebcf0c118772680695ae7c
+	012a025aaa2c8dc1548309e9efd42853c4556780dd6cf67833367c8e290120a0
 	help)
 ortool_check(level_learn_10
 	489746cf2620b2de2776894f6ba725e6d3edce4258767693b1a9a0b64ec9539d
@@ -80,3 +80,7 @@ set_tests_properties(ortool_jail_20_fan_scale PROPERTIES SKIP_REGULAR_EXPRESSION
 add_test(NAME ortool_next_levels_handlers
 	COMMAND ${CMAKE_COMMAND} -DORTOOL=$<TARGET_FILE:ortool> -P ${CMAKE_CURRENT_SOURCE_DIR}/ortool_next_levels_handlers.cmake)
 set_tests_properties(ortool_next_levels_handlers PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+add_test(NAME ortool_camera_visibility
+	COMMAND ${CMAKE_COMMAND} -DORTOOL=$<TARGET_FILE:ortool> -P ${CMAKE_CURRENT_SOURCE_DIR}/ortool_camera_visibility.cmake)
+set_tests_properties(ortool_camera_visibility PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")

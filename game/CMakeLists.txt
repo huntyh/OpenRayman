@@ -21,6 +21,7 @@ add_library(openrayman_game STATIC
 	src/screen_text.cc
 	src/smooth_motion.cc
 	src/ui_text.cc
+	src/visibility.cc
 )
 add_library(openrayman::game ALIAS openrayman_game)
 target_include_directories(openrayman_game PUBLIC include)

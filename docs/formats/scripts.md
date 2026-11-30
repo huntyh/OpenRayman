@@ -1368,9 +1368,58 @@ which precede the HUD, preserving the new-game counter-flash fix (2296480).
 `ORTOOL_WAKE=1` adds sector/order changes, traced actor flags and update counts, and the
 number of ticks with visible HUD number slots 15/16. `ORTOOL_START=new` bypasses manual
 revisit removals; `ORTOOL_STORY_BITS=1133,1095` supplies completed-story input, and
-`ORTOOL_PLACE=x,y,z,yaw@tick` isolates entry from route/input timing. Headless ortool treats
-active actors as in view after each update, replacing the viewer's frustum pass. Its
-traces cannot validate visibility-dependent gameplay or rendered appearance.
+`ORTOOL_PLACE=x,y,z,yaw@tick` isolates entry from route/input timing. By default, headless ortool
+treats active actors as in view after each update. `ORTOOL_VISIBILITY=1` uses the same actor
+bounding-sphere test as the renderer, with the game camera at 4:3. See
+[Camera visibility and falling actors](#camera-visibility-and-falling-actors-card-204).
+
+### Camera visibility and falling actors (card 204)
+
+In the GOG executable, the actor passes at 0x40AA10, 0x40A7C0 and 0x40AB90 apply their
+activity and distance gates before calling 0x40A5C0. Moving out of the current wake region
+can also clear activity at 0x4128D0. Camera visibility alone leaves mechanics running.
+0x412230 skips brain and mechanics on the combination of custom masks 0x800 (out of view)
+and 0x1000 (run only in view). It separately checks masks 0x8000 and 0x400000 for mechanics,
+with the latter requiring the far flag. At 0x40A5C0 the out-of-view animation gate checks
+custom mask 0x1001, subject to the 0x800000 override. OpenRayman already implements these gates.
+
+- **Learn_10 node 41 and Jail_20 node 13.** In `run4/actors.txt`, L4 actor 39 and L3 actor 11
+  match the saved positions and change custom flags from 0x200000 to 0x200800 while dipping
+  slightly on their first updates. Their flags allow mechanics to keep running while awake
+  and off camera. The log samples positions when state or flags change, so it leaves their
+  subsequent off-camera heights unknown. Their first scene positions in the recording are
+  approximately (-68.228, 206.381, -0.147) and (393.220, 321.303, 275.923), respectively.
+  Node 3 in each level switches off its stand-in at startup when it runs, then uses procedures
+  84 and 200 to bring it into the scene. Procedure 200 at 0x46BF20 leads to 0x432DA0, which
+  sets the dynamics placement and clears accumulated speed. The headless runs with visibility
+  enabled still fall to Z -2867 and -4148 before seeding the respective scene approaches.
+  Setting only Rayman's approach with `ORTOOL_PLACE` lets node 3 wake and the installed scripts
+  restore the stand-ins to the recorded scene heights within two ticks.
+- **Ball.** Node 7 spawns its stand-in from actor 04/01 +0x14 (function 66, 0x47CC30 →
+  0x40BCC0) and copies its position to Rayman. The stand-in's behaviour 3, rule 0d/01 +0xB28,
+  explicitly allows a loss of ground contact (condition 27 at 0x48A330), with a fallback after
+  250 ms without it. Node 8 requests `ile_10` through procedure 86 (0x467970 → 0x4054D0) when
+  its destination byte is 225. The request has no ground-contact requirement. Both headless
+  visibility modes request the cut on tick 639, with the stand-in at about Z -116.82. Any
+  continued fall in a longer single-level run takes place after the request, when the engine
+  would have changed levels. The recordings checked contain no Ball trace to establish whether
+  the original leaves the platform at the same point or reaches the same height.
+- **Chase_10 and Nave_10.** The hazards' fall behaviours use condition 75, bit 12 (0x48B0C0),
+  to call removal procedure 139 (0x467850). With camera visibility on, all three Chase_10
+  hazards (89, 91 and 92) are removed by tick 299. The two Nave_10 hazards (75 and 78) end
+  near Z -0.82 and 2.43 after 3,600 ticks, compared with approximately -1,900 and -1,450 when
+  using the default always-in-view pass.
+
+The shared OpenRayman pass updates custom 0x800 after each tick in opt-in headless runs. It uses
+the current transform to place and scale the bounding sphere at super object +0x34 and tests
+it against four side planes and the near plane. It includes live generated actors. This is the
+engine's frustum approximation. The original draw path (0x44B2E0 → 0x44B1B0 → 0x45C450) also
+uses draw sectors, activity, hiding and render flags. Its accepted-draw flag at standard +0x29
+mask 0x20 is separate from the shared OpenRayman pass.
+
+**Where this came from.** Own analysis of the local GOG executable at the addresses above,
+installed scripts inspected with `ortool brain`, the read-only `run4` recording and OpenRayman
+`ortool run` comparisons. No executable code was copied.
 
 Each frame, for each actor (0x4120D0):
 
@@ -2230,8 +2279,8 @@ Newly reached handlers:
 When simulating `--time` without drawing intermediate frames, the engine must still update
 visibility every tick. A sector wake sets custom bit 12; a visibility-gated portal otherwise
 stops after setting custom bit 13 and never hands off to the next level. ortool clears the
-visibility bit on active actors as its headless approximation; the engine uses the game
-camera frustum.
+visibility bit on active actors by default. Set `ORTOOL_VISIBILITY=1` for the 4:3 game-camera
+frustum during headless runs.
 
 ### Where this came from
 
