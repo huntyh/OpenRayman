@@ -618,6 +618,7 @@ TEST_CASE("real data: keyboard and pad grid names reach the scripted new game sa
  std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
  vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); auto controller=tree.node(6).at.address();
  game::menu_name_editor editor;
+ editor.prefer_grid(pad); // a pad press opened the screen, as in the game
  editor.bind(vm, keys, controller);
  vm.before_think = [&](std::uint32_t actor) {
   if(actor == controller) editor.update(vm, keys, controller, session->confirmation);

@@ -204,6 +204,7 @@ namespace openrayman::game
 			std::string name = "RAY";
 			unsigned completion = 0;
 			std::getline(in, name);
+			if(!name.empty() && name.back() == '') name.pop_back(); // edited on Windows
 			// Canonical UTF-8 for new metadata. Three-byte labels from older builds still
 			// load verbatim, including a legacy menu-font byte if present.
 			const auto decoded = filter_menu_name(name);
@@ -823,14 +824,8 @@ namespace openrayman::game
 		// on_delete_list), so its rows reach the oldest save.
 		vm.on_function(265, [=](call& c, value& out) {
 			value unused; c.args = c.vm.eval(c.self, c.args, unused);
-			std::int32_t n = 0;
-			std::error_code error;
-			if(!c.vm.save_folder.empty())
-				for(const auto& entry : std::filesystem::directory_iterator(c.vm.save_folder, error))
-				{
-					const std::string name = entry.path().filename().string();
-					if(entry.is_directory(error) && name.size() >= 4 && name.compare(0, 4, "Slot") == 0) n++;
-				}
+			// The same saves the Load/Delete rows read (save_order), not every Slot* folder.
+			std::int32_t n = c.vm.save_folder.empty() ? 0 : std::int32_t(save_order(c.vm.save_folder).size());
 			if(n > 0 && on_delete_list(c.vm, c.self, menu)) n++;
 			out = value::integer(n);
 			return c.args;

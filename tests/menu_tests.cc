@@ -133,6 +133,14 @@ TEST_CASE("real data: the main and pause menus drop the Site entry, close the ga
 		std::error_code ignored; std::filesystem::remove_all(root,ignored);
 	}
 }
+TEST_CASE("Accented capitals typed with Shift become the font's accented letters")
+{
+	// UTF-8 for capital and small A/O/U/N with accents (Hungarian, German, Spanish keyboards).
+	for(auto [capital, small] : {std::pair{"Á", "á"}, {"Ö", "ö"}, {"Ü", "ü"}, {"Ñ", "ñ"}, {"É", "é"}}) {
+		std::string upper, lower; game::append_menu_name(upper, capital); game::append_menu_name(lower, small);
+		CHECK_FALSE(lower.empty()); CHECK(upper == lower);
+	}
+}
 TEST_CASE("Every custom UI key has five translations and Options follows the language")
 {
 	for(const auto& row : game::ui_translations()) for(auto text : row) CHECK_FALSE(text.empty());
@@ -262,7 +270,7 @@ TEST_CASE("real data: the name editor takes over on the tick the screen opens; t
 	keys.set_key(0xd0,true); keys.step(); game::step(vm,actors); keys.set_key(0xd0,false); keys.step(); game::step(vm,actors);
 	CHECK(editor.grid());
 	{ // The butterfly perches on the selected key, not beside it.
-		const auto text=editor.slots(0); const auto [bx,by]=editor.butterfly();
+		const auto text=editor.slots(0); const auto [bx,by]=editor.butterfly(0);
 		bool on_key=false;
 		for(std::size_t i=game::menu_name_editor::first_key_slot;i<game::screen_text::slot_count;++i) {
 			if(!text.at(i).used || text.at(i).colour!=3) continue;
@@ -275,7 +283,7 @@ TEST_CASE("real data: the name editor takes over on the tick the screen opens; t
 	CHECK_FALSE(editor.grid());
 	CHECK(editor.slots(0).at(1).text == "/C:RAY");
 	{ // Typing: the butterfly perches on the name's last letter.
-		const auto text=editor.slots(0); const auto r=game::screen_slot_rectangle(text.at(1),1000,750); const auto [bx,by]=editor.butterfly();
+		const auto text=editor.slots(0); const auto r=game::screen_slot_rectangle(text.at(1),1000,750); const auto [bx,by]=editor.butterfly(0);
 		CHECK(float(bx)>r.x+r.width*0.6f); CHECK(float(bx)<r.x+r.width); CHECK(by==int(text.at(1).y));
 	}
 	std::error_code ignored; std::filesystem::remove_all(root, ignored);
@@ -296,7 +304,7 @@ TEST_CASE("real data: Esc, empty-draft B and grid Back leave name entry without 
 	vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); auto controller=tree.node(6).at.address();
 	game::menu_back_entry back;
 	game::menu_name_editor editor;
-	editor.prefer_grid(route == leave::grid);
+	editor.prefer_grid(route != leave::escape); // the pad routes start from a pad press, as in the game
 	game::install_menu_back_routing(vm, keys, controller);
 	editor.bind(vm, keys, controller);
 	vm.before_think=[&](std::uint32_t actor) {

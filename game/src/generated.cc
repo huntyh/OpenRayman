@@ -194,7 +194,7 @@ namespace openrayman::game
 				// 0x466ED0 makes them only for a declaration with a size, and starts the current values
 				// from the template's initial ones, or without those (+4 null, 0x467020) from the
 				// model's shared buffer, the declaration's first word. Confirmed live (card 202,
-				// H:2export\livears202.txt): Learn_10's barrel template has +4 null in the real
+				// H:/r2export/live/vars202.txt): Learn_10's barrel template has +4 null in the real
 				// game too, and its first spawn starts with exactly the shared buffer's bytes (var0 0,
 				// var1 25, the same hash of the rest), which match the level data on disk.
 				m.write<std::uint32_t>(mind + 0x0C, 0); // no variables unless made below, never the template's

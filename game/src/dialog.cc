@@ -479,8 +479,9 @@ namespace openrayman::game
 					continue;
 				}
 				byte = next | 0x40;
-				if(byte == 0xC9) byte = 0xE9;
-				if(byte == 0xC7) byte = 0xE7;
+				// Capitals (Shift, Caps Lock) as the font's small letters: 0xC0..0xDE but not 0xD7 (the
+				// multiplication sign); 0xDF (sharp s) has no capital.
+				if(byte >= 0xC0 && byte <= 0xDE && byte != 0xD7) byte += 0x20;
 				if(menu_name_accents.find(char(byte)) == std::string_view::npos) continue;
 			} else if(byte >= 0x80) {
 				continue;

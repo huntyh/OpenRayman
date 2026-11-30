@@ -2828,7 +2828,7 @@ namespace
 					update_name_text_input(a, a.playing && naming);
 					if(naming) {
 						// The butterfly lands beside the selected key, or left of the name being typed.
-						const auto [bx, by] = a.name_editor.butterfly();
+						const auto [bx, by] = a.name_editor.butterfly(vm.language);
 						vm.set_variable(self, 53, game::value::integer(bx));
 						vm.set_variable(self, 54, game::value::integer(by));
 					}

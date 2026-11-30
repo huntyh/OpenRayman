@@ -56,7 +56,11 @@ namespace openrayman::game
 
 		auto pressed = [&](int key) { return held[key] && !before[key]; };
 		// Moving through the grid (pad, stick or arrow keys) or a pad's A/B shows it.
-		if(pressed(0) || pressed(1) || pressed(2) || pressed(3) || pressed(4) || pressed(5)) m_grid = true;
+		if(pressed(0) || pressed(1) || pressed(2) || pressed(3) || pressed(4) || pressed(5)) {
+			// The press that brings the grid up only does that: A would type the selected letter,
+			// B delete one, before the player has seen the grid.
+			if(!m_grid) { m_grid = true; return true; }
+		}
 		const int count = int(letters().size());
 		const int rows = (count + name_columns - 1) / name_columns;
 		int row = m_selected < count ? m_selected / name_columns : rows;
@@ -176,11 +180,11 @@ namespace openrayman::game
 		return result;
 	}
 
-	std::pair<int, int> menu_name_editor::butterfly() const
+	std::pair<int, int> menu_name_editor::butterfly(unsigned language) const
 	{
 		// On the selected key with the grid; typing, on the name's last letter, where the next one
 		// goes (user, 2026-12-01). An empty name: the middle of its line.
-		const auto text = slots(0);
+		const auto text = slots(language); // the action row's labels differ in width per language
 		if(m_grid) return menu_perch(text, std::size_t(first_key_slot + m_selected));
 		if(m_draft.empty()) return {500, draft_y()};
 		return menu_perch(text, 1, true);
@@ -273,7 +277,7 @@ namespace openrayman::game
 		// main menu it switches to would read again on the same tick (a behaviour change restarts
 		// the script, 0x469600) and take as New Game. Ours: it counts once, so the player lands on
 		// the main menu (user, 2026-11-30).
-		auto spent = std::make_shared<std::uint32_t>(0);
+		auto spent = std::make_shared<std::pair<std::uint32_t, std::uint32_t>>(0, 0); // action, clock
 		vm.on_input_condition = [&vm, &keys, controller, previous, spent](std::uint32_t actor, unsigned condition, std::uint32_t action) -> std::optional<bool> {
 			if(previous) if(auto result = previous(actor, condition, action)) return result;
 			if(actor != controller || condition != 45 || !action) return std::nullopt;
@@ -282,9 +286,9 @@ namespace openrayman::game
 			const auto list = m.u32(m.u32(m.u32(mind)));
 			const auto current = m.u32(m.u32(mind + 4) + 8);
 			const bool pressed = m.read<std::int32_t>(action + input_action::counter) == 1;
-			if(*spent == action && !pressed) *spent = 0;
-			if(pressed && current == list + 25 * 12) *spent = action;
-			else if(pressed && *spent == action) return false;
+			// Only on the tick the error took it (the restart), so nothing carries over.
+			if(pressed && current == list + 25 * 12) *spent = {action, vm.clock()};
+			else if(pressed && *spent == std::pair{action, vm.clock()}) return false;
 			if(action != keys.action(7) && action != keys.action(8)) return std::nullopt;
 			bool page = false;
 			for(unsigned i : {3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 12u, 13u, 14u})

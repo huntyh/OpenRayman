@@ -20,7 +20,7 @@ namespace openrayman::game
 		static constexpr int name_y = 165, keyboard_name_y = 460, name_size = 25, first_key_slot = 4;
 		int draft_y() const { return m_grid ? name_y : keyboard_name_y; }
 		// Where the butterfly lands: on the selected key with the grid, else after the name.
-		std::pair<int, int> butterfly() const;
+		std::pair<int, int> butterfly(unsigned language) const;
 		void bind(interpreter& vm, input& keys, std::uint32_t controller);
 		bool update(interpreter& vm, const input& keys, std::uint32_t controller, bool overwrite);
 		// Switch on (or off) as soon as the script has opened (or left) its name screen. Called
