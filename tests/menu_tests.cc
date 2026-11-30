@@ -45,6 +45,43 @@ TEST_CASE("real data: failed Load clears the paging hands")
 	std::filesystem::remove_all(root);
 }
 
+TEST_CASE("real data: after a failed Load, New Game's name screen is ours from its first tick")
+{
+	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+	auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
+	game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
+	game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
+	auto root=std::filesystem::temp_directory_path()/("openrayman-load-fail-name-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
+	for(unsigned i=1;i<=6;++i) game::write_save_slot(root,*dir,i,{}, {}, "RAY",0);
+	for(unsigned i=1;i<=6;++i) { std::ofstream damaged(root/("Slot"+std::to_string(i))/"General.sav",std::ios::binary|std::ios::trunc); damaged << "damaged"; }
+	auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
+	std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
+	vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); const auto controller=tree.node(6).at.address();
+	game::menu_back_entry back; game::install_menu_back_routing(vm,keys,controller);
+	game::menu_name_editor editor; editor.bind(vm,keys,controller);
+	const auto overwrite=[&]{ return session->confirmation && (session->confirmation_kind==1 || session->confirmation_kind==2); };
+	vm.before_think=[&](std::uint32_t actor) {
+		if(actor!=controller) return false;
+		if(editor.update(vm,keys,controller,overwrite())) return false;
+		return back.update(vm,keys,controller); };
+	const auto behaviour=[&]{ const auto mind=memory.u32(memory.u32(memory.u32(controller+4)+0xC));
+		return (memory.u32(memory.u32(mind+4)+8)-memory.u32(memory.u32(memory.u32(mind))))/12; };
+	const auto reflex=[&]{ const auto mind=memory.u32(memory.u32(memory.u32(controller+4)+0xC));
+		return (memory.u32(memory.u32(mind+8)+8)-memory.u32(memory.u32(memory.u32(mind)+4)))/12; };
+	bool failed=false; int enter_at=-1, opened=-1;
+	for(int tick=0;tick<2600 && opened<0;++tick) {
+		if(tick==550) { REQUIRE(game::script_menu_entry(vm,controller,1,false)); game::select_script_menu_entry(vm,controller,1,false); }
+		if(!failed && behaviour()==25) { failed=true; enter_at=tick+60; }
+		keys.set_key(0x1c,tick==240 || tick==600 || tick==750 || tick==enter_at); keys.step();
+		game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
+		editor.sync(vm,controller,overwrite());
+		// The stock name line ("AAA") must never show: the editor is on whenever the letter reflex is.
+		if(failed && reflex()==2) CHECK(editor.active());
+		if(game::menu_name_screen(vm,controller)) { opened=tick; CHECK(editor.active()); }
+	}
+	CHECK(failed); CHECK(opened>=0);
+	std::error_code ignored; std::filesystem::remove_all(root,ignored);
+}
 TEST_CASE("Every custom UI key has five translations and Options follows the language")
 {
 	for(const auto& row : game::ui_translations()) for(auto text : row) CHECK_FALSE(text.empty());

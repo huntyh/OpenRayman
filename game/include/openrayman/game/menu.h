@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 namespace openrayman::game
 {
 	class interpreter;
@@ -15,7 +16,11 @@ namespace openrayman::game
 	{
 	public:
 		static constexpr unsigned start_button = 41; // Frontend mapping while the editor is open.
-		static constexpr int name_y = 165, name_size = 25, first_key_slot = 4;
+		// Name line height: high above the letter grid (pads), mid-screen with the keyboard (user, 2026-11-30).
+		static constexpr int name_y = 165, keyboard_name_y = 460, name_size = 25, first_key_slot = 4;
+		int draft_y() const { return m_grid ? name_y : keyboard_name_y; }
+		// Where the butterfly lands: beside the selected key with the grid, else left of the name.
+		std::pair<int, int> butterfly() const;
 		void bind(interpreter& vm, input& keys, std::uint32_t controller);
 		bool update(interpreter& vm, const input& keys, std::uint32_t controller, bool overwrite);
 		// Switch on (or off) as soon as the script has opened (or left) its name screen. Called

@@ -122,7 +122,7 @@ namespace openrayman::game
 			m_accents = !m_accents;
 			m_selected = 0;
 			break;
-		case 1: type(" "); break;
+		case 1: append_menu_name(m_draft, " "); break;
 		case 2: erase(); break;
 		case 3:
 			if(!trim_menu_name(m_draft).empty()) m_request = request::done;
@@ -143,14 +143,17 @@ namespace openrayman::game
 	{
 		screen_text result;
 		auto tr = [language](ui_key key) { return ui_text(key, language); };
-		result.set(0, 500, 85, "/C:" + tr(ui_key::name_title), 255, 16);
-		result.set(1, 500, name_y, "/C:" + m_draft, 255, name_size);
-		result.set_field(1, 7, 1);
 		if(!m_grid) {
-			// Keyboard: just the name and how to finish it (the stock screen's place for the hint).
-			result.set(2, 500, 330, "/C:" + tr(ui_key::name_hint), 255, 11);
+			// Keyboard: just the name and how to finish it, centred on the screen.
+			result.set(0, 500, keyboard_name_y - 80, "/C:" + tr(ui_key::name_title), 255, 16);
+			result.set(1, 500, keyboard_name_y, "/C:" + m_draft, 255, name_size);
+			result.set_field(1, 7, 3); // the name being typed is yellow, like a selected entry
+			result.set(2, 500, keyboard_name_y + 140, "/C:" + tr(ui_key::name_hint), 255, 11);
 			return result;
 		}
+		result.set(0, 500, 85, "/C:" + tr(ui_key::name_title), 255, 16);
+		result.set(1, 500, name_y, "/C:" + m_draft, 255, name_size);
+		result.set_field(1, 7, 3);
 		// Pad: only the pad's buttons (the keyboard's Enter line shows without the grid).
 		result.set(2, 500, 790, "/C:" + tr(ui_key::name_pad_hint), 255, 11);
 		auto key = [&](int i, float centre, float y, std::string label, float size) {
@@ -170,6 +173,23 @@ namespace openrayman::game
 		for(int i = 0; i < name_actions; ++i)
 			key(int(page.size()) + i, 100.0f + float(i) * 200, 660, tr(actions[i]), 10);
 		return result;
+	}
+
+	std::pair<int, int> menu_name_editor::butterfly() const
+	{
+		// The key or name's left edge, from the same slot layout that draws it.
+		const auto text = slots(0);
+		const std::size_t slot = m_grid ? std::size_t(first_key_slot + m_selected) : 1;
+		const auto& s = text.at(slot);
+		if(!s.used) return {500, draft_y()};
+		float left = s.x;
+		if(s.text.starts_with("/C:")) {
+			const auto metrics = screen_slot_metrics(s.size);
+			float width = 0;
+			for(char ch : std::string_view(s.text).substr(3)) width += float(ch == ' ' ? metrics.space : metrics.advance);
+			left = s.x - width / 2;
+		}
+		return {std::max(40, int(left) - 45), int(s.y)};
 	}
 
 	void install_menu_back_routing(interpreter& vm, input& keys, std::uint32_t controller)

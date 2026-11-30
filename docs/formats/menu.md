@@ -775,7 +775,13 @@ OpenRayman's name editor (#210) suspends reflex 2 during name entry and draws it
 own draft, grid and localized hints with the menu font on the centred menu
 canvas. It takes over right after the tick in which the script opens its name
 screen, so the stock three-letter screen is never drawn (it flashed for a frame
-before, user 2026-11-30). The letter grid is for pads: it shows when the last
+before, user 2026-11-30). The script reaches that screen two ways: New Game
+goes through behaviour 7 to 8, and Enter on a failed Load's "can't be loaded" screen
+goes through behaviour 11, which writes the stock name (`AAA`) and turns on reflex 2
+200 ms before moving to 8 (own analysis of the Menu scripts). Both count as the name
+screen, so neither path shows the stock line. The draft is yellow, like a selected
+entry; without the grid the title, draft and hint sit mid-screen. The butterfly lands
+left of the draft, or of the selected key with the grid (user, 2026-11-30). The letter grid is for pads: it shows when the last
 input before the screen opened was a pad button, or once the pad or the arrow
 keys are used; typing on the keyboard hides it again and leaves only the name
 and the "type the name, then press Enter" hint. Keyboard and platform text input

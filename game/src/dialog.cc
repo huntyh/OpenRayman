@@ -448,7 +448,9 @@ namespace openrayman::game
 		const auto list = word(word(model)), reflexes = word(field(model, 4));
 		const auto normal = field(field(mind, 4), 8), reflex = field(field(mind, 8), 8);
 		if(!list || !reflexes) return false;
-		return (normal == list + 7 * 12 || normal == list + 8 * 12) && reflex == reflexes + 2 * 12;
+		// Behaviours 7 and 8 are New Game's name screen; 11 is the same screen reached from a failed
+		// Load: it writes the stock name and turns on the letter reflex 200 ms before moving on to 8.
+		return (normal == list + 7 * 12 || normal == list + 8 * 12 || normal == list + 11 * 12) && reflex == reflexes + 2 * 12;
 	}
 
 	void append_menu_name(std::string& draft, std::string_view text, std::size_t limit)

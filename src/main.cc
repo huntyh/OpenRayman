@@ -605,7 +605,7 @@ namespace
 		const int area = std::min(width, height * 4 / 3);
 		const auto metrics = game::screen_slot_metrics(game::menu_name_editor::name_size);
 		const int field = area * metrics.advance * int(game::menu_name_limit) / 1000;
-		const SDL_Rect rect{(width - field) / 2, height * game::menu_name_editor::name_y / 1000,
+		const SDL_Rect rect{(width - field) / 2, height * a.name_editor.draft_y() / 1000,
 			field, height * metrics.height / 1000};
 		SDL_SetTextInputArea(a.window(), &rect, 0);
 		if(SDL_HasScreenKeyboardSupport()) {
@@ -2804,9 +2804,10 @@ namespace
 					const bool naming = a.name_editor.update(vm, *a.input, controller, overwrite);
 					update_name_text_input(a, a.playing && naming);
 					if(naming) {
-						// Leave the butterfly beside the draft, clear of the grid.
-						vm.set_variable(self, 53, game::value::integer(65));
-						vm.set_variable(self, 54, game::value::integer(game::menu_name_editor::name_y));
+						// The butterfly lands beside the selected key, or left of the name being typed.
+						const auto [bx, by] = a.name_editor.butterfly();
+						vm.set_variable(self, 53, game::value::integer(bx));
+						vm.set_variable(self, 54, game::value::integer(by));
 					}
 					auto& m = vm.memory();
 					const auto [list, behaviour] = normal_behaviour(m, self);
