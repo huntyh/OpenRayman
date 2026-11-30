@@ -34,7 +34,7 @@ try {
 	cmake --build --preset $preset
 	if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 	if (-not $NoTests) {
-		ctest --preset $preset
+		ctest --preset $preset -j $env:NUMBER_OF_PROCESSORS
 		if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 	}
 	Write-Host "`nBuilt into build\$preset\bin" -ForegroundColor Green

@@ -32,7 +32,16 @@ openrayman_warnings(openrayman_tests)
 target_compile_definitions(openrayman_tests PRIVATE OPENRAYMAN_TEST_VERSION="${PROJECT_VERSION}")
 
 # Tests against a real installation run when OPENRAYMAN_GAME_DIR is set, and are skipped otherwise.
-add_test(NAME openrayman_tests COMMAND openrayman_tests)
+# One ctest entry per test file (doctest's source-file filter), so ctest -j runs them side by side.
+get_target_property(openrayman_test_sources openrayman_tests SOURCES)
+foreach(source IN LISTS openrayman_test_sources)
+	get_filename_component(stem "${source}" NAME_WE)
+	if(stem STREQUAL "main")
+		continue()
+	endif()
+	get_filename_component(file "${source}" NAME)
+	add_test(NAME openrayman_tests_${stem} COMMAND openrayman_tests "--source-file=*${file}")
+endforeach()
 
 # ortool's output, checked by checksum (see ortool_check.cmake). After a deliberate change, the failing
 # check saves the new output under build/<preset>/tests/ortool_output and prints the new checksum.
