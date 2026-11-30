@@ -71,11 +71,53 @@ TEST_CASE("real data: Menu strings, font encoding and script sound relocation")
 	}
 	auto french=game::make_dialog_resolver(memory,files,1)(0x5031); REQUIRE(french);
 	CHECK(game::screen_slot_glyph_index(0xE7) == game::screen_slot_glyph_index('C'));
+	for(int bank : {0, 200, 400, 600}) {
+		for(unsigned char byte : std::string(game::menu_name_accents) + "-'") {
+			const auto glyph = game::screen_slot_glyph_index(byte, bank);
+			REQUIRE(glyph);
+			CHECK(memory.u32(entries + unsigned(*glyph)*0x14 + 4) != 0);
+		}
+	}
 }
 
-TEST_CASE("real data: Name Back delivers Esc without saving and main menu has no extra Back")
+TEST_CASE("Save name grid, overwrite prompt and full save rows fit the menu canvas")
 {
-	for(bool escape:{false,true}) {
+	game::menu_name_editor editor;
+	game::save_session session;
+	session.confirmation_kind = 1;
+	session.confirmation_name = "OL\xe9-01 D'RAY";
+	game::screen_text rows;
+	rows.set(1, 500, 220, "/c:/o400:ABCDEFGHIJKL/o200: 100.0% /o400:31;12;25 23=59", 255, 20);
+	rows.set(2, 500, 320, "/c:ABCDEFGHIJKL/o200: 100.0 /o400:31;12;25 23=59", 255, 20);
+	rows.set_field(1, 4, 35); // selection normally enlarges the row
+	CHECK(rows.at(1).text.starts_with("/c:/o400:"));
+	CHECK(rows.at(2).text.find("100.0%") != std::string::npos);
+	CHECK(rows.at(1).display_size() == rows.at(2).display_size());
+	for(int width : {1600, 2000}) {
+		const int height = width == 1600 ? 1200 : 1125;
+		const float left = (width - height * 4 / 3) / 2.0f;
+		auto check = [&](const game::screen_text& slots) {
+			for(const auto& slot : slots.all()) {
+				const auto bounds = game::screen_slot_rectangle(slot, width, height);
+				if(bounds.width == 0) continue;
+				CHECK(bounds.x >= left);
+				CHECK(bounds.x + bounds.width <= width - left);
+				CHECK(bounds.y >= 0);
+				CHECK(bounds.y + bounds.height <= height);
+			}
+		};
+		check(rows);
+		for(unsigned language = 0; language < 5; ++language) {
+			check(editor.slots(language));
+			check(game::confirmation_slots(session, language));
+		}
+	}
+}
+
+TEST_CASE("real data: Esc, empty-draft B and grid Back leave name entry without saving")
+{
+	enum class leave { escape, pad, grid };
+	for(auto route : {leave::escape, leave::pad, leave::grid}) {
 	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
 	auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
 	game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
@@ -85,19 +127,33 @@ TEST_CASE("real data: Name Back delivers Esc without saving and main menu has no
 	std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
 	vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); auto controller=tree.node(6).at.address();
 	game::menu_back_entry back;
-	vm.before_think=[&](std::uint32_t actor) {return actor==controller && back.update(vm,keys,controller);};
+	game::menu_name_editor editor;
+	game::install_menu_back_routing(vm, keys, controller);
+	editor.bind(vm, keys, controller);
+	vm.before_think=[&](std::uint32_t actor) {
+		if(actor != controller) return false;
+		editor.update(vm, keys, controller, session->confirmation);
+		return back.update(vm, keys, controller);
+	};
 	bool seen=false;
 	for(int tick=0;tick<1100;++tick) {
-		keys.set_key(0x1c,tick==240 || tick==600 || (!escape && tick==920));
-		keys.set_key(1,escape && tick==920);
-		keys.set_key(0xd0,tick==850); keys.step();
+		keys.set_key(0x1c,tick==240 || tick==600);
+		keys.set_key(1,route==leave::escape && tick==920);
+		keys.set_pad_button(0,11,route==leave::pad && tick==920);
+		keys.step();
+		if(route==leave::grid && tick==920) {
+			const auto slots = editor.slots(vm.language);
+			int target = -1;
+			for(int i = game::menu_name_editor::first_key_slot; i < int(game::screen_text::slot_count); ++i)
+				if(slots.at(i).text == game::ui_text(game::ui_key::back, vm.language)) target = i;
+			REQUIRE(target >= 0);
+			editor.point(target, true);
+		}
 		game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
 		if(tick==500) CHECK_FALSE(back.active);
-		if(tick==800) { REQUIRE(game::menu_name_screen(vm,controller)); CHECK(back.active); seen=true; }
-		if(tick==860) CHECK_FALSE(back.selected); // Down cycles the letter on the name screen
-		if(tick==870) {CHECK(back.select(vm,controller,true)); CHECK(back.selected);}
+		if(tick==800) { REQUIRE(editor.active()); CHECK_FALSE(back.active); seen=true; }
 	}
-	CHECK(seen); CHECK_FALSE(game::menu_name_screen(vm,controller)); CHECK_FALSE(back.active);
+	CHECK(seen); CHECK_FALSE(game::menu_name_screen(vm,controller)); CHECK_FALSE(back.active); CHECK_FALSE(editor.active());
 	CHECK(session->slot==0); CHECK_FALSE(std::filesystem::exists(root/"Slot1"));
 	std::error_code ignored; std::filesystem::remove_all(root, ignored); // as the other tests here do
 	}
@@ -306,9 +362,9 @@ TEST_CASE("real data: the Delete list shows every save, the newest first in yell
 	game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
 	game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
 	auto root=std::filesystem::temp_directory_path()/("openrayman-delete-all-test-"+std::to_string(std::random_device{}())); vm.save_folder=root.string();
-	const char* names[]={"RAY","AAA","8AA","9AA","TES"};
-	for(unsigned i=0;i<5;++i) game::write_save_slot(root,*dir,i+1,{}, {}, names[i],0);
-	// Newest first: make the slots' file times differ (TES newest, RAY oldest).
+	const char* names[]={"RAY","AAA","8AA","9AA","OL\xe9-01 D'RAY"};
+	for(unsigned i=0;i<5;++i) game::write_save_slot(root,*dir,i+1,{}, {}, names[i],i == 4 ? 1000 : 0);
+	// Newest first: make the slots' file times differ.
 	const auto now=std::filesystem::file_time_type::clock::now();
 	for(unsigned i=0;i<5;++i) std::filesystem::last_write_time(root/("Slot"+std::to_string(i+1))/"General.sav",now-std::chrono::minutes(10-i));
 	auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
@@ -319,13 +375,15 @@ TEST_CASE("real data: the Delete list shows every save, the newest first in yell
 	std::vector<std::string> rows;
 	for(int tick=0;tick<1000;++tick) {
 		if(tick==550) { REQUIRE(game::script_menu_entry(vm,controller,2,false)); game::select_script_menu_entry(vm,controller,2,false); }
-		if(tick==900)
+		if(tick==900) {
 			for(std::size_t s=1;s<=5;++s) rows.push_back(vm.screen_text().at(s).used ? vm.screen_text().at(s).text : std::string());
+			CHECK(vm.screen_text().at(1).display_size() == 13);
+		}
 		keys.set_key(0x1c, tick==240 || tick==600); keys.step();
 		game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
 	}
 	REQUIRE(rows.size()==5);
-	CHECK(rows[0].starts_with("/C:/o400:TES/o200:")); // the newest, its name in yellow
+	CHECK(rows[0].starts_with("/C:/o400:OL\xe9-01 D'RAY/o200: 100.0% /o400:"));
 	CHECK(rows[1].starts_with("/C:9AA/o200:"));
 	CHECK(rows[4].starts_with("/C:RAY/o200:"));        // and the oldest still fits
 	std::filesystem::remove_all(root);

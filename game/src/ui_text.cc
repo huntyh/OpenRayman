@@ -42,7 +42,7 @@ namespace openrayman::game
 			{{"Display change failed", "Échec de l'affichage", "Anzeigefehler", "Error de pantalla", "Errore schermo"}},
 			{{"Yes", "Oui", "Ja", "Sí", "Sì"}},
 			{{"No", "Non", "Nein", "No", "No"}},
-			{{" already exists.", " existe déjà.", " ist schon vorhanden.", " ya existe.", " esiste già."}},
+			{{"Already exists.", "Existe déjà.", "Ist schon vorhanden.", "Ya existe.", "Esiste già."}},
 			{{"Load this saved game?", "Charger cette partie?", "Dieses Spiel laden?", "¿Cargar esta partida?", "Caricare questa partita?"}},
 			{{"Delete this saved game?", "Effacer cette partie?", "Dieses Spiel löschen?", "¿Borrar esta partida?", "Eliminare questa partita?"}},
 			{{"Save before leaving?", "Sauvegarder avant de quitter?", "Vor dem Verlassen speichern?", "¿Guardar antes de salir?", "Salvare prima di uscire?"}},
@@ -56,18 +56,28 @@ namespace openrayman::game
 			{{"Please do not turn off your system.", "N'éteignez pas votre appareil.", "Bitte das Gerät nicht ausschalten.", "No apagues el dispositivo.", "Non spegnere il dispositivo."}},
 			{{"Press /O200:Enter/O-1: to continue.", "Appuyez sur /O200:Entrée/O-1: pour continuer.", "Zum Fortfahren /O200:Enter/O-1: drücken.", "Pulsa /O200:Intro/O-1: para continuar.", "Premi /O200:Invio/O-1: per continuare."}},
 			{{"Saving", "Sauvegarde", "Speichern", "Guardando", "Salvataggio"}},
-			{{"Type the game name or use the arrows./L:Press /O200:Enter/O-1: to start the game.",
-			  "Tapez le nom ou utilisez les flèches./L:Appuyez sur /O200:Entrée/O-1: pour commencer.",
-			  "Namen tippen oder Pfeile benutzen./L:Zum Starten /O200:Enter/O-1: drücken.",
-			  "Escribe el nombre o usa las flechas./L:Pulsa /O200:Intro/O-1: para empezar.",
-			  "Digita il nome o usa le frecce./L:Premi /O200:Invio/O-1: per iniziare."}},
+			{{"Type the name, then press /O200:Enter/O-1:.",
+			  "Tapez le nom, puis /O200:Entrée/O-1:.",
+			  "Namen tippen, dann /O200:Enter/O-1:.",
+			  "Escribe el nombre y pulsa /O200:Intro/O-1:.",
+			  "Digita il nome e premi /O200:Invio/O-1:."}},
 			{{"English", "English", "English", "English", "English"}},
 			{{"Français", "Français", "Français", "Français", "Français"}},
 			{{"Español", "Español", "Español", "Español", "Español"}},
 			{{"Italiano", "Italiano", "Italiano", "Italiano", "Italiano"}},
 			{{"Deutsch", "Deutsch", "Deutsch", "Deutsch", "Deutsch"}},
 			{{"Hold to skip", "Maintenir pour passer", "Halten, um zu überspringen", "Mantener para saltar", "Tieni premuto per saltare"}},
-			{{"Restart to apply", "Redémarrez pour appliquer", "Wirkt nach einem Neustart", "Reinicia para aplicar", "Riavvia per applicare"}}
+			{{"Restart to apply", "Redémarrez pour appliquer", "Wirkt nach einem Neustart", "Reinicia para aplicar", "Riavvia per applicare"}},
+			{{"Save name", "Nom de la partie", "Spielname", "Nombre de partida", "Nome della partita"}},
+			// The font draws '=' as the colon. ':' has no menu glyph.
+			{{"A= Add   B= Delete   Start= Done", "A= Ajouter   B= Effacer   Start= OK",
+			  "A= Eingabe   B= Löschen   Start= OK", "A= Añadir   B= Borrar   Start= OK",
+			  "A= Aggiungi   B= Cancella   Start= OK"}},
+			{{"ABC", "ABC", "ABC", "ABC", "ABC"}},
+			{{"Accents", "Accents", "Akzente", "Acentos", "Accenti"}},
+			{{"Space", "Espace", "Leer", "Espacio", "Spazio"}},
+			{{"Delete", "Effacer", "Löschen", "Borrar", "Cancella"}},
+			{{"Done", "Valider", "Fertig", "Aceptar", "Conferma"}}
 		}};
 
 		// The shipped font uses single-byte glyph codes, never UTF-8. Accented

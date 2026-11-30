@@ -702,7 +702,8 @@ Menu node 6's name-confirmation rules call function 95 (collision), procedure 43
 shows text 0x183, **The game has been saved successfully / press Enter to continue**,
 and enters behaviour 16. The previous zero stub skipped that screen on a new game.
 The handlers now write into OpenRayman's own save root; see [saves.md](saves.md).
-Name storage is three bytes; typed name entry (card 74) remains unchanged.
+The original name storage is three bytes. OpenRayman's current editor is
+described under name selection drawing below.
 
 Our optional autosave asks once below the first success message. Left/right selects Yes/No,
 Enter persists it and continues; a known preference adds no question. `--autosave on|off`
@@ -757,18 +758,37 @@ mode remains the base gradient for the whole string, unless an inline /O code
 changes it. Thus the examined code does not establish a separate yellow colour
 for the selected character: a matched visual comparison remains necessary.
 
-Own bytecode reading: Menu node 6 behaviours 7/8 with reflex 2 are name entry.
-Reflex +0x3792C cycles ASCII 48..57 and 65..90 and writes procedure 507 at
-var17, var59+3. Var59 wraps 0..2, var58 is its current character. The three
-leading bytes are /c:. SDL text input starts/stops with this state; typed text
-is ASCII-filtered, uppercased and limited to three cells. UTF-8 non-ASCII bytes
-are discarded, so unsupported glyphs and inline formatting cannot enter names.
-The same slot-source string used by 507 is updated, with unused cells spaces;
-var58/59 and the flashing cell follow typing. First typing replaces the initial
-AAA, Backspace removes the last typed character, Enter confirms via the existing
-action. Arrow/pad picking remains the scripts' implementation. The SDL3 window
-text-input API also invokes Android's keyboard. Provenance: own bytecode reading
-and official SDL text-input API; all implementation is ours.
+Menu node 6 behaviours 7/8 with reflex 2 are name entry. Stock reflex +0x3792C
+cycles ASCII 48..57 and 65..90 and writes procedure 507 at var17, var59+3.
+Var59 wraps 0..2 and var58 holds its current character. The three leading bytes
+are `/c:`.
+
+OpenRayman's name editor (#210) suspends reflex 2 during name entry and draws its
+own draft, grid and localized hints with the menu font on the centred menu
+canvas. Keyboard and platform text input use the same draft as the grid. On a
+pad, the d-pad or left stick moves, A activates a key, B deletes and backs out
+when the draft is empty, and Start confirms. The action row switches pages and
+offers Space, Delete, Done and Back. Enter confirms and Esc takes the stock
+back branch. A desktop keyboard can type directly, including spaces, and
+Backspace removes one cell. The frontend asks SDL for single-line input without
+autocorrect or autocapitalization on backends with a screen keyboard, with the
+input area near the name.
+The Steam X11 backend is enabled by default for Steam Deck or Big Picture
+launches. SDL's environment hints can override that default.
+[SDL Steam keyboard hint](https://wiki.libsdl.org/SDL3/SDL_HINT_ENABLE_STEAM_SCREEN_KEYBOARD)
+and [Steam Input developer documentation](https://partner.steamgames.com/doc/features/steam_controller/getting_started_for_devs)
+describe the backend switch and Big Picture environment flag.
+
+On Done, the editor replaces the contents of the selected slot's mutable text
+ID, keeping the `/c:` prefix, then supplies one confirmation edge to the normal
+behaviour. Duplicate checking, overwrite and save writes still run through
+the Menu scripts. Returning directly from overwrite No restores the draft.
+See [saves.md](saves.md) for the name encoding and metadata.
+
+Provenance comes from our reading of Menu node 6's bytecode and slot-source
+handlers, the card #210 save-name research report's executable and font-table
+inspection, and the pinned SDL3 headers and source. The editor and input
+routing are OpenRayman's own implementation.
 
 ## Mouse and touch (#143)
 
@@ -818,18 +838,11 @@ regression tests exercise the normal scripts rather than bypassing that delay.
 ## Menu round 3 (2026-11-18, cards 143, 148 and 25)
 
 `game::menu_back_entry` supplies a final Back row in slot 7 for controller 6's
-save-slot, name, Load and Delete pages (behaviours 7, 8, 10, 13 and 14). Main,
-stock Options and pause already have a way out; the first language prompt cannot
-be left. No save-slot array or count is extended. Up from the first selectable
-row or Down from the last reaches Back. On the name picker Up/Down only change the
-letter (they used to move to Back too, so Down changed a letter and selected Back);
-there Back is reached with the mouse or tap, and Esc does the same. Left/Right still
-change the cell. The same row is a pointer target.
-Its tint, pulse, font and butterfly target are the existing screen-slot path.
-Activation queues the original Esc key and skips that tick's controller, so the
-following tick takes the page's original exit branch. Empty names cannot block
-activation of Back. The name hint is ours, in two centred rows (slots 8 and 6),
-with the Enter key red; the temporary second row is removed on leaving.
+save-slot, Load and Delete lists. Up from the first selectable row or Down from
+the last reaches Back. The same row is a pointer target. Its tint, pulse, font
+and butterfly target use the existing screen-slot path. Activation queues Esc
+for the following tick, when the original exit branch runs. The name editor
+has its own Back key on the grid and uses the same scripted exit branch.
 
 Custom labels, prompts, saving messages and language names are all in
 `game/src/ui_text.cc`, with columns English/French/German/Spanish/Italian and an

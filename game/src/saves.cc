@@ -17,6 +17,7 @@
 #include <chrono>
 #include <fstream>
 #include <tuple>
+#include <utility>
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
@@ -186,7 +187,7 @@ namespace openrayman::game
 			return t == b || (t.size() > b.size() && t.compare(0, b.size(), b) == 0 && t[b.size()] == L'/');
 		}
 
-		std::string short_name(std::string text)
+		std::string save_name(std::string text)
 		{
 			while(text.starts_with('/'))
 			{
@@ -194,9 +195,7 @@ namespace openrayman::game
 				if(end == std::string::npos) return {};
 				text.erase(0, end + 1);
 			}
-			text.resize(std::min<std::size_t>(3, text.size()));
-			while(!text.empty() && text.back() == ' ') text.pop_back();
-			return text;
+			return std::string(trim_menu_name(text).substr(0, menu_name_limit));
 		}
 
 		std::pair<std::string, unsigned> slot_info(const std::filesystem::path& root, unsigned slot)
@@ -205,7 +204,11 @@ namespace openrayman::game
 			std::string name = "RAY";
 			unsigned completion = 0;
 			std::getline(in, name);
-			if(name.empty() || name.size() > 3) name = "RAY";
+			// Canonical UTF-8 for new metadata. Three-byte labels from older builds still
+			// load verbatim, including a legacy menu-font byte if present.
+			const auto decoded = filter_menu_name(name);
+			if(!decoded.empty() && menu_name_utf8(decoded) == name) name = decoded;
+			else if(name.empty() || name.size() > 3) name = "RAY";
 			in >> completion;
 			return {name, std::min(1000u, completion)};
 		}
@@ -321,7 +324,9 @@ namespace openrayman::game
 			for(const auto& [level, bytes] : levels) save_file::write(stage / (level + "_0.sav"), bytes);
 			save_file::write(stage / "General.sav", general);
 			std::ofstream info(stage / "slot.txt", std::ios::binary);
-			info << short_name(name) << '\n' << std::min(1000u, completion) << '\n';
+			const auto label = save_name(name);
+			const auto utf8 = menu_name_utf8(label);
+			info << (filter_menu_name(utf8) == label ? utf8 : label) << '\n' << std::min(1000u, completion) << '\n';
 			info.close();
 			if(!info) throw format_error("cannot write slot metadata");
 			if(fs::exists(dest)) { fs::rename(dest, backup); moved = true; }
@@ -425,9 +430,14 @@ namespace openrayman::game
 		screen_text slots;
 		const auto kind = session.confirmation_kind;
 		auto tr = [language](ui_key key) { return ui_text(key, language); };
-		std::string title = kind == 1 || kind == 2 ? session.name + tr(ui_key::exists) : tr(kind == 3 ? ui_key::load_question : kind == 4 ? ui_key::delete_question : kind == 8 ? ui_key::save_abandon_question : kind == 6 && session.confirmation_save ? ui_key::save_question : kind == 5 || kind == 7 ? ui_key::abandon_question : ui_key::quit_question);
-		slots.set(0, 500, 360, "/C:" + title, 255, 13);
-		if(kind == 1 || kind == 2) slots.set(1, 500, 440, "/C:" + tr(ui_key::overwrite_question), 255, 12);
+		if(kind == 1 || kind == 2) {
+			slots.set(0, 500, 280, "/C:" + session.confirmation_name, 255, 22);
+			slots.set(1, 500, 360, "/C:" + tr(ui_key::exists), 255, 13);
+			slots.set(4, 500, 440, "/C:" + tr(ui_key::overwrite_question), 255, 12);
+		} else {
+			auto title = tr(kind == 3 ? ui_key::load_question : kind == 4 ? ui_key::delete_question : kind == 8 ? ui_key::save_abandon_question : kind == 6 && session.confirmation_save ? ui_key::save_question : kind == 5 || kind == 7 ? ui_key::abandon_question : ui_key::quit_question);
+			slots.set(0, 500, 360, "/C:" + title, 255, 13);
+		}
 		slots.set(2, 390, 580, tr(ui_key::yes), 255, 14);
 		slots.set(3, 560, 580, tr(ui_key::no), 255, 14);
 		for(int i = 2; i < 4; ++i) {
@@ -461,6 +471,7 @@ namespace openrayman::game
 		settings();
 		session->automatic_actor = 0; session->loaded_actor = 0; session->loaded_behaviour = 0;
 		session->confirmation = false; session->confirmation_answer.reset();
+		auto pending_label = std::make_shared<std::optional<std::pair<std::string, unsigned>>>();
 		auto current_behaviour = [&vm](std::uint32_t actor) {
 			auto& m = vm.memory();
 			auto mind = m.u32(m.u32(m.u32(actor + 4) + 0xC));
@@ -468,6 +479,8 @@ namespace openrayman::game
 		};
 		// Shared by function 90 and the save-before-abandon prompt.
 		auto save_game = [=, &vm](unsigned index, unsigned slot, std::uint32_t actor) {
+				auto [name, completion] = std::exchange(*pending_label, std::nullopt)
+					.value_or(std::pair{session->name, session->completion});
 				try
 				{
 					auto general = index == 93 ? new_game_general(vm, registry)
@@ -475,8 +488,10 @@ namespace openrayman::game
 
 					auto levels = index == 93 ? std::map<std::string, std::vector<std::byte>>{} : session->levels;
 					levels[level] = capture_save_entries(vm.memory(), registry.level, registry.level_size);
-					write_save_slot(root, game_folder, slot, general, levels, session->name, session->completion, index == 93);
+					write_save_slot(root, game_folder, slot, general, levels, name, completion, index == 93);
 					session->slot = slot;
+					session->name = std::move(name);
+					session->completion = completion;
 					if(index == 93)
 					{
 						// A new game in this slot asks again on its first success screen.
@@ -570,7 +585,7 @@ namespace openrayman::game
 				const int row = vm.get_variable(actor,17).as_int();
 				if(row >= 0 && row < int(screen_text::slot_count)) {
 					const auto& text = vm.screen_text().at(std::size_t(row)).text;
-					if(text.size() <= 3 || filter_menu_name(std::string_view(text).substr(3)).empty()) return false;
+					if(save_name(text).empty()) return false;
 				}
 			}
 			if(session->confirmation && actor == session->confirmation_actor) {
@@ -773,19 +788,25 @@ namespace openrayman::game
 			out = value::integer(session->slot ? position_of(root, session->slot) : 0);
 			return c.args;
 		});
-		// 95: 0x47D730 skips leading formatting, retains three bytes and returns a
-		// colliding slot (excluding the third argument), or zero. Argument two is evaluated.
+		// 95: 0x47D730 skips leading formatting and returns a colliding slot
+		// (excluding the third argument), or zero. Ours compares the whole label.
 		vm.on_function(95, [=](call& c, value& out) {
 			value text, unused, excluded;
 			c.args = c.vm.eval(c.self, c.args, text);
 			c.args = c.vm.eval(c.self, c.args, unused);
 			c.args = c.vm.eval(c.self, c.args, excluded);
-			session->name = short_name(resolve_dialog_value(c.vm, text).value_or("RAY"));
+			session->confirmation_name = save_name(resolve_dialog_value(c.vm, text).value_or("RAY"));
+			const auto name_key = [](std::string_view name) {
+				auto normalized = filter_menu_name(menu_name_utf8(name));
+				return normalized.size() == name.size() ? normalized : std::string(name);
+			};
+			const auto candidate = name_key(session->confirmation_name);
 			out = value::integer(0);
 			// Positions in, position out: the excluded one and the colliding one.
 			const auto order = save_order(root);
 			for(std::size_t i = 0; i < order.size(); ++i)
-				if(int(i) + 1 != excluded.as_int() && slot_info(root, order[i]).first == session->name) out = value::integer(int(i) + 1);
+				if(int(i) + 1 != excluded.as_int() && name_key(slot_info(root, order[i]).first) == candidate)
+					out = value::integer(int(i) + 1);
 			return c.args;
 		});
 		// 431: 0x4702A0. Slot label and completion count (0..1000).
@@ -794,8 +815,8 @@ namespace openrayman::game
 			c.args = c.vm.eval(c.self, c.args, slot);
 			c.args = c.vm.eval(c.self, c.args, text);
 			c.args = c.vm.eval(c.self, c.args, completion);
-			session->name = short_name(resolve_dialog_value(c.vm, text).value_or("RAY"));
-			session->completion = unsigned(std::clamp(completion.as_int(), 0, 1000));
+			*pending_label = std::pair{save_name(resolve_dialog_value(c.vm, text).value_or("RAY")),
+				unsigned(std::clamp(completion.as_int(), 0, 1000))};
 			return c.args;
 		});
 		// 265 (0x47AD30): how many saves there are; on the Delete list one more (ours, see
@@ -832,11 +853,8 @@ namespace openrayman::game
 					if(index == 216) text = deleting && position == 1 ? "/o400:" + name : name; // the newest, in yellow
 					else if(index == 217)
 					{
-						// 0x478E10 case 0xD9: the five characters after the name in the slot's label,
-						// which 0x4702A0 writes as "%3s %2.1f" ("%3s 0%2.1f" under 10): a space, then the
-						// percentage with one decimal, so " 10.0", " 05.0", " 100." (user saw them run
-						// into the name, 2026-11-21).
-						text = std::format(" {:02}.{}", completion / 10, completion % 10).substr(0, 5);
+						// 0x478E10 case 0xD9: a space, then the completion with one decimal.
+						text = std::format(" {:02}.{}", completion / 10, completion % 10);
 					}
 					else
 					{

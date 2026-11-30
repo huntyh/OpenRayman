@@ -40,6 +40,8 @@ namespace openrayman::game
 			std::uint8_t word = 0;     // +0x14: one-based character index being flashed
 			std::uint8_t colour = 0;   // +0x18: 0 default, 1..2 red, 3 yellow
 			std::uint32_t owner = 0;   // ours: the actor (super object) whose script set the slot up
+			bool save_row = false;
+			float display_size() const;
 		};
 
 		// Flag bits at +0x13, as the setters read and write them.

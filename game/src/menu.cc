@@ -4,9 +4,158 @@
 #include <openrayman/game/interpreter.h>
 #include <openrayman/game/saves.h>
 #include <openrayman/game/ui_text.h>
+#include <algorithm>
 
 namespace openrayman::game
 {
+	namespace
+	{
+		constexpr int name_columns = 8;
+		constexpr int name_actions = 5;
+	}
+
+	std::string_view menu_name_editor::letters() const
+	{
+		return m_accents ? menu_name_accents : "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-'";
+	}
+
+	void menu_name_editor::bind(interpreter& vm, input& keys, std::uint32_t controller)
+	{
+		auto previous_input = vm.on_input_condition;
+		vm.on_input_condition = [this, &vm, &keys, controller, previous_input](std::uint32_t actor, unsigned condition, std::uint32_t action) -> std::optional<bool> {
+			if(m_active && actor == controller && menu_name_screen(vm, controller)) {
+				if(action == keys.action(7)) return false;
+				if(action == keys.action(8) || action == keys.action(9)) {
+					const auto wanted = action == keys.action(8) ? request::back : request::done;
+					if(condition != 45 || m_request != wanted) return false;
+					if(wanted == request::done && !write_menu_name(vm, controller, m_draft)) return false;
+					m_request = request::none;
+					return true;
+				}
+			}
+			return previous_input ? previous_input(actor, condition, action) : std::nullopt;
+		};
+		auto previous_reflex = vm.skip_reflex;
+		vm.skip_reflex = [this, &vm, controller, previous_reflex](std::uint32_t actor) {
+			if(previous_reflex && previous_reflex(actor)) return true;
+			return m_active && actor == controller && menu_name_screen(vm, controller);
+		};
+	}
+
+	bool menu_name_editor::update(interpreter& vm, const input& keys, std::uint32_t controller, bool overwrite)
+	{
+		const auto x = keys.pad_axis(0, 4), y = keys.pad_axis(0, 5);
+		const std::array held{keys.key(0xCB) || x < -16384, keys.key(0xCD) || x > 16384,
+			keys.key(0xC8) || y < -16384, keys.key(0xD0) || y > 16384,
+			keys.pad_button(0, 10), keys.pad_button(0, 11),
+			keys.key(0x1C) || keys.key(0x9C) || keys.pad_button(0, start_button), keys.key(1)};
+		const auto before = m_held;
+		m_held = held;
+		const bool naming = !overwrite && menu_name_screen(vm, controller);
+		if(!naming) {
+			m_active = false;
+			m_resume = overwrite;
+			m_request = request::none;
+			return false;
+		}
+		if(!m_active) {
+			m_active = true;
+			if(!m_resume) {
+				m_draft.clear();
+				m_selected = 0;
+				m_accents = false;
+			}
+			m_resume = false;
+		}
+
+		auto pressed = [&](int key) { return held[key] && !before[key]; };
+		const int count = int(letters().size());
+		const int rows = (count + name_columns - 1) / name_columns;
+		int row = m_selected < count ? m_selected / name_columns : rows;
+		int column = row == rows ? m_selected - count : m_selected % name_columns;
+		row = (row + int(pressed(3)) - int(pressed(2)) + rows + 1) % (rows + 1);
+		const int columns = row == rows ? name_actions : std::min(name_columns, count - row * name_columns);
+		column = (std::min(column, columns - 1) + int(pressed(1)) - int(pressed(0)) + columns) % columns;
+		const int selected = (row == rows ? count : row * name_columns) + column;
+		if(selected != m_selected) vm.play_sound(menu_move_sound, 0, 119, -1);
+		m_selected = selected;
+		if(pressed(4)) activate_key();
+		if(pressed(5)) {
+			if(m_draft.empty()) m_request = request::back;
+			else erase();
+		}
+		if(pressed(6) && !trim_menu_name(m_draft).empty()) m_request = request::done;
+		if(pressed(7)) m_request = request::back;
+		return true;
+	}
+
+	void menu_name_editor::type(std::string_view utf8)
+	{
+		if(m_active) append_menu_name(m_draft, utf8);
+	}
+
+	void menu_name_editor::erase()
+	{
+		if(m_active && !m_draft.empty()) m_draft.pop_back();
+	}
+
+	void menu_name_editor::activate_key()
+	{
+		const auto page = letters();
+		if(m_selected < int(page.size())) {
+			if(m_draft.size() < menu_name_limit) m_draft += page[m_selected];
+			return;
+		}
+		switch(m_selected - int(page.size())) {
+		case 0:
+			m_accents = !m_accents;
+			m_selected = 0;
+			break;
+		case 1: type(" "); break;
+		case 2: erase(); break;
+		case 3:
+			if(!trim_menu_name(m_draft).empty()) m_request = request::done;
+			break;
+		case 4: m_request = request::back; break;
+		}
+	}
+
+	void menu_name_editor::point(int slot, bool activate)
+	{
+		const int key = slot - first_key_slot;
+		if(key < 0 || key >= int(letters().size()) + name_actions) return;
+		m_selected = key;
+		if(activate) activate_key();
+	}
+
+	screen_text menu_name_editor::slots(unsigned language) const
+	{
+		screen_text result;
+		auto tr = [language](ui_key key) { return ui_text(key, language); };
+		result.set(0, 500, 85, "/C:" + tr(ui_key::name_title), 255, 16);
+		result.set(1, 500, name_y, "/C:" + m_draft, 255, name_size);
+		result.set_field(1, 7, 1);
+		result.set(2, 500, 770, "/C:" + tr(ui_key::name_hint), 255, 11);
+		result.set(3, 500, 825, "/C:" + tr(ui_key::name_pad_hint), 255, 11);
+		auto key = [&](int i, float centre, float y, std::string label, float size) {
+			const auto metrics = screen_slot_metrics(size);
+			float width = 0;
+			for(char ch : label) width += float(ch == ' ' ? metrics.space : metrics.advance);
+			const auto slot = std::size_t(i + first_key_slot);
+			result.set(slot, centre - width / 2, y, std::move(label), 255, size);
+			result.set_field(slot, 7, i == m_selected ? 3.0f : 1.0f);
+			result.set_field(slot, 1, i == m_selected ? 1.0f : 0.0f);
+		};
+		const auto page = letters();
+		for(int i = 0; i < int(page.size()); ++i)
+			key(i, 115.0f + float(i % name_columns) * 110, 280.0f + float(i / name_columns) * 68, std::string(1, page[i]), 18);
+		const ui_key actions[] = {m_accents ? ui_key::name_letters : ui_key::name_accents,
+			ui_key::name_space, ui_key::name_delete, ui_key::name_done, ui_key::back};
+		for(int i = 0; i < name_actions; ++i)
+			key(int(page.size()) + i, 100.0f + float(i) * 200, 660, tr(actions[i]), 10);
+		return result;
+	}
+
 	void install_menu_back_routing(interpreter& vm, input& keys, std::uint32_t controller)
 	{
 		auto previous = vm.on_input_condition;
@@ -45,10 +194,10 @@ namespace openrayman::game
 		const auto current = m.u32(m.u32(mind + 4) + 8);
 		const auto reflex = m.u32(m.u32(mind + 8) + 8);
 		const auto reflexes = m.u32(m.u32(m.u32(mind) + 4));
-		// 7: save-slot list; 8: name; 10: load; 13/14: delete variants. Other
+		// 7: save-slot list; 10: load; 13/14: delete variants. Other
 		// pages either have their own Back or cannot be left (first language choice).
-		const bool page = current == list + 7 * 12 || current == list + 8 * 12 || current == list + 10 * 12 || current == list + 13 * 12 || current == list + 14 * 12;
-		const bool ready = reflex == reflexes || reflex == reflexes + 2 * 12 || reflex == reflexes + 6 * 12;
+		const bool page = current == list + 7 * 12 || current == list + 10 * 12 || current == list + 13 * 12 || current == list + 14 * 12;
+		const bool ready = reflex == reflexes || reflex == reflexes + 6 * 12;
 		const bool up = keys.key(0xC8) || keys.pad_axis(0, 5) < -16384;
 		const bool down = keys.key(0xD0) || keys.pad_axis(0, 5) > 16384;
 		const bool up_pressed = up && !up_down, down_pressed = down && !down_down;
@@ -100,8 +249,6 @@ namespace openrayman::game
 			}
 		}
 		active = page && ready;
-		const bool naming = active && menu_name_screen(vm, controller);
-		if(!naming && hint_visible) { vm.screen_text().set_field(6, 0, 0); hint_visible = false; }
 		if(!active) { selected = false; hold_until_released = false; vm.screen_text().set_field(slot, 0, 0); return false; }
 		if(hold_until_released) {
 			if(up || down) return true;
@@ -121,38 +268,24 @@ namespace openrayman::game
 				skip = true;
 			} else if(up_pressed || down_pressed) {
 				select(vm, controller, false);
-				if(!naming) {
-					int target = -1;
-					for(int i = 0; i < vm.get_variable(controller, 21).as_int(); ++i)
-						if(script_menu_entry(vm, controller, i, false)) { target = i; if(down_pressed) break; }
-					if(target >= 0) select_script_menu_entry(vm, controller, target, false);
-				}
+				int target = -1;
+				for(int i = 0; i < vm.get_variable(controller, 21).as_int(); ++i)
+					if(script_menu_entry(vm, controller, i, false)) { target = i; if(down_pressed) break; }
+				if(target >= 0) select_script_menu_entry(vm, controller, target, false);
 				vm.play_sound(menu_move_sound, 0, 119, -1); skip = true; hold_until_released = true;
 			} else skip = true;
 		} else if(up_pressed || down_pressed) {
 			bool last = true, first = true;
 			for(int i = 0; i < vm.get_variable(controller, 21).as_int(); ++i)
 				if(script_menu_entry(vm, controller, i, false)) { if(i > row) last = false; if(i < row) first = false; }
-			// On the name screen up/down cycle the letter, so they never move to Back there
-			// (Esc or the mouse still reach it).
-			if(!naming && ((down_pressed && last) || (up_pressed && first))) {
+			if((down_pressed && last) || (up_pressed && first)) {
 				select(vm, controller, true); vm.play_sound(menu_move_sound, 0, 119, -1); skip = true; hold_until_released = true;
 			}
 		}
-		vm.screen_text().set(slot, 500, naming ? 920.0f : 850.0f, "/C:" + ui_text(ui_key::back, vm.language), 255,
+		vm.screen_text().set(slot, 500, 850.0f, "/C:" + ui_text(ui_key::back, vm.language), 255,
 			vm.get_variable(controller, 2).as_float(), controller);
 		vm.screen_text().set_field(slot, 7, selected ? 3.0f : 1.0f);
 		vm.screen_text().set_field(slot, 1, selected ? 1.0f : 0.0f);
-		if(naming) {
-			const auto old = vm.screen_text().at(8);
-			if(old.used) {
-				const auto hint = ui_text(ui_key::name_hint, vm.language);
-				const auto split = hint.find("/L:");
-				vm.screen_text().set(8, old.x, old.y, "/C:" + hint.substr(0,split), old.alpha, 12, controller);
-				vm.screen_text().set(6, old.x, old.y + 60, "/C:" + hint.substr(split+3), old.alpha, 12, controller);
-				hint_visible = true;
-			}
-		}
 		return skip;
 	}
 }

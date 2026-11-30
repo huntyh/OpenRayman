@@ -377,7 +377,7 @@ namespace openrayman::game
 		if(!slot.used || !slot.alpha || slot.text.empty() || width <= 0 || height <= 0) return {};
 		dialog_text text;
 		text.prepared = slot.text; text.screen = true; text.tint = std::array<float,4>{1,1,1,1};
-		auto metrics = screen_slot_metrics(slot.size);
+		auto metrics = screen_slot_metrics(slot.display_size());
 		text.widths.fill(float(metrics.advance)); text.widths[0] = float(metrics.space);
 		text.line_height = float(metrics.line_height); text.default_scale = 1;
 		auto layout = layout_dialog(text);
@@ -451,33 +451,90 @@ namespace openrayman::game
 		return (normal == list + 7 * 12 || normal == list + 8 * 12) && reflex == reflexes + 2 * 12;
 	}
 
-	std::string filter_menu_name(std::string_view text, std::size_t limit)
+	void append_menu_name(std::string& draft, std::string_view text, std::size_t limit)
+	{
+		bool previous_appended = !draft.empty();
+		for(std::size_t i = 0; i < text.size(); ++i) {
+			const bool adjacent = previous_appended;
+			previous_appended = false;
+			unsigned char byte = text[i];
+			// Every supported non-ASCII character or combining mark is two UTF-8 bytes.
+			if((byte == 0xC3 || byte == 0xCC) && i + 1 < text.size()) {
+				const unsigned char next = text[i + 1];
+				if((next & 0xC0) != 0x80) continue;
+				++i;
+				if(byte == 0xCC) {
+					if(!adjacent) continue;
+					std::string_view bases, accents;
+					switch(next) {
+					case 0x80: bases = "AEIOU"; accents = "\xe0\xe8\xec\xf2\xf9"; break;
+					case 0x81: bases = "AEIOU"; accents = "\xe1\xe9\xed\xf3\xfa"; break;
+					case 0x83: bases = "NO"; accents = "\xf1\xf5"; break;
+					case 0x88: bases = "AOU"; accents = "\xe4\xf6\xfc"; break;
+					case 0xA7: bases = "C"; accents = "\xe7"; break;
+					}
+					if(auto at = bases.find(draft.back()); at != std::string_view::npos) draft.back() = accents[at];
+					continue;
+				}
+				byte = next | 0x40;
+				if(byte == 0xC9) byte = 0xE9;
+				if(byte == 0xC7) byte = 0xE7;
+				if(menu_name_accents.find(char(byte)) == std::string_view::npos) continue;
+			} else if(byte >= 0x80) {
+				continue;
+			} else {
+				if(byte >= 'a' && byte <= 'z') byte -= 'a' - 'A';
+				const bool letter = byte >= 'A' && byte <= 'Z';
+				const bool digit = byte >= '0' && byte <= '9';
+				if(!letter && !digit && byte != '-' && byte != '\'' && (byte != ' ' || draft.empty())) continue;
+			}
+			if(draft.size() < limit) {
+				draft += char(byte);
+				previous_appended = true;
+			}
+		}
+	}
+
+	std::string_view trim_menu_name(std::string_view name)
+	{
+		const auto first = name.find_first_not_of(' ');
+		if(first == std::string_view::npos) return {};
+		return name.substr(first, name.find_last_not_of(' ') - first + 1);
+	}
+
+	std::string filter_menu_name(std::string_view utf8, std::size_t limit)
 	{
 		std::string result;
-		for(unsigned char byte : text) {
-			if(byte >= 'a' && byte <= 'z') byte -= 'a' - 'A';
-			if(((byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9')) && result.size() < limit) result += char(byte);
+		append_menu_name(result, utf8, limit);
+		return std::string(trim_menu_name(result));
+	}
+
+	std::string menu_name_utf8(std::string_view name)
+	{
+		std::string result;
+		for(unsigned char byte : name) {
+			if(byte >= 0x80) {
+				result += char(0xC0 | (byte >> 6));
+				byte = 0x80 | (byte & 0x3F);
+			}
+			result += char(byte);
 		}
 		return result;
 	}
 
 	bool write_menu_name(interpreter& vm, std::uint32_t controller, std::string_view name)
 	{
-		if(!menu_name_screen(vm, controller)) return false;
+		if(!menu_name_screen(vm, controller) || name.size() > menu_name_limit) return false;
 		const int row = vm.get_variable(controller, 17).as_int();
 		if(row < 0 || row >= int(screen_text::slot_count)) return false;
-		auto filtered = filter_menu_name(name);
-		// Three fixed cells after /c:, exactly where reflex 2 writes with procedure 507.
-		for(std::size_t i = 0; i < 3; ++i) {
-			char ch = i < filtered.size() ? filtered[i] : ' ';
-			vm.screen_text().put_char(std::size_t(row), i + 3, ch);
-			put_text_slot_source_char(vm, std::size_t(row), i + 3, ch);
-		}
-		int cursor = std::min(2, int(filtered.size()));
-		vm.set_variable(controller, 59, value::integer(cursor));
-		vm.set_variable(controller, 58, value::integer(cursor < int(filtered.size()) ? filtered[std::size_t(cursor)] : 'A'));
-		vm.screen_text().set_field(std::size_t(row), 5, float(cursor + 1));
-		return true;
+		auto it = systems.find(&vm);
+		auto state = it == systems.end() ? nullptr : it->second.lock();
+		if(!state) return false;
+		auto source = state->slot_sources.find(std::size_t(row));
+		if(source == state->slot_sources.end() || source->second.type != value_type::id) return false;
+		const auto text = "/c:" + std::string(trim_menu_name(name));
+		store(vm, *state, source->second, text);
+		return vm.screen_text().set_text(std::size_t(row), text);
 	}
 
 	void set_dialog_resolver(interpreter& vm, dialog_resolver resolver)

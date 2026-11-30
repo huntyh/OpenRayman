@@ -235,6 +235,10 @@ actors and AI scripts, plus a screen-space text layer the engine draws on top.
 
 - Sources: own analysis of the retail GOG install (Rayman2.exe and the game files); nothing taken
   from Raymap, Rayman2Lib or any other project.
+- Save-name editor (#210) uses our analysis of the Menu script and text slots, plus the
+  card's research report on the name handlers, original save list and menu font.
+  [Menu format notes](formats/menu.md#name-selection-drawing-105) and
+  [save format notes](formats/saves.md#save-names-up-to-12-characters-210).
 
 ## Actors and animations
 

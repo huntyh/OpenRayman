@@ -7,6 +7,7 @@
 #include <openrayman/game/saves.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/animation_player.h>
+#include <openrayman/game/menu.h>
 #include <chrono>
 #include <random>
 
@@ -167,6 +168,20 @@ TEST_CASE("save slot publication preserves other levels, clears a new game and r
 	// renamed the user's TES to the default RAY, 2026-11-27). No label file: "RAY", 0.
 	CHECK(game::save_slot_label(root, 1) == std::pair<std::string, unsigned>{"ABC", 300});
 	CHECK(game::save_slot_label(root, 9) == std::pair<std::string, unsigned>{"RAY", 0});
+	const std::string long_name = "OL\xe9-01 D'RAY";
+	REQUIRE(long_name.size() == 12);
+	game::write_save_slot(root, forbidden, 2, general, {}, long_name, 999);
+	CHECK(game::save_slot_label(root, 2) == std::pair<std::string, unsigned>{long_name, 999});
+	{
+		std::ifstream label(root / "Slot2/slot.txt", std::ios::binary);
+		std::string line; std::getline(label, line);
+		CHECK(line == "OL\xc3\xa9-01 D'RAY");
+	}
+	{
+		std::ofstream legacy(root / "Slot2/slot.txt");
+		legacy << "OLD\n502\n";
+	}
+	CHECK(game::save_slot_label(root, 2) == std::pair<std::string, unsigned>{"OLD", 502});
 	// The game has no slot limit of its own: a New Game with three used slots saves into slot 4
 	// (user, 2026-11-21). Only 0 and numbers past our bound are refused.
 	game::write_save_slot(root, forbidden, 4, general, {{"Menu", {}}}, "FOR", 0, true);
@@ -542,34 +557,59 @@ TEST_CASE("real data: overwrite replacement follows the original Yes write and E
 {
  auto dir = real_game_dir(); if(!dir) return;
  auto data = game_data::locate(*dir); REQUIRE(data);
- for(bool yes : {false,true}) {
+ const std::string duplicate = "OL\xe9-01 D'RAY";
+ enum class answer { no, yes, failed_write };
+ for(auto outcome : {answer::no, answer::yes, answer::failed_write}) {
+  const bool yes = outcome != answer::no;
+  const bool wrote = outcome == answer::yes;
   auto files = load_level_files(*data,"Menu"); auto header = read_level_header(files); scene tree(files.memory,header);
   game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
   game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
   auto root = (std::filesystem::temp_directory_path() / "openrayman-tests") / ("overwrite-test-" + std::to_string(std::random_device{}()));
-  game::write_save_slot(root,*dir,1,{},{{"Menu",{}}},"AAA",123,true);
+  game::write_save_slot(root,*dir,1,{},{{"Menu",{}}},duplicate,123,true);
+  game::write_save_slot(root,*dir,2,{},{{"Menu",{}}},"OL\xe9-01 D'RAZ",456,true);
   vm.save_folder = root.string(); auto session = std::make_shared<game::save_session>();
-  game::install_save_handlers(vm,files,header,tree,*dir,session);
+  // Treat the isolated save fixture as a protected directory to make the writer fail.
+  game::install_save_handlers(vm,files,header,tree,outcome == answer::failed_write ? root : *dir,session);
   std::vector<std::uint32_t> actors; for(const auto& n : tree.nodes()) if(n.type == super_object_type::actor) actors.push_back(n.at.address());
   vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); bool seen = false;
+  const auto controller = tree.node(6).at.address();
+  game::menu_name_editor editor;
+  editor.bind(vm, keys, controller);
+  vm.before_think = [&](std::uint32_t actor) {
+   if(actor == controller) editor.update(vm, keys, controller, session->confirmation);
+   return false;
+  };
   for(int tick=0; tick<1400; ++tick) {
+   if(tick==750) { REQUIRE(editor.active()); editor.type("ol\xc3\x89-01 d'ray"); }
    keys.set_key(0x1c,tick==240 || tick==600 || tick==900 || (yes && tick==1200));
    keys.set_key(0xcb,yes && tick>=1100 && tick<1350); keys.set_key(1,!yes && tick==1100); keys.step();
    game::update_save_ui(*session,root,keys.key(0xcb),false,keys.key(0x1c),keys.key(1));
    game::step(vm,actors,[](std::uint32_t,const std::exception& e){ FAIL(e.what()); });
-   if(tick==1000) { CHECK(session->confirmation); CHECK_FALSE(session->confirmation_choice); seen = session->confirmation; }
+   if(tick==1000) {
+    CHECK(session->confirmation); CHECK_FALSE(session->confirmation_choice); seen = session->confirmation;
+    CHECK(session->confirmation_name == duplicate);
+    CHECK(session->name == "RAY");
+   }
   }
   CHECK(seen); CHECK_FALSE(session->confirmation);
-  std::ifstream info(root / "Slot1/slot.txt"); std::string name; unsigned completion=0; std::getline(info,name); info>>completion; info.close();
-  CHECK(name=="AAA"); CHECK(completion == (yes ? 0u : 123u)); CHECK(session->first_save == false);
-  CHECK(session->slot == (yes ? 1u : 0u));
+  CHECK(game::save_slot_label(root, 1) == std::pair<std::string, unsigned>{duplicate, wrote ? 0u : 123u});
+  CHECK(game::save_slot_label(root, 2) == std::pair<std::string, unsigned>{"OL\xe9-01 D'RAZ", 456});
+  CHECK(session->name == (wrote ? duplicate : "RAY")); CHECK(session->first_save == false);
+  CHECK(session->slot == (wrote ? 1u : 0u));
+  CHECK(session->error.empty() == (outcome != answer::failed_write));
+  if(!yes) {
+   CHECK(editor.active());
+   CHECK(editor.slots(0).at(1).text == "/C:" + duplicate);
+  }
   std::filesystem::remove_all(root);
  }
 }
 
-TEST_CASE("real data: typed name shares the picker buffer and reaches the scripted save")
+TEST_CASE("real data: keyboard and pad grid names reach the scripted new game save")
 {
  auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+ for(bool pad : {false, true}) {
  auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
  game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
  game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
@@ -577,26 +617,39 @@ TEST_CASE("real data: typed name shares the picker buffer and reaches the script
  auto session=std::make_shared<game::save_session>(); game::install_save_handlers(vm,files,header,tree,*dir,session);
  std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
  vm.set_actors(actors); game::input keys(memory,read_input_actions(files)); auto controller=tree.node(6).at.address();
- CHECK_FALSE(game::write_menu_name(vm,controller,"BAD"));
+ game::menu_name_editor editor;
+ editor.bind(vm, keys, controller);
+ vm.before_think = [&](std::uint32_t actor) {
+  if(actor == controller) editor.update(vm, keys, controller, session->confirmation);
+  return false;
+ };
+ const std::string expected = pad ? "A\xe0" : "OL\xe9-01 D'RAY";
  for(int tick=0;tick<1050;++tick) {
-  keys.set_key(0x1c,tick==240 || tick==600 || tick==900); keys.step();
+  keys.set_key(0x1c,tick==240 || tick==600 || (!pad && (tick==750 || tick==900)));
+  keys.set_pad_button(0,10,pad && (tick==760 || tick==780 || tick==820 || tick==860));
+  keys.set_pad_button(0,11,pad && tick==770);
+  keys.set_pad_button(0,game::menu_name_editor::start_button,pad && (tick==750 || tick==900));
+  keys.set_pad_axis(0,5,pad && tick==800 ? -32768 : 0);
+  keys.set_pad_axis(0,4,pad && tick==840 ? 32767 : 0);
+  keys.step();
   game::step(vm,actors,[](std::uint32_t,const std::exception& e){FAIL(e.what());});
-  if(tick==750) {
+  if(tick==751) {
    REQUIRE(game::menu_name_screen(vm,controller));
-   REQUIRE(game::write_menu_name(vm,controller,""));
-   CHECK(vm.on_input_condition(controller,45,read_input_actions(files).first.address()+9*input_action_size)==false);
-   REQUIRE(game::write_menu_name(vm,controller,"a9"));
-   auto row=std::size_t(vm.get_variable(controller,17).as_int());
-   CHECK(vm.screen_text().at(row).text.substr(3)=="A9 ");
-   REQUIRE(game::write_menu_name(vm,controller,"a")); // Backspace result
-   CHECK(vm.screen_text().at(row).text.substr(3)=="A  ");
-   REQUIRE(game::write_menu_name(vm,controller,"a9z"));
-   CHECK(vm.get_variable(controller,59).as_int()==2); CHECK(vm.get_variable(controller,58).as_int()=='Z');
+   REQUIRE(editor.active());
+   CHECK(editor.slots(0).at(1).text == "/C:");
+   if(!pad) {
+    editor.type("  ole\xcc\x81-01 d'rax");
+    editor.erase();
+    editor.type("y9");
+   }
   }
+  if(pad && tick==770) CHECK(editor.slots(0).at(1).text == "/C:");
+  if(tick==880) CHECK(editor.slots(0).at(1).text == "/C:" + expected);
  }
- REQUIRE(session->slot==1); CHECK(session->name=="A9Z");
- std::ifstream in(root/"Slot1/slot.txt"); std::string name; std::getline(in,name); in.close(); CHECK(name=="A9Z");
+ REQUIRE(session->slot==1); CHECK(session->name==expected);
+ CHECK(game::save_slot_label(root,1) == std::pair<std::string, unsigned>{expected, 0});
  CHECK_FALSE(game::menu_name_screen(vm,controller)); std::filesystem::remove_all(root);
+ }
 }
 
 TEST_CASE("real data: pointer selection skips disabled Menu entries and virtual presses have release edges")

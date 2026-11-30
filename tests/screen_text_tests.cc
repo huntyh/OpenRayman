@@ -2,6 +2,7 @@
 #include "../src/audio/music_fade.h"
 #include <openrayman/game/sound_placement.h>
 
+#include <ostream>
 #include <doctest/doctest.h>
 #include <openrayman/game/dialog.h>
 
@@ -173,10 +174,16 @@ TEST_CASE("Menu name keyboard filtering is ASCII uppercase and three cells")
 {
  using openrayman::game::filter_menu_name;
  CHECK(filter_menu_name("a9z") == "A9Z");
- CHECK(filter_menu_name("abcDEF") == "ABC");
- CHECK(filter_menu_name("a /:!z") == "AZ");
- CHECK(filter_menu_name("012345") == "012");
- CHECK(filter_menu_name("\xC3\xA9\xE4\xB8\xAD") == "");
+	CHECK(filter_menu_name("abcDEF") == "ABCDEF");
+	CHECK(filter_menu_name("  a /:!z  ") == "A Z");
+	CHECK(filter_menu_name("  b-  o'9  ") == "B-  O'9");
+	CHECK(filter_menu_name("0123456789xyz") == "0123456789XY");
+	CHECK(filter_menu_name("\xC3\xA9\xE4\xB8\xAD") == "\xe9");
+	CHECK(filter_menu_name("\xc3\x89\xc3\x87\xc3\xa7" "e\xcc\x81" "n\xcc\x83") == "\xe9\xe7\xe7\xe9\xf1");
+	CHECK(filter_menu_name("123456789AB\xc3\xbc" "C") == "123456789AB\xfc");
+	CHECK(filter_menu_name(" \xc3! \xf0\x9f\x98\x80 ").empty());
+	const auto accents = openrayman::game::menu_name_accents;
+	CHECK(filter_menu_name(openrayman::game::menu_name_utf8(accents), accents.size()) == accents);
  CHECK(filter_menu_name("ab", 1) == "A");
  CHECK(filter_menu_name("a", 0) == "");
 }

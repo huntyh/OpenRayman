@@ -239,8 +239,9 @@ leading formatting commands, keeps **three bytes** of the name and returns a col
 or zero. Procedure **431** (`0x4702A0`) sets the name and completion count (0..1000).
 Functions **215..217** (`0x478E10`) supply the scripts' slot text. The original options file's
 11-byte display record per slot (`0x407B80`) does not allow an 11-character player name.
-Typed name entry (card 74) now shares the same three-character buffer as the arrow picker; see menu.md for SDL text input, filtering and confirmation. Functions 91/92 (menu
-Load/Delete) are now implemented; `--save` uses the existing loader.
+OpenRayman's name editor supplies the whole name to these handlers. See
+[Save names up to 12 characters](#save-names-up-to-12-characters-210).
+Functions 91/92 implement menu Load/Delete. The `--save` option uses the same loader.
 
 The writer stages a complete slot beside its destination, keeping unchanged level saves on
 ordinary saves and discarding them for a new game. It encodes the original payload format,
@@ -345,11 +346,43 @@ OpenRayman's centred Yes/No screen replaces the Menu's composed 0x5043 questions
 choice; Esc supplies No. The original scripts receive var41 (Menu) or var77
 (pause) and run their existing write/delete/exit branches. Tests exercise actual
 overwrite Yes and Esc No with synthetic saves and assert the saved name/completion.
-Keyboard names use SDL3 text input, uppercase ASCII letters/digits, and at most
-three cells. The same procedure-507 source string is changed, so function 95,
-431 and the save metadata see the typed name. Trailing unused cells are removed
-when normalising the save name. See menu.md for field mappings and provenance.
-All validation uses the worktree's isolated save root, never installed saves.
+## Save names up to 12 characters (#210)
+
+The name editor accepts 1–12 cells and folds ASCII lowercase to uppercase.
+Names can contain digits, internal spaces, hyphens, apostrophes and the menu
+font's ß à á ä è é ì í ñ ò ó õ ö ù ú ü. É shares the é glyph and Ç/ç uses the
+renderer-composed cedilla. Supported base-letter and combining-mark sequences
+also map to their single menu byte. Leading and trailing spaces are removed
+when committing a name.
+
+The first line of OpenRayman's `SlotN/slot.txt` stores the label in UTF-8 and
+the second still stores completion in tenths of a percent. The reader also
+accepts the legacy three-byte label, including its original menu encoding, and
+uses `RAY` and zero completion when the metadata is absent. Script text IDs and
+function 216 still return one font byte per cell. The original
+`Current.cfg` label is three bytes and the original General and level
+payloads have no player-entered label.
+
+Function 95 compares the full name after stripping the slot's formatting
+prefix and folding supported case equivalents. The overwrite question draws
+the name, the localized existing-name message and the overwrite question on
+separate lines. Procedure 431 stages a label and completion for the next
+write. Function 90 or 93 updates the active label only after the slot
+publication succeeds. Declining an overwrite leaves the active slot metadata
+and session name intact.
+
+The Menu Load and Delete lists and the pause save list still compose their
+rows using 216 (name), 217 (completion) and 215 (date). The shared screen-slot
+path caps the display size of these rows at 13, including on selection, so a
+full name, 100.0% and a date with the year can fit together. It adds the percent
+sign for the pause script's row and preserves the inline `/o400:` prefix that
+highlights the newest Delete entry.
+
+Provenance comes from our reading of the Menu script and save handlers and
+the card #210 save-name research report, which traced the label functions and
+original `Current.cfg` layout and checked the installed menu font. The
+editor, UTF-8 metadata and publication behavior are OpenRayman's own.
+Validation uses isolated save roots. See [menu.md](menu.md) for input routing.
 
 
 ## Erasing a slot (card 126)

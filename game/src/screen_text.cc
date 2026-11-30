@@ -1,6 +1,7 @@
 #include <openrayman/game/screen_text.h>
 #include <openrayman/pointer_stream.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace openrayman::game
@@ -43,6 +44,13 @@ namespace openrayman::game
 		return 0;
 	}
 
+	float screen_text::slot::display_size() const
+	{
+		// At size 13, even a 12-cell name, 100.0% and a timestamp with the year
+		// fit the centred 1000-unit menu canvas, including on a widescreen view.
+		return save_row ? std::min(size, 13.0f) : size;
+	}
+
 	// The exe's out-of-range behaviour is to do nothing at all, so every setter checks 0x32 first.
 	static bool in_range(std::size_t index)
 	{
@@ -56,6 +64,11 @@ namespace openrayman::game
 		slot& s = m_slots[index];
 		s.used = true;
 		s.text = std::move(text);
+		const auto completion = s.text.find("/o200:");
+		const auto date = completion == std::string::npos ? std::string::npos : s.text.find(" /o400:", completion + 6);
+		s.save_row = date != std::string::npos;
+		// The pause script composes the same row without the percent sign.
+		if(s.save_row && s.text[date - 1] != '%') s.text.insert(date, 1, '%');
 		s.x = x;
 		s.y = y;
 		s.size = size;

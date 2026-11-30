@@ -192,8 +192,8 @@ namespace
 		bool options_releasing = false;
 		std::uint8_t options_previous_language = 0; // the language when our Options page opened
 		std::vector<game::particles::screen_image> options_hidden_images; // pause HUD icons under our page
-		bool name_input_active = false, name_input_started = false;
-		std::string typed_name;
+		bool name_input_active = false;
+		game::menu_name_editor name_editor;
 		std::uint32_t menu_controller = 0;
 		std::optional<SDL_FingerID> menu_finger;
 		float finger_x = 0, finger_y = 0;
@@ -309,7 +309,7 @@ namespace
 			SDL_JoystickID id = 0;
 			SDL_Gamepad* handle = nullptr;
 			std::size_t pad = 0; // the game's pad number: the first pad open is 0
-			mutable bool start = false; // Start, fed as the Esc key
+			mutable bool start = false, start_as_escape = false;
 			mutable int layout = 0; // 0 play, 1 a menu (A confirms, B goes back)
 			mutable bool page_a = false; // A also turns dialogue pages (action 21) right now
 			mutable std::uint32_t masked = 0; // SDL buttons held when the layout changed, ignored until let go
@@ -585,12 +585,58 @@ namespace
 			!a.vm || menu_open(a) || a.loading_at != app::loading_phase::none;
 	}
 
+	bool editing_save_name(const app& a)
+	{
+		return a.playing && a.vm && a.menu_controller && !a.saves->confirmation &&
+			a.name_editor.active() && game::menu_name_screen(*a.vm, a.menu_controller);
+	}
+
+	void update_name_text_input(app& a, bool active)
+	{
+		if(active == a.name_input_active) return;
+		a.name_input_active = active;
+		if(!active) {
+			SDL_StopTextInput(a.window());
+			return;
+		}
+		int width = 0, height = 0;
+		SDL_GetWindowSize(a.window(), &width, &height);
+		const int area = std::min(width, height * 4 / 3);
+		const auto metrics = game::screen_slot_metrics(game::menu_name_editor::name_size);
+		const int field = area * metrics.advance * int(game::menu_name_limit) / 1000;
+		const SDL_Rect rect{(width - field) / 2, height * game::menu_name_editor::name_y / 1000,
+			field, height * metrics.height / 1000};
+		SDL_SetTextInputArea(a.window(), &rect, 0);
+		if(SDL_HasScreenKeyboardSupport()) {
+			SDL_SetHintWithPriority(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "1", SDL_HINT_DEFAULT);
+			const auto properties = SDL_CreateProperties();
+			if(properties) {
+				SDL_SetNumberProperty(properties, SDL_PROP_TEXTINPUT_TYPE_NUMBER, SDL_TEXTINPUT_TYPE_TEXT);
+				SDL_SetNumberProperty(properties, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_CAPITALIZE_NONE);
+				SDL_SetBooleanProperty(properties, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
+				SDL_SetBooleanProperty(properties, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, false);
+				const bool started = SDL_StartTextInputWithProperties(a.window(), properties);
+				SDL_DestroyProperties(properties);
+				if(started) return;
+			}
+		}
+		SDL_StartTextInput(a.window());
+	}
+
+	game::screen_text menu_text_now(const app& a)
+	{
+		if(a.saves->confirmation) return game::confirmation_slots(*a.saves, a.vm->language);
+		if(editing_save_name(a)) return a.name_editor.slots(a.vm->language);
+		return a.vm->screen_text();
+	}
+
 	std::vector<game::menu_target> menu_targets(app& a)
 	{
 		std::vector<game::menu_target> targets;
 		if(!menu_open(a)) return targets;
 		int w = 0, h = 0; SDL_GetWindowSize(a.window(), &w, &h);
-		auto slots = a.saves->confirmation ? game::confirmation_slots(*a.saves, a.vm->language) : a.vm->screen_text();
+		auto slots = menu_text_now(a);
+		const bool naming = editing_save_name(a);
 		if(a.saves->question || a.saves->explaining) {
 			slots.clear();
 			if(a.saves->question) { slots.set(2,390,580,game::ui_text(game::ui_key::yes,a.vm->language),255,14); slots.set(3,560,580,game::ui_text(game::ui_key::no,a.vm->language),255,14); }
@@ -602,6 +648,7 @@ namespace
 			bool values = false;
 			if(a.saves->confirmation || a.saves->question) { if(i != 2 && i != 3) continue; }
 			else if(a.saves->explaining) { if(i != 2) continue; }
+			else if(naming) { if(i < game::menu_name_editor::first_key_slot) continue; }
 			else if(a.options_ui.active) {
 				auto entries = a.options_ui.entries(a.options);
 				if(i < 1 || i > entries.size()) continue;
@@ -622,6 +669,10 @@ namespace
 		auto hit = game::hit_test_menu(targets,x,y);
 		if(!hit) return;
 		const auto& target = targets[hit->target];
+		if(editing_save_name(a)) {
+			a.name_editor.point(target.entry, activate);
+			return;
+		}
 		bool changed = false;
 		if(a.saves->confirmation) {
 			if(a.saves->confirmation_submitted) return;
@@ -1034,6 +1085,8 @@ namespace
 		if(menu)
 			for(const auto& [sdl, game] : pad_map::menu_buttons)
 				down[game] = down[game] || pressed(sdl);
+		const bool naming = editing_save_name(a);
+		down[game::menu_name_editor::start_button] = naming && pressed(SDL_GAMEPAD_BUTTON_START);
 		// Ours (user, 2026-11-28): A stays jump (button 11) everywhere outside the menus. While a
 		// cutscene can be skipped, or a dialogue page shows with Rayman held, the action that turns
 		// pages and skips (21: Space, Num1, button 10 = B in the data) also takes A, so A goes on as
@@ -1070,7 +1123,8 @@ namespace
 		if(p.pad == 0 && SDL_GetGamepadButton(p.handle, SDL_GAMEPAD_BUTTON_START) != p.start)
 		{
 			p.start = !p.start;
-			a.input->set_key(0x01, p.start); // Esc: only on a change, so the keyboard's Esc still works
+			if(p.start) p.start_as_escape = !naming;
+			if(p.start_as_escape) a.input->set_key(0x01, p.start);
 		}
 	}
 
@@ -2739,8 +2793,9 @@ namespace
 			}
 			openrayman::game::install_save_handlers(*a.vm, files, header, tree, a.game->data_dir().parent_path(), a.saves);
 			if(a.input) a.cutscene_skip.bind(*a.vm, *a.input, files);
-			if(a.name_input_active) SDL_StopTextInput(a.window());
-			a.name_input_active = false; a.menu_controller = 0;
+			update_name_text_input(a, false);
+			a.menu_controller = 0;
+			a.name_editor = {};
 			a.options_ui = {};
 			a.menu_back = {};
 			a.menu_camera_anchor = 0;
@@ -2751,8 +2806,9 @@ namespace
 			{
 				const auto controller = tree.node(6).at.address();
 				a.menu_camera_anchor = tree.node(7).at.address();
-			a.menu_controller = controller;
+				a.menu_controller = controller;
 				game::install_menu_back_routing(*a.vm, *a.input, controller);
+				a.name_editor.bind(*a.vm, *a.input, controller);
 				a.vm->before_think = [&a, controller](std::uint32_t self) {
 					if(self == a.menu_camera_anchor) {
 						auto& vm = *a.vm;
@@ -2765,11 +2821,14 @@ namespace
 					}
 					if(self != controller || !a.input) return false;
 					auto& vm = *a.vm;
-					bool naming = a.playing && !a.saves->confirmation && game::menu_name_screen(vm, controller);
-					if(naming != a.name_input_active) {
-						a.name_input_active = naming;
-						if(naming) { a.typed_name.clear(); a.name_input_started = false; SDL_StartTextInput(a.window()); }
-						else SDL_StopTextInput(a.window());
+					const bool overwrite = a.saves->confirmation &&
+						(a.saves->confirmation_kind == 1 || a.saves->confirmation_kind == 2);
+					const bool naming = a.name_editor.update(vm, *a.input, controller, overwrite);
+					update_name_text_input(a, a.playing && naming);
+					if(naming) {
+						// Leave the butterfly beside the draft, clear of the grid.
+						vm.set_variable(self, 53, game::value::integer(65));
+						vm.set_variable(self, 54, game::value::integer(game::menu_name_editor::name_y));
 					}
 					auto& m = vm.memory();
 					const auto [list, behaviour] = normal_behaviour(m, self);
@@ -2780,6 +2839,7 @@ namespace
 					const auto before = a.options_keys;
 					a.options_keys = keys;
 					if(!a.options_ui.active && !a.saves->confirmation && a.menu_back.update(vm, *a.input, controller)) return true;
+					if(naming) return false;
 					if(a.options_releasing)
 					{
 						if(std::ranges::none_of(keys, [](bool key) { return key; })) a.options_releasing = false;
@@ -3333,7 +3393,7 @@ namespace
 				if(a.vm->paused() || a.saves->confirmation)
 					dialogs.clear();
 				auto tr = [&](game::ui_key key) { return game::ui_text(key, a.vm->language); };
-				auto menu_slots = a.saves->confirmation ? game::confirmation_slots(*a.saves, a.vm->language) : a.vm->screen_text();
+				auto menu_slots = menu_text_now(a);
 				if(a.saves->question) {
 					menu_slots.clear();
 					menu_slots.set(0,500,450,"/C:" + tr(game::ui_key::autosave_question),255,14);
@@ -3354,13 +3414,14 @@ namespace
 							text.revealed = int(slot.text.size());
 							text.template_actor = a.screen_font_actor;
 							// 0x465DD0 computes one shared advance from the slot size.
-							auto metrics = game::screen_slot_metrics(slot.size);
+							const auto size = slot.display_size();
+							auto metrics = game::screen_slot_metrics(size);
 							text.widths.fill(float(metrics.advance));
 							text.widths[0] = float(metrics.space);
 							text.default_scale = 1;
 							text.line_height = float(metrics.line_height);
 							text.screen = true;
-							text.x = slot.x; text.y = slot.y; text.z = slot.size;
+							text.x = slot.x; text.y = slot.y; text.z = size;
 							// 0x4660B0: the colour mode picks the tint (0/1 blue, 2 red, 3 yellow, as
 							// the /O codes), the slot's alpha fades it (the menu greys entries out at 90),
 							// and the pulse changes both vertical edges by sin(5 t) * 7 slot units.
@@ -3647,7 +3708,7 @@ namespace
 		SDL_GetWindowSize(a.window(), &width, &height);
 		// The window goes away: nothing may stay tied to it (relative mouse, text input).
 		stop_looking(a);
-		if(a.name_input_active) { SDL_StopTextInput(a.window()); a.name_input_active = false; }
+		update_name_text_input(a, false);
 		a.release_renderer();
 		open_gl(a, width, height);
 		a.running_vulkan = false;
@@ -3702,6 +3763,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	// (docs/TESTING.md has the note about Steam Input).
 	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");
 	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
+	// X11 reads this at video initialization. Keep the desktop launch path
+	// independent of Steam and honor an explicit SDL hint value.
+	if(SDL_GetHintBoolean("SteamDeck", false) || SDL_GetHintBoolean("SteamTenfoot", false))
+		SDL_SetHintWithPriority(SDL_HINT_ENABLE_STEAM_SCREEN_KEYBOARD, "1", SDL_HINT_DEFAULT);
 	hang_watch::start();
 	if(!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD))
 	{
@@ -4097,13 +4162,8 @@ try
 			break;
 
 		case SDL_EVENT_TEXT_INPUT:
-			if(a.name_input_active && a.playing && a.vm) {
-				auto accepted = game::filter_menu_name(event->text.text, 3 - a.typed_name.size());
-				if(!accepted.empty()) {
-					a.name_input_started = true; a.typed_name += accepted;
-					game::write_menu_name(*a.vm, a.menu_controller, a.typed_name);
-				}
-			}
+			if(a.name_input_active && editing_save_name(a))
+				a.name_editor.type(event->text.text);
 			break;
 
 		case SDL_EVENT_KEY_UP:
@@ -4120,25 +4180,12 @@ try
 				return SDL_APP_CONTINUE;
 			}
 			if(event->key.key == SDLK_AC_BACK && a.playing && a.input) { a.input->set_key(1,true); return SDL_APP_CONTINUE; }
-			if(a.name_input_active && a.playing && a.vm) {
+			if(editing_save_name(a)) {
 				if(event->key.key == SDLK_SPACE) return SDL_APP_CONTINUE;
-				if(event->key.key == SDLK_UP || event->key.key == SDLK_DOWN || event->key.key == SDLK_LEFT || event->key.key == SDLK_RIGHT) {
-					a.typed_name.clear(); a.name_input_started = false;
-				}
 				if(event->key.key == SDLK_BACKSPACE) {
-					if(!a.name_input_started) {
-						// The row's text after its 3-byte prefix; a row outside the slots or a shorter text
-						// gives an empty name rather than reading past the table or throwing.
-						const auto row = std::size_t(a.vm->get_variable(a.menu_controller, 17).as_int());
-						const std::string shown = row < game::screen_text::slot_count ? a.vm->screen_text().at(row).text : std::string();
-						a.typed_name = game::filter_menu_name(shown.size() > 3 ? std::string_view(shown).substr(3) : std::string_view());
-					}
-					a.name_input_started = true;
-					if(!a.typed_name.empty()) a.typed_name.pop_back();
-					game::write_menu_name(*a.vm, a.menu_controller, a.typed_name);
+					a.name_editor.erase();
 					return SDL_APP_CONTINUE;
 				}
-				if(event->key.key == SDLK_RETURN && !a.menu_back.selected && a.name_input_started && a.typed_name.empty()) return SDL_APP_CONTINUE;
 			}
 			if(event->key.key == SDLK_F8 && !event->key.repeat)
 			{
@@ -4166,7 +4213,7 @@ try
 				stop_looking(a);
 				a.playing = !a.playing && a.input;
 				a.camera_snapshot.reset();
-				if(!a.playing && a.name_input_active) { SDL_StopTextInput(a.window()); a.name_input_active = false; }
+				if(!a.playing) update_name_text_input(a, false);
 				if(a.input)
 					a.input->release_all();
 				a.actor_note = a.playing ? "playing: keys go to the game, Tab to fly" : "flying";

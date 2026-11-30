@@ -28,6 +28,7 @@ namespace openrayman::game
 		bool confirmation_save = false, confirmation_submitted = false;
 		std::uint32_t confirmation_behaviour = 0;
 		bool confirmation = false, confirmation_choice = false, escape_down = false;
+		std::string confirmation_name;
 		std::optional<bool> confirmation_answer;
 		std::uint32_t confirmation_actor = 0;
 		int confirmation_kind = 0, confirmation_variable = 41;
@@ -43,7 +44,7 @@ namespace openrayman::game
 	};
 	// Autosave is chosen per save slot: autosave_SlotN.txt beside the slot folders (a save replaces
 	// the slot folder itself, so the choice lives next to it).
-	// A slot's name and completion (0..1000) from its slot.txt; "RAY" and 0 without one.
+	// A slot's name in menu encoding and completion (0..1000) from slot.txt; "RAY" and 0 without one.
 	std::pair<std::string, unsigned> save_slot_label(const std::filesystem::path& folder, unsigned slot);
 	std::optional<bool> read_autosave(const std::filesystem::path& folder, unsigned slot);
 	bool write_autosave(const std::filesystem::path& folder, unsigned slot, bool enabled);

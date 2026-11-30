@@ -1,12 +1,38 @@
 #pragma once
+#include <array>
 #include <cstdint>
+#include <string>
+#include <string_view>
 namespace openrayman::game
 {
 	class interpreter;
 	class input;
+	class screen_text;
 	// Route Escape on script sub-pages to their own Backspace action.
 	void install_menu_back_routing(interpreter& vm, input& keys, std::uint32_t controller);
 	inline constexpr std::uint32_t menu_move_sound = 29, menu_confirm_sound = 28;
+	class menu_name_editor
+	{
+	public:
+		static constexpr unsigned start_button = 41; // Frontend mapping while the editor is open.
+		static constexpr int name_y = 165, name_size = 25, first_key_slot = 4;
+		void bind(interpreter& vm, input& keys, std::uint32_t controller);
+		bool update(interpreter& vm, const input& keys, std::uint32_t controller, bool overwrite);
+		bool active() const { return m_active; }
+		void type(std::string_view utf8);
+		void erase();
+		screen_text slots(unsigned language) const;
+		void point(int slot, bool activate);
+	private:
+		std::string_view letters() const;
+		void activate_key();
+		enum class request { none, done, back };
+		std::string m_draft;
+		std::array<bool, 8> m_held{};
+		int m_selected = 0;
+		bool m_active = false, m_accents = false, m_resume = false;
+		request m_request = request::none;
+	};
 	// Adds a virtual last row without changing the scripts' save-slot arrays.
 	class menu_back_entry
 	{
@@ -21,7 +47,6 @@ namespace openrayman::game
 		// A move into or out of Back hides the press from the script until it is let go: the stick
 		// and d-pad (axis 5) read as held, so the script would take the next tick as its own press.
 		bool hold_until_released = false;
-		bool hint_visible = false;
 		bool delete_pages_lowered = false; // the Delete list lowered the last page (var30): restore it after
 		bool delete_count_raised = false;  // the Delete list counts one save more (var25): restore it after
 	};

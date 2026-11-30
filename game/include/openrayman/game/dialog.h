@@ -21,10 +21,16 @@ namespace openrayman::game
 	std::optional<std::string> resolve_dialog_value(interpreter& vm, const value& v);
 	// Procedures 505/507: the string a screen text slot shows, and one letter written into it.
 	void remember_text_slot_source(interpreter& vm, std::size_t slot, const value& text);
-	// Keyboard entry shares procedure 507's backing text with the arrow picker.
 	bool menu_name_screen(interpreter& vm, std::uint32_t controller);
-	std::string filter_menu_name(std::string_view text, std::size_t limit = 3);
-	bool write_menu_name(interpreter& vm, std::uint32_t controller, std::string_view name);
+	inline constexpr std::size_t menu_name_limit = 12;
+	inline constexpr std::string_view menu_name_accents =
+		"\xdf\xe0\xe1\xe4\xe8\xe9\xec\xed\xf1\xf2\xf3\xf5\xf6\xf9\xfa\xfc\xe7";
+	// The draft and the script use one menu byte per cell. Committed keyboard input is UTF-8.
+	void append_menu_name(std::string& draft, std::string_view utf8, std::size_t limit = menu_name_limit);
+	std::string_view trim_menu_name(std::string_view name);
+	std::string filter_menu_name(std::string_view utf8, std::size_t limit = menu_name_limit);
+	std::string menu_name_utf8(std::string_view name);
+	bool write_menu_name(interpreter& vm, std::uint32_t controller, std::string_view menu_bytes);
 	void put_text_slot_source_char(interpreter& vm, std::size_t slot, std::size_t at, char c);
 
 	// Object-list index selected by the dialog renderer (0x409720), before bounds checking.

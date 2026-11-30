@@ -326,9 +326,13 @@ $env:OPENRAYMAN_SAVE_DIR = "$PWD/build/menu2-saves"
       Check all Options pages at 1280x720 and 960x720: no cursor overlaps Language or values.
       Check this: Windows refused Exclusive switching on one machine so far (DISP_CHANGE_FAILED);
       make sure the toggle works on yours. A failed edit restores the prior mode.
-- [ ] Type a9z on New Game: A9Z, no fourth character; accents/punctuation ignored.
-      Backspace deletes, Enter confirms, Space does not confirm. Arrows/pad still pick letters.
-      On Android verify the keyboard opens/closes with the name screen and Back acts as Esc.
+- [ ] In New Game type `olé-01 d'ray`. Expect `OLé-01 D'RAY`, with no thirteenth
+      character. Backspace deletes and Enter confirms. With a pad, move using the
+      d-pad and stick, use A to pick a glyph or switch to Accents, use B to delete
+      or leave an empty draft, and press Start to confirm. On devices with an SDL
+      system keyboard, check that it opens for the name and that committed accents
+      reach the draft. Check the full name, completion and timestamp in main-menu
+      Load and Delete and in pause-menu Load, at 4:3 and 16:9.
 - [ ] Use an existing synthetic name: the overwrite question occupies its own centred
       screen, initially No. Esc preserves the slot; Yes overwrites it. Check Delete/Exit
       questions and Learn_10 > Esc > Abandon > Esc. Hold an arrow through confirmation:
@@ -343,8 +347,8 @@ $env:OPENRAYMAN_SAVE_DIR = "$PWD/build/menu2-saves"
 
 - [ ] In Load and Delete, select Back with Up/Down, then Enter. Hover/click and
       tap it too: the butterfly should land on it and it should return just like
-      Esc. On New Game, Up/Down must only change the letter (never select Back);
-      type a name, click Back: no game should be created. Also try after Backspace has emptied the name.
+      Esc. In the New Game editor, type a name and activate the grid's Back key.
+      The main menu should return without creating a save. Repeat with an empty draft.
 - [ ] Compare stock navigation with Options, the autosave question and the new
       Back rows: the move and confirm/back clacks should sound the same, once
       per action. Listen in the desktop session (capture mode suppresses audio).
