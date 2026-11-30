@@ -587,6 +587,18 @@ namespace
 			!a.vm || menu_open(a) || a.loading_at != app::loading_phase::none;
 	}
 
+	// Where the menu butterfly (or the pause menu's Lum) goes on our Options pages: on the selected
+	// row like the script's own entries (x 500), or just left of a row that carries a value.
+	std::pair<int, int> options_cursor(const app& a, const game::screen_text& text)
+	{
+		const auto row = std::size_t(a.options_ui.selected);
+		const int y = a.options_ui.row_y(row, a.options);
+		if(a.options_ui.current == game::options_page::page::root || row + 1 >= game::screen_text::slot_count) return {500, y};
+		const auto bounds = game::screen_slot_rectangle(text.at(row + 1), 1000, 750);
+		if(bounds.width <= 0) return {500, y};
+		return {std::max(40, int(bounds.x) - 45), y};
+	}
+
 	bool editing_save_name(const app& a)
 	{
 		return a.playing && a.vm && a.menu_controller && !a.saves->confirmation &&
@@ -2845,8 +2857,9 @@ namespace
 					if(a.options_ui.active)
 					{
 						a.options_ui.draw(vm.screen_text(), a.options, a.saves->autosave.value_or(false), a.saves->slot);
-						vm.set_variable(self, 53, game::value::integer(60));
-						vm.set_variable(self, 54, game::value::integer(a.options_ui.row_y(std::size_t(a.options_ui.selected), a.options)));
+						const auto [x, y] = options_cursor(a, vm.screen_text());
+						vm.set_variable(self, 53, game::value::integer(x));
+						vm.set_variable(self, 54, game::value::integer(y));
 					}
 					else
 					{
@@ -2904,7 +2917,13 @@ namespace
 						else
 							step_options_page(a, vm, keys, before);
 						if(a.options_ui.active)
+						{
 							a.options_ui.draw(vm.screen_text(), a.options, a.saves->autosave.value_or(false), a.saves->slot);
+							// The pause menu's Lum follows the row too (its target is var46/47).
+							const auto [x, y] = options_cursor(a, vm.screen_text());
+							vm.set_variable(self, 46, game::value::integer(x));
+							vm.set_variable(self, 47, game::value::integer(y));
+						}
 						else
 						{
 							const auto language = a.options_previous_language;
@@ -2918,6 +2937,8 @@ namespace
 									if(labels[i])
 										if(auto label = game::resolve_dialog_value(vm, game::value::of(game::value_type::id, labels[i])))
 											vm.screen_text().set_text(i, *label); // keeps highlight and wobble; skips unused slots
+							vm.set_variable(self, 46, game::value::integer(500));
+							vm.set_variable(self, 47, game::value::integer(int(vm.screen_text().at(2).y))); // Options' row
 							a.options_releasing = true;
 						}
 						return true;

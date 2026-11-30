@@ -183,7 +183,11 @@ namespace openrayman::game
 		const std::size_t slot = m_grid ? std::size_t(first_key_slot + m_selected) : 1;
 		const auto& s = text.at(slot);
 		if(!s.used) return {500, draft_y()};
-		if(m_grid) return {std::max(40, int(s.x) - 45), int(s.y)};
+		// On the selected key, the way the script's butterfly perches on an entry's centre (user, 2026-12-01).
+		if(m_grid) {
+			const auto bounds = screen_slot_rectangle(s, 1000, 750);
+			return {bounds.width > 0 ? int(bounds.x + bounds.width / 2) : int(s.x), int(s.y)};
+		}
 		// Typing: at the end of the name, where the next letter goes (user, 2026-11-30).
 		const auto metrics = screen_slot_metrics(s.size);
 		float width = 0;

@@ -261,6 +261,16 @@ TEST_CASE("real data: the name editor takes over on the tick the screen opens; t
 	// An arrow key (or the pad) brings the grid up; typing on a keyboard puts it away.
 	keys.set_key(0xd0,true); keys.step(); game::step(vm,actors); keys.set_key(0xd0,false); keys.step(); game::step(vm,actors);
 	CHECK(editor.grid());
+	{ // The butterfly perches on the selected key, not beside it.
+		const auto text=editor.slots(0); const auto [bx,by]=editor.butterfly();
+		bool on_key=false;
+		for(std::size_t i=game::menu_name_editor::first_key_slot;i<game::screen_text::slot_count;++i) {
+			if(!text.at(i).used || text.at(i).colour!=3) continue;
+			const auto r=game::screen_slot_rectangle(text.at(i),1000,750);
+			on_key=float(bx)>=r.x && float(bx)<=r.x+r.width && by==int(text.at(i).y);
+		}
+		CHECK(on_key);
+	}
 	editor.type("ray");
 	CHECK_FALSE(editor.grid());
 	CHECK(editor.slots(0).at(1).text == "/C:RAY");
