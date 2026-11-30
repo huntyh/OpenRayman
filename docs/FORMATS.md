@@ -13,6 +13,10 @@ came from. Update this whenever a format is added or corrected.
 - **Ray2Get**: [Synthesis/ray2get](https://github.com/Synthesis/ray2get) and its APM description.
 - **Raymap**: [byvar/raymap](https://github.com/byvar/raymap), used as a reference only (it has no
   license, so no code may be taken from it).
+- **ray3**: [LawlessCowboy/ray3](https://github.com/LawlessCowboy/ray3), the Rayman 3 (PS2, Korean)
+  decompilation. It is used as a reference only, for the original names its debug information
+  recovers. It has no license, so no code may be taken from it. Rayman 3 runs on a later engine,
+  so every name is checked against `Rayman2.exe`.
 
 **Paths in these notes.** Paths under `H:\r2export` (live recordings of the real game, exe
 decompilations, exports, working notes) point to the maintainer's own working folder. They are not

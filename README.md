@@ -350,6 +350,9 @@ documented this game over two decades. Thank you.
 - **The Raymap team** (byvar and contributors): [Raymap](https://github.com/byvar/raymap), the map
   viewer for OpenSpace games, used as a reference for how the engine's data fits together. No code
   is taken from it.
+- **LawlessCowboy**: [ray3](https://github.com/LawlessCowboy/ray3), the decompilation of the Korean
+  PS2 *Rayman 3*, whose recovered debug information gives the engine's original names and structure.
+  We read it as a reference for the shared OpenSpace engine. No code is taken from it.
 - **The UnLockRay community**, for years of Rayman 2 research and knowledge sharing.
 - **The RaymanPC community** and everyone who documented OpenSpace on its
   [wiki](https://raymanpc.com/wiki/en/OpenSpace) and forums.
