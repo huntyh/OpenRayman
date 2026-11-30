@@ -18,6 +18,7 @@
 #include <openrayman/game/interpreter.h>
 #include <openrayman/game/live_memory.h>
 #include <openrayman/game/sound_slots.h>
+#include <openrayman/game/visibility.h>
 #include <openrayman/cnt_archive.h>
 #include <openrayman/dsb_script.h>
 #include <openrayman/file.h>
@@ -85,6 +86,7 @@ static void usage()
 		"                                      Run the scripts for that many 60 Hz ticks: state and\n"
 		"                                      behaviour changes, missing handlers; with a node, its trace;\n"
 		"                                      keys held as Up:60-200,A:100-110 (ticks)\n"
+		"                                      ORTOOL_VISIBILITY=1 uses the 4:3 game-camera frustum\n"
 		"  camrun <game folder> <level> <ticks> <keys>\n"
 		"                                      The same run, with the camera actor's block, solve numbers,\n"
 		"                                      aim point, Rayman's axes and the resulting view every tick\n"
@@ -1857,10 +1859,11 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	if(first_visit && !intro && !header.placements.empty() && game::apply_first_visit_hand_over(memory, vm, tree, name, header.placements[0].super_object.address(), header.placements.size() > 1 ? header.placements[1].super_object.address() : 0))
 		std::cout << "first visit: Rayman placed where the intro hands him over, its director ended\n";
 	std::map<std::size_t, std::string> errors;
-	// With a camera trace: the camera actor (the one with a camera object at actor +0x10), so every
-	// tick can print what its scripts write into the parameter block and where it ends up looking.
+	// Both the camera trace and the optional visibility pass use the game's camera actor.
+	const char* visibility = std::getenv("ORTOOL_VISIBILITY");
+	const bool camera_visibility = visibility && std::strcmp(visibility, "1") == 0;
 	std::uint32_t camera_super = 0, camera_object = 0;
-	if(camera_trace)
+	if(camera_trace || camera_visibility)
 		for(std::uint32_t so : actors)
 		{
 			std::uint32_t actor = memory.u32(so + 4);
@@ -2241,17 +2244,20 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 			counter_ticks += counters;
 			if(f == frames - 1) std::cout << std::format("wake HUD: counters visible on {} of {} ticks\n", counter_ticks, frames);
 		}
-		// There is no renderer in this tool. Treat active actors as in view after the
-		// update, as the old headless runner did; otherwise the fresh-wake 0x800
-		// marker would freeze visibility-gated brains forever. The viewer supplies
-		// actual frustum visibility (0x45C450) in src/main.cc.
-		auto in_view = [&](std::uint32_t so) {
-			if(!vm.active(so)) return;
-			auto standard = memory.u32(vm.actor_of(so) + 4);
-			memory.write<std::uint32_t>(standard + 0x24, memory.u32(standard + 0x24) & ~0x800u);
-		};
-		for(auto so : actors) in_view(so);
-		for(auto so : vm.generated().alive()) in_view(so);
+		if(camera_visibility && camera_super)
+			game::update_camera_visibility(vm, camera_super, 4.f / 3.f);
+		else
+		{
+			// Without a visibility pass, clear the fresh-wake bit so visibility-gated
+			// actors can run. This remains the default for headless script diagnostics.
+			auto in_view = [&](std::uint32_t so) {
+				if(!vm.active(so)) return;
+				auto standard = memory.u32(vm.actor_of(so) + 4);
+				memory.write<std::uint32_t>(standard + 0x24, memory.u32(standard + 0x24) & ~0x800u);
+			};
+			for(auto so : actors) in_view(so);
+			for(auto so : vm.generated().alive()) in_view(so);
+		}
 		// ORTOOL_ACTION=<hex offset in Fix block 06/00>: that input action's counter every tick
 		// (+0x0C; 1 on the press tick), as `ortool input` lists them, e.g. CB4.
 		if(const char* action = std::getenv("ORTOOL_ACTION"))

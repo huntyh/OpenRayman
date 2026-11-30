@@ -17,6 +17,7 @@
 #include <openrayman/game/input.h>
 #include <openrayman/game/live_memory.h>
 #include <openrayman/game/sound_slots.h>
+#include <openrayman/game/visibility.h>
 #include <openrayman/game/saves.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/cnt_archive.h>
@@ -1210,6 +1211,17 @@ TEST_CASE("function 66 installs the generated actor's family bounding sphere")
 	REQUIRE(super_object);
 	CHECK(f.m.u32(super_object + 0x34) == sphere);
 	CHECK(f.function(10, {generated}).as_float() == doctest::Approx(5.0f));
+
+	const auto live_standard = f.m.u32(generated.word() + 4);
+	f.m.write<std::uint32_t>(live_standard + 0x24, 0x200000);
+	// Identity camera faces -Y. The generated sphere lies above the camera's top plane
+	// until it backs away and moves up to the sphere's height.
+	game::update_camera_visibility(f.vm, f.so, 4.f / 3.f);
+	CHECK(f.m.u32(live_standard + 0x24) == 0x200800);
+	game::write_transform(f.m, f.so, { 0, 10, 5 }, { 1,0,0,0,1,0,0,0,1 });
+	game::update_camera_visibility(f.vm, f.so, 4.f / 3.f);
+	CHECK(f.m.u32(live_standard + 0x24) == 0x200000);
+	game::set_global_placement(f.m, f.so, affine{});
 
 	REQUIRE(f.vm.generated().release(super_object));
 	f.m.write<std::uint32_t>(family + 0x2C, 0);

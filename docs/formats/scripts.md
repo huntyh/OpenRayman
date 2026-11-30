@@ -148,7 +148,9 @@ var1, the count that controls the script's choice of check. The startup pass at
 through the model's shared pointer, so the on-disk shared bytes alone do not establish
 the byte sequence observed by the first live spawn.
 
-**Confirmed live (2026-11-28, `H:2export\livears202.txt`, a Learn_10 revisit):** the
+**Confirmed live (2026-11-28, `H:
+2export\live
+ars202.txt`, a Learn_10 revisit):** the
 template's +4 is null in the real game too, and its first generated instance starts with
 exactly the shared buffer: var0 0, var1 25, and the same SHA-256 of bytes 8..0x278 as the
 shared buffer in the level data on disk (so 0x467210 doesn't change those bytes). The
@@ -305,6 +307,17 @@ behavioural anchors and the candidate agrees with the available evidence.
 The PC index selects the handler in Rayman 2. The Rayman 3 ID records the reference
 entry. Several PC slots share a dispatch address, so matches are recorded per slot.
 
+The card #211 follow-up used OpenRayman's handler implementations and the local
+Ghidra decompilation of the retail PC executable. The reviewed addresses were
+checked against the procedure table at `0x4A43E0` and the function table at
+`0x4A5460`. The comparison used the reconstructed Rayman 3 bodies in `AIGame`,
+including `Procedur.c`, `Procedu1.cxx`, `ProcRay2.cxx`, `procMorf.c`,
+`CAM_Proc.c`, `Function.c`, `Functio1.cxx`, `FuncRay2.cxx` and `CAM_Fnct.c`.
+Each alias was compared at its own opcode branch, following helper calls where
+needed. The local research reports
+(`research_out/NAMES.md` and `NAMES.csv`) record the evidence and the previous
+candidate for each correction.
+
 ### Procedure aliases
 
 | PC index | Rayman 3 ID | Original identifier | Confidence |
@@ -320,12 +333,12 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 8 | 8 | `eProc_SetHitPointsMaxToMaxValue` | Confirmed |
 | 9 | 9 | `eProc_AddHitPointsMax` | Confirmed |
 | 10 | 10 | `eProc_SubHitPointsMax` | Confirmed |
-| 11 | 11 | `eProc_TransparentDisplay` | Likely |
-| 12 | 12 | `eProc_SetTransparency` | Likely |
-| 13 | 13 | `eProc_ACT_SetDrawFlag` | Likely |
-| 14 | 16 | `eProc_ModuleTransparentDisplay` | Likely |
+| 11 | 11 | `eProc_TransparentDisplay` | Confirmed |
+| 12 | 12 | `eProc_SetTransparency` | Confirmed |
+| 13 | 13 | `eProc_ACT_SetDrawFlag` | Confirmed |
+| 14 | 16 | `eProc_ModuleTransparentDisplay` | Confirmed |
 | 15 | 17 | `eProc_ModuleTransparentDisplay2` | Likely |
-| 16 | 18 | `eProc_SetModuleTransparency` | Likely |
+| 16 | 18 | `eProc_SetModuleTransparency` | Confirmed |
 | 17 | 19 | `eProc_SetModuleTransparency2` | Likely |
 | 18 | 20 | `eProc_ListAffectPersoZDD` | Confirmed |
 | 19 | 21 | `eProc_ListAffectModuleZDD` | Confirmed |
@@ -334,23 +347,23 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 22 | 24 | `eProc_ListAffectPersoTypeZDE` | Confirmed |
 | 23 | 25 | `eProc_ListAffectModuleTypeZDE` | Confirmed |
 | 24 | 26 | `eProc_ListAffectTypeZDEWithTypeZDE` | Confirmed |
-| 25 | 27 | `eProc_AddPersoInList` | Likely |
-| 26 | 28 | `eProc_AddPersoInListAt` | Likely |
-| 27 | 29 | `eProc_DeletePersoAtInList` | Likely |
-| 28 | 30 | `eProc_FindPersoAndDeleteInList` | Likely |
-| 29 | 31 | `eProc_ListSelect` | Likely |
-| 30 | 32 | `eProc_ListUnSelect` | Likely |
-| 31 | 33 | `eProc_ListSort` | Likely |
-| 32 | 34 | `eProc_ListSortByFamily` | Likely |
-| 33 | 35 | `eProc_ListSortByModel` | Likely |
-| 34 | 36 | `eProc_FillListWithAllPersoOfAFamily` | Likely |
-| 35 | 37 | `eProc_FillListWithAllPersoOfAModel` | Likely |
-| 36 | 38 | `eProc_DeleteFamilyInList` | Likely |
-| 37 | 39 | `eProc_DeleteModelInList` | Likely |
-| 38 | 40 | `eProc_ListUnion` | Likely |
-| 39 | 41 | `eProc_ListInter` | Likely |
-| 40 | 42 | `eProc_ListDiff` | Likely |
-| 41 | 43 | `eProc_ListAdd` | Likely |
+| 25 | 27 | `eProc_AddPersoInList` | Confirmed |
+| 26 | 28 | `eProc_AddPersoInListAt` | Confirmed |
+| 27 | 29 | `eProc_DeletePersoAtInList` | Confirmed |
+| 28 | 30 | `eProc_FindPersoAndDeleteInList` | Confirmed |
+| 29 | 31 | `eProc_ListSelect` | Confirmed |
+| 30 | 32 | `eProc_ListUnSelect` | Confirmed |
+| 31 | 33 | `eProc_ListSort` | Confirmed |
+| 32 | 34 | `eProc_ListSortByFamily` | Confirmed |
+| 33 | 35 | `eProc_ListSortByModel` | Confirmed |
+| 34 | 36 | `eProc_FillListWithAllPersoOfAFamily` | Confirmed |
+| 35 | 37 | `eProc_FillListWithAllPersoOfAModel` | Confirmed |
+| 36 | 38 | `eProc_DeleteFamilyInList` | Confirmed |
+| 37 | 39 | `eProc_DeleteModelInList` | Confirmed |
+| 38 | 40 | `eProc_ListUnion` | Confirmed |
+| 39 | 41 | `eProc_ListInter` | Confirmed |
+| 40 | 42 | `eProc_ListDiff` | Confirmed |
+| 41 | 43 | `eProc_ListAdd` | Confirmed |
 | 42 | 44 | `eProc_FogActivate` | Confirmed |
 | 43 | 45 | `eProc_SetFogColor` | Confirmed |
 | 44 | 46 | `eProc_SetFogNearFarInf` | Confirmed |
@@ -365,14 +378,14 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 53 | 55 | `eProc_Magnet_SetDuration` | Likely |
 | 54 | 56 | `eProc_FootPath_AddFootPrint` | Likely |
 | 55 | 57 | `eProc_FootPath_Clear` | Likely |
-| 56 | 58 | `eProc_SinEffect_SetFreq` | Likely |
-| 57 | 59 | `eProc_SinEffect_SetAmplitude` | Likely |
-| 58 | 60 | `eProc_SinEffect_SetState` | Likely |
-| 59 | 61 | `eProc_SinEffect_SetFreq3D` | Likely |
-| 62 | 66 | `eProc_SPO_SetDrawFlag` | Likely |
-| 63 | 67 | `eProc_SPO_SetEngineDisplayModeFlag` | Likely |
-| 64 | 68 | `eProc_DeactivateBut` | Likely |
-| 65 | 69 | `eProc_ActivateBut` | Likely |
+| 56 | 58 | `eProc_SinEffect_SetFreq` | Confirmed |
+| 57 | 59 | `eProc_SinEffect_SetAmplitude` | Confirmed |
+| 58 | 60 | `eProc_SinEffect_SetState` | Confirmed |
+| 59 | 61 | `eProc_SinEffect_SetFreq3D` | Confirmed |
+| 62 | 66 | `eProc_SPO_SetDrawFlag` | Confirmed |
+| 63 | 67 | `eProc_SPO_SetEngineDisplayModeFlag` | Confirmed |
+| 64 | 68 | `eProc_DeactivateBut` | Confirmed |
+| 65 | 69 | `eProc_ActivateBut` | Confirmed |
 | 67 | 72 | `eProc_ChangeComport` | Confirmed |
 | 68 | 73 | `eProc_ChangeComportReflex` | Confirmed |
 | 69 | 74 | `eProc_ChangeMyComport` | Confirmed |
@@ -382,41 +395,41 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 73 | 78 | `eProc_ChangeActionForce` | Confirmed |
 | 74 | 79 | `eProc_ChangeActionRandom` | Confirmed |
 | 75 | 80 | `eProc_ChangeActionWithEvents` | Confirmed |
-| 76 | 89 | `eKeyWord_Boucle` | Likely |
-| 77 | 90 | `eKeyWord_FinBoucle` | Likely |
-| 78 | 91 | `eKeyWord_Break` | Likely |
-| 79 | 92 | `eProc_PlayerIsDead` | Likely |
-| 80 | 93 | `eProc_ResetDynamicsWithCard` | Likely |
-| 81 | 94 | `eProc_BreakAI` | Likely |
-| 82 | 95 | `eProc_IgnoreTraceFlagForNextPicking` | Likely |
-| 83 | 96 | `eProc_SetMainActor` | Likely |
-| 84 | 97 | `eProc_ActivateObject` | Likely |
-| 85 | 98 | `eProc_DesactivateObject` | Likely |
-| 86 | 99 | `eProc_ChangeMap` | Likely |
-| 88 | 102 | `eProc_SetActionReturn` | Likely |
-| 89 | 103 | `eProc_FactorAnimationFrameRate` | Likely |
-| 90 | 104 | `eProc_SetCharacterPriority` | Likely |
-| 91 | 105 | `eProc_ForcePersoHandling` | Likely |
-| 92 | 107 | `eProc_PlayerIsDeadWithPlacement` | Likely |
-| 93 | 109 | `eProc_ReinitTableObjects` | Likely |
-| 94 | 110 | `eProc_ChangeCurrentObjectTable` | Likely |
-| 95 | 111 | `eProc_BuildObjectTableFromTableAndString` | Likely |
-| 96 | 112 | `eProc_BuildObjectTableFromFormattedString` | Likely |
-| 101 | 116 | `eProc_QuitGame` | Likely |
-| 102 | 117 | `eProc_ActivateChannel` | Likely |
-| 103 | 118 | `eProc_DeactivateChannel` | Likely |
-| 104 | 119 | `eProc_PersoLightOn` | Likely |
-| 105 | 120 | `eProc_PersoLightOff` | Likely |
-| 106 | 121 | `eProc_SetPersoLightColor` | Likely |
-| 107 | 122 | `eProc_SetPersoLightNearFar` | Likely |
-| 108 | 123 | `eProc_SetPersoLightLittleBigAlpha` | Likely |
-| 109 | 124 | `eProc_SetPersoLightGyrophare` | Likely |
-| 110 | 125 | `eProc_SetPersoLightPulse` | Likely |
-| 111 | 126 | `eProc_SetPersoLightParalleleType` | Likely |
-| 112 | 127 | `eProc_SetPersoLightSphericalType` | Likely |
-| 113 | 128 | `eProc_SetPersoLightHotSpotType` | Likely |
-| 114 | 129 | `eProc_SetPersoLightAmbientType` | Likely |
-| 120 | 130 | `eProc_DefaultDisplay` | Likely |
+| 76 | 89 | `eKeyWord_Boucle` | Confirmed |
+| 77 | 90 | `eKeyWord_FinBoucle` | Confirmed |
+| 78 | 91 | `eKeyWord_Break` | Confirmed |
+| 79 | 92 | `eProc_PlayerIsDead` | Confirmed |
+| 80 | 93 | `eProc_ResetDynamicsWithCard` | Confirmed |
+| 81 | 94 | `eProc_BreakAI` | Confirmed |
+| 82 | 95 | `eProc_IgnoreTraceFlagForNextPicking` | Confirmed |
+| 83 | 96 | `eProc_SetMainActor` | Confirmed |
+| 84 | 97 | `eProc_ActivateObject` | Confirmed |
+| 85 | 98 | `eProc_DesactivateObject` | Confirmed |
+| 86 | 99 | `eProc_ChangeMap` | Confirmed |
+| 88 | 102 | `eProc_SetActionReturn` | Confirmed |
+| 89 | 103 | `eProc_FactorAnimationFrameRate` | Confirmed |
+| 90 | 104 | `eProc_SetCharacterPriority` | Confirmed |
+| 91 | 105 | `eProc_ForcePersoHandling` | Confirmed |
+| 92 | 107 | `eProc_PlayerIsDeadWithPlacement` | Confirmed |
+| 93 | 108 | `eProc_SwapLinkTableObjects` | Confirmed |
+| 94 | 110 | `eProc_ChangeCurrentObjectTable` | Confirmed |
+| 95 | 111 | `eProc_BuildObjectTableFromTableAndString` | Confirmed |
+| 96 | 112 | `eProc_BuildObjectTableFromFormattedString` | Confirmed |
+| 101 | 116 | `eProc_QuitGame` | Confirmed |
+| 102 | 117 | `eProc_ActivateChannel` | Confirmed |
+| 103 | 118 | `eProc_DeactivateChannel` | Confirmed |
+| 104 | 119 | `eProc_PersoLightOn` | Confirmed |
+| 105 | 120 | `eProc_PersoLightOff` | Confirmed |
+| 106 | 121 | `eProc_SetPersoLightColor` | Confirmed |
+| 107 | 122 | `eProc_SetPersoLightNearFar` | Confirmed |
+| 108 | 123 | `eProc_SetPersoLightLittleBigAlpha` | Confirmed |
+| 109 | 124 | `eProc_SetPersoLightGyrophare` | Confirmed |
+| 110 | 125 | `eProc_SetPersoLightPulse` | Confirmed |
+| 111 | 126 | `eProc_SetPersoLightParalleleType` | Confirmed |
+| 112 | 127 | `eProc_SetPersoLightSphericalType` | Confirmed |
+| 113 | 128 | `eProc_SetPersoLightHotSpotType` | Confirmed |
+| 114 | 129 | `eProc_SetPersoLightAmbientType` | Confirmed |
+| 120 | 130 | `eProc_DefaultDisplay` | Confirmed |
 | 121 | 131 | `eProc_DisplayVignette` | Confirmed |
 | 122 | 132 | `eProc_DeleteVignette` | Confirmed |
 | 123 | 133 | `eProc_PRT_SetGeneratorOn` | Likely |
@@ -431,12 +444,12 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 132 | 142 | `eProc_PRT_SetInfiniteLifeTime` | Likely |
 | 133 | 143 | `eProc_PRT_SetConstantLifeTime` | Likely |
 | 134 | 144 | `eProc_PRT_SetPobabilistLifeTime` | Likely |
-| 135 | 145 | `eProc_Turn` | Likely |
-| 136 | 146 | `eProc_Turn2` | Likely |
-| 137 | 147 | `eProc_DeltaTurnPerso` | Likely |
-| 138 | 148 | `eProc_TurnPerso` | Likely |
-| 139 | 149 | `eProc_KillPerso` | Likely |
-| 140 | 150 | `eProc_KillPersoAndClearVariable` | Likely |
+| 135 | 145 | `eProc_Turn` | Confirmed |
+| 136 | 146 | `eProc_Turn2` | Confirmed |
+| 137 | 147 | `eProc_DeltaTurnPerso` | Confirmed |
+| 138 | 148 | `eProc_TurnPerso` | Confirmed |
+| 139 | 149 | `eProc_KillPerso` | Confirmed |
+| 140 | 150 | `eProc_KillPersoAndClearVariable` | Confirmed |
 | 157 | 171 | `eProc_SetPersoAbsolutePosition` | Likely |
 | 158 | 172 | `eProc_SetPersoAtModulePosition` | Likely |
 | 160 | 174 | `eProc_RelativeMovePerso` | Likely |
@@ -450,52 +463,52 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 168 | 182 | `eProc_RotatePersoAroundXwithOffset` | Likely |
 | 169 | 183 | `eProc_RotatePersoAroundYwithOffset` | Likely |
 | 170 | 184 | `eProc_RotatePersoAroundZwithOffset` | Likely |
-| 171 | 185 | `eProc_SetFullPersoOrientation` | Likely |
-| 172 | 186 | `eProc_SetFullPersoOrientationWithOffset` | Likely |
+| 171 | 185 | `eProc_SetFullPersoOrientation` | Confirmed |
+| 172 | 186 | `eProc_SetFullPersoOrientationWithOffset` | Confirmed |
 | 173 | 187 | `eProc_ZoomPerso` | Likely |
-| 174 | 188 | `eProc_ChangeOneCustomBit` | Likely |
-| 175 | 189 | `eProc_ChangeManyCustomBits` | Likely |
-| 176 | 194 | `eProc_ImposeSpeed` | Likely |
-| 177 | 195 | `eProc_ImposeSpeedX` | Likely |
-| 178 | 196 | `eProc_ImposeSpeedY` | Likely |
-| 179 | 197 | `eProc_ImposeSpeedZ` | Likely |
-| 180 | 198 | `eProc_ImposeSpeedXY` | Likely |
-| 181 | 199 | `eProc_ImposeSpeedXYZ` | Likely |
-| 182 | 200 | `eProc_ImposeAbsoluteSpeed` | Likely |
-| 183 | 201 | `eProc_ImposeAbsoluteSpeedX` | Likely |
-| 184 | 202 | `eProc_ImposeAbsoluteSpeedY` | Likely |
-| 185 | 203 | `eProc_ImposeAbsoluteSpeedZ` | Likely |
-| 186 | 204 | `eProc_ImposeAbsoluteSpeedXY` | Likely |
-| 187 | 205 | `eProc_ImposeAbsoluteSpeedXYZ` | Likely |
-| 188 | 206 | `eProc_ProposeSpeed` | Likely |
-| 189 | 207 | `eProc_ProposeSpeedX` | Likely |
-| 190 | 208 | `eProc_ProposeSpeedY` | Likely |
-| 191 | 209 | `eProc_ProposeSpeedZ` | Likely |
-| 192 | 210 | `eProc_ProposeSpeedXY` | Likely |
-| 193 | 211 | `eProc_ProposeSpeedXYZ` | Likely |
-| 194 | 212 | `eProc_ProposeAbsoluteSpeed` | Likely |
-| 195 | 213 | `eProc_ProposeAbsoluteSpeedX` | Likely |
-| 196 | 214 | `eProc_ProposeAbsoluteSpeedY` | Likely |
-| 197 | 215 | `eProc_ProposeAbsoluteSpeedZ` | Likely |
-| 198 | 216 | `eProc_ProposeAbsoluteSpeedXY` | Likely |
-| 199 | 217 | `eProc_ProposeAbsoluteSpeedXYZ` | Likely |
-| 200 | 218 | `eProc_FixePositionPerso` | Likely |
-| 201 | 220 | `eProc_AddSpeed` | Likely |
-| 202 | 221 | `eProc_AddSpeedX` | Likely |
-| 203 | 222 | `eProc_AddSpeedY` | Likely |
-| 204 | 223 | `eProc_AddSpeedZ` | Likely |
-| 205 | 224 | `eProc_AddSpeedXY` | Likely |
-| 206 | 225 | `eProc_AddSpeedXYZ` | Likely |
-| 207 | 226 | `eProc_AddAbsoluteSpeed` | Likely |
-| 208 | 227 | `eProc_AddAbsoluteSpeedX` | Likely |
-| 209 | 228 | `eProc_AddAbsoluteSpeedY` | Likely |
-| 210 | 229 | `eProc_AddAbsoluteSpeedZ` | Likely |
-| 211 | 230 | `eProc_AddAbsoluteSpeedXY` | Likely |
-| 212 | 231 | `eProc_AddAbsoluteSpeedXYZ` | Likely |
-| 213 | 232 | `eProc_PrepareMorph` | Likely |
-| 214 | 233 | `eProc_PrepareMorphMT` | Likely |
-| 215 | 234 | `eProc_StopMorph` | Likely |
-| 216 | 238 | `eProc_ReleaseAllModulesControl` | Likely |
+| 174 | 188 | `eProc_ChangeOneCustomBit` | Confirmed |
+| 175 | 189 | `eProc_ChangeManyCustomBits` | Confirmed |
+| 176 | 194 | `eProc_ImposeSpeed` | Confirmed |
+| 177 | 195 | `eProc_ImposeSpeedX` | Confirmed |
+| 178 | 196 | `eProc_ImposeSpeedY` | Confirmed |
+| 179 | 197 | `eProc_ImposeSpeedZ` | Confirmed |
+| 180 | 198 | `eProc_ImposeSpeedXY` | Confirmed |
+| 181 | 199 | `eProc_ImposeSpeedXYZ` | Confirmed |
+| 182 | 200 | `eProc_ImposeAbsoluteSpeed` | Confirmed |
+| 183 | 201 | `eProc_ImposeAbsoluteSpeedX` | Confirmed |
+| 184 | 202 | `eProc_ImposeAbsoluteSpeedY` | Confirmed |
+| 185 | 203 | `eProc_ImposeAbsoluteSpeedZ` | Confirmed |
+| 186 | 204 | `eProc_ImposeAbsoluteSpeedXY` | Confirmed |
+| 187 | 205 | `eProc_ImposeAbsoluteSpeedXYZ` | Confirmed |
+| 188 | 206 | `eProc_ProposeSpeed` | Confirmed |
+| 189 | 207 | `eProc_ProposeSpeedX` | Confirmed |
+| 190 | 208 | `eProc_ProposeSpeedY` | Confirmed |
+| 191 | 209 | `eProc_ProposeSpeedZ` | Confirmed |
+| 192 | 210 | `eProc_ProposeSpeedXY` | Confirmed |
+| 193 | 211 | `eProc_ProposeSpeedXYZ` | Confirmed |
+| 194 | 212 | `eProc_ProposeAbsoluteSpeed` | Confirmed |
+| 195 | 213 | `eProc_ProposeAbsoluteSpeedX` | Confirmed |
+| 196 | 214 | `eProc_ProposeAbsoluteSpeedY` | Confirmed |
+| 197 | 215 | `eProc_ProposeAbsoluteSpeedZ` | Confirmed |
+| 198 | 216 | `eProc_ProposeAbsoluteSpeedXY` | Confirmed |
+| 199 | 217 | `eProc_ProposeAbsoluteSpeedXYZ` | Confirmed |
+| 200 | 218 | `eProc_FixePositionPerso` | Confirmed |
+| 201 | 220 | `eProc_AddSpeed` | Confirmed |
+| 202 | 221 | `eProc_AddSpeedX` | Confirmed |
+| 203 | 222 | `eProc_AddSpeedY` | Confirmed |
+| 204 | 223 | `eProc_AddSpeedZ` | Confirmed |
+| 205 | 224 | `eProc_AddSpeedXY` | Confirmed |
+| 206 | 225 | `eProc_AddSpeedXYZ` | Confirmed |
+| 207 | 226 | `eProc_AddAbsoluteSpeed` | Confirmed |
+| 208 | 227 | `eProc_AddAbsoluteSpeedX` | Confirmed |
+| 209 | 228 | `eProc_AddAbsoluteSpeedY` | Confirmed |
+| 210 | 229 | `eProc_AddAbsoluteSpeedZ` | Confirmed |
+| 211 | 230 | `eProc_AddAbsoluteSpeedXY` | Confirmed |
+| 212 | 231 | `eProc_AddAbsoluteSpeedXYZ` | Confirmed |
+| 213 | 232 | `eProc_PrepareMorph` | Confirmed |
+| 214 | 234 | `eProc_StopMorph` | Confirmed |
+| 215 | 236 | `eProc_Morphing` | Confirmed |
+| 216 | 238 | `eProc_ReleaseAllModulesControl` | Confirmed |
 | 217 | 239 | `eProc_ChangeModuleSighting` | Likely |
 | 218 | 240 | `eProc_SetModuleAbsolutePosition` | Likely |
 | 219 | 241 | `eProc_RelativeMoveModule` | Likely |
@@ -508,37 +521,37 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 226 | 248 | `eProc_RotateModuleAroundXwithOffset` | Likely |
 | 227 | 249 | `eProc_RotateModuleAroundYwithOffset` | Likely |
 | 228 | 250 | `eProc_RotateModuleAroundZwithOffset` | Likely |
-| 229 | 251 | `eProc_SetFullModuleOrientation` | Likely |
-| 230 | 252 | `eProc_SetFullModuleOrientationWithOffset` | Likely |
+| 229 | 251 | `eProc_SetFullModuleOrientation` | Confirmed |
+| 230 | 252 | `eProc_SetFullModuleOrientationWithOffset` | Confirmed |
 | 231 | 253 | `eProc_ZoomModule` | Likely |
-| 232 | 254 | `eProc_SetColliderType` | Likely |
-| 233 | 255 | `eProc_SetColliderActor` | Likely |
-| 234 | 256 | `eProc_SetColliderVector` | Likely |
-| 235 | 259 | `eProc_ResetLastCollisionActor` | Likely |
-| 236 | 260 | `eProc_ClearCollisionReport` | Likely |
-| 239 | 266 | `eProc_StringAddChar` | Likely |
-| 240 | 267 | `eProc_StringReplaceChar` | Likely |
-| 241 | 268 | `eProc_StringRemoveChar` | Likely |
+| 232 | 254 | `eProc_SetColliderType` | Confirmed |
+| 233 | 255 | `eProc_SetColliderActor` | Confirmed |
+| 234 | 257 | `eProc_SetColliderReal` | Confirmed |
+| 235 | 259 | `eProc_ResetLastCollisionActor` | Confirmed |
+| 236 | 260 | `eProc_ClearCollisionReport` | Confirmed |
+| 239 | 266 | `eProc_StringAddChar` | Confirmed |
+| 240 | 267 | `eProc_StringReplaceChar` | Confirmed |
+| 241 | 268 | `eProc_StringRemoveChar` | Confirmed |
 | 242 | 269 | `eProc_ChangeLanguage` | Likely |
-| 244 | 272 | `eProc_SetMechanicAnimation` | Likely |
-| 245 | 273 | `eProc_SetMechanicCollide` | Likely |
-| 246 | 274 | `eProc_SetMechanicGravity` | Likely |
-| 247 | 275 | `eProc_SetMechanicTilt` | Likely |
-| 248 | 276 | `eProc_SetMechanicGi` | Likely |
-| 249 | 277 | `eProc_SetMechanicClimb` | Likely |
-| 250 | 278 | `eProc_SetMechanicOnGround` | Likely |
-| 251 | 279 | `eProc_SetMechanicSpider` | Likely |
-| 252 | 280 | `eProc_SetMechanicShoot` | Likely |
-| 253 | 281 | `eProc_SetMechanicSwim` | Likely |
-| 254 | 282 | `eProc_SetMechanicNeverFall` | Likely |
-| 255 | 283 | `eProc_SetMechanicNewMechanic` | Likely |
-| 256 | 284 | `eProc_SetMechanicCollisionControl` | Likely |
-| 257 | 285 | `eProc_SetMechanicKeepSpeedZ` | Likely |
-| 258 | 286 | `eProc_SetMechanicSpeedLimit` | Likely |
-| 259 | 287 | `eProc_SetMechanicInertia` | Likely |
-| 260 | 288 | `eProc_SetMechanicStream` | Likely |
-| 261 | 289 | `eProc_SetMechanicStickOnPlatform` | Likely |
-| 262 | 290 | `eProc_SetMechanicScale` | Likely |
+| 244 | 272 | `eProc_SetMechanicAnimation` | Confirmed |
+| 245 | 273 | `eProc_SetMechanicCollide` | Confirmed |
+| 246 | 274 | `eProc_SetMechanicGravity` | Confirmed |
+| 247 | 275 | `eProc_SetMechanicTilt` | Confirmed |
+| 248 | 276 | `eProc_SetMechanicGi` | Confirmed |
+| 249 | 277 | `eProc_SetMechanicClimb` | Confirmed |
+| 250 | 278 | `eProc_SetMechanicOnGround` | Confirmed |
+| 251 | 279 | `eProc_SetMechanicSpider` | Confirmed |
+| 252 | 280 | `eProc_SetMechanicShoot` | Confirmed |
+| 253 | 281 | `eProc_SetMechanicSwim` | Confirmed |
+| 254 | 282 | `eProc_SetMechanicNeverFall` | Confirmed |
+| 255 | 283 | `eProc_SetMechanicNewMechanic` | Confirmed |
+| 256 | 284 | `eProc_SetMechanicCollisionControl` | Confirmed |
+| 257 | 285 | `eProc_SetMechanicKeepSpeedZ` | Confirmed |
+| 258 | 286 | `eProc_SetMechanicSpeedLimit` | Confirmed |
+| 259 | 287 | `eProc_SetMechanicInertia` | Confirmed |
+| 260 | 288 | `eProc_SetMechanicStream` | Confirmed |
+| 261 | 289 | `eProc_SetMechanicStickOnPlatform` | Confirmed |
+| 262 | 290 | `eProc_SetMechanicScale` | Confirmed |
 | 263 | 291 | `eProc_SetMechanicGravityFactor` | Confirmed |
 | 264 | 292 | `eProc_SetMechanicSlide` | Confirmed |
 | 265 | 293 | `eProc_SetMechanicRebound` | Confirmed |
@@ -555,74 +568,74 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 276 | 304 | `eProc_SetMechanicStreamSpeed` | Confirmed |
 | 277 | 305 | `eProc_SetMechanicStreamFactor` | Confirmed |
 | 278 | 306 | `eProc_AddMechanicStreamSpeed` | Confirmed |
-| 280 | 308 | `eProc_MoveLimit` | Likely |
-| 281 | 309 | `eProc_MoveLimitX` | Likely |
-| 282 | 310 | `eProc_MoveLimitY` | Likely |
-| 283 | 311 | `eProc_MoveLimitZ` | Likely |
-| 284 | 312 | `eProc_MoveLimitXYZ` | Likely |
-| 285 | 313 | `eProc_StopMoveLimitX` | Likely |
-| 286 | 314 | `eProc_StopMoveLimitY` | Likely |
-| 287 | 315 | `eProc_StopMoveLimitZ` | Likely |
-| 288 | 316 | `eProc_StopMoveLimitXYZ` | Likely |
-| 289 | 317 | `eProc_SetPlatformLink` | Likely |
-| 290 | 318 | `eProc_FreePlatformLink` | Likely |
-| 291 | 319 | `eProc_MecSetScale` | Likely |
-| 292 | 320 | `eProc_MecSetSlideFactorXYZ` | Likely |
-| 293 | 321 | `eProc_MecSetSlideFactorX` | Likely |
-| 294 | 322 | `eProc_MecSetSlideFactorY` | Likely |
-| 295 | 323 | `eProc_MecSetSlideFactorZ` | Likely |
-| 296 | 324 | `eProc_MecSetClimbSpeedLimit` | Likely |
-| 297 | 325 | `eProc_MecSetHangingLimit` | Likely |
-| 298 | 326 | `eProc_MecSetHangingOff` | Likely |
-| 299 | 327 | `eProc_MecSetBaseCoeff` | Likely |
-| 300 | 328 | `eProc_MecSetWalkCoeff` | Likely |
-| 301 | 329 | `eProc_HierSetFather` | Likely |
-| 302 | 330 | `eProc_HierFreeFather` | Likely |
-| 303 | 331 | `eProc_HierListOfSon` | Likely |
-| 304 | 332 | `eProc_HierSetPlatformType` | Likely |
-| 305 | 333 | `eProc_HierControlLink` | Likely |
-| 306 | 334 | `eProc_HierFreezeEngine` | Likely |
-| 307 | 335 | `eProc_FixePositionZDM` | Likely |
-| 308 | 336 | `eProc_FixePositionZDD` | Likely |
-| 309 | 337 | `eProc_FixePositionZDE` | Likely |
-| 310 | 338 | `eProc_ChangeGameMaterialZDE` | Likely |
-| 311 | 340 | `eProc_SPO_ChangeFlag` | Likely |
-| 312 | 341 | `eProc_SPO_ChangeFlagRecursively` | Likely |
-| 313 | 342 | `eProc_ActChangeSpoFlag` | Likely |
-| 314 | 343 | `eProc_ChangeScreenSize` | Likely |
-| 315 | 344 | `eProc_ChangeScreenClip` | Likely |
-| 316 | 345 | `eProc_ChangeScreenPos` | Likely |
-| 317 | 346 | `eProc_ChangeScreenPosPercent` | Likely |
-| 318 | 349 | `eProc_DisplayShadow` | Likely |
-| 319 | 350 | `eProc_ChangeShadowHeight` | Likely |
-| 320 | 351 | `eProc_ChangeShadowVector` | Likely |
-| 321 | 352 | `eProc_ForceActivationZDD` | Likely |
-| 322 | 353 | `eProc_ForceActivationZDM` | Likely |
-| 323 | 354 | `eProc_ForceActivationZDE` | Likely |
-| 324 | 355 | `eProc_ForceActivationZDR` | Likely |
-| 325 | 356 | `eProc_ForceDesactivationZDD` | Likely |
-| 326 | 357 | `eProc_ForceDesactivationZDM` | Likely |
-| 327 | 358 | `eProc_ForceDesactivationZDE` | Likely |
-| 328 | 359 | `eProc_ForceDesactivationZDR` | Likely |
-| 329 | 360 | `eProc_LibereActivationZDD` | Likely |
-| 330 | 361 | `eProc_LibereActivationZDM` | Likely |
-| 331 | 362 | `eProc_LibereActivationZDE` | Likely |
-| 332 | 363 | `eProc_LibereActivationZDR` | Likely |
-| 333 | 364 | `eProc_ActiveZDR` | Likely |
-| 334 | 365 | `eProc_SetNoCollisionWithMap` | Likely |
+| 280 | 308 | `eProc_MoveLimit` | Confirmed |
+| 281 | 309 | `eProc_MoveLimitX` | Confirmed |
+| 282 | 310 | `eProc_MoveLimitY` | Confirmed |
+| 283 | 311 | `eProc_MoveLimitZ` | Confirmed |
+| 284 | 312 | `eProc_MoveLimitXYZ` | Confirmed |
+| 285 | 313 | `eProc_StopMoveLimitX` | Confirmed |
+| 286 | 314 | `eProc_StopMoveLimitY` | Confirmed |
+| 287 | 315 | `eProc_StopMoveLimitZ` | Confirmed |
+| 288 | 316 | `eProc_StopMoveLimitXYZ` | Confirmed |
+| 289 | 317 | `eProc_SetPlatformLink` | Confirmed |
+| 290 | 318 | `eProc_FreePlatformLink` | Confirmed |
+| 291 | 319 | `eProc_MecSetScale` | Confirmed |
+| 292 | 320 | `eProc_MecSetSlideFactorXYZ` | Confirmed |
+| 293 | 321 | `eProc_MecSetSlideFactorX` | Confirmed |
+| 294 | 322 | `eProc_MecSetSlideFactorY` | Confirmed |
+| 295 | 323 | `eProc_MecSetSlideFactorZ` | Confirmed |
+| 296 | 324 | `eProc_MecSetClimbSpeedLimit` | Confirmed |
+| 297 | 325 | `eProc_MecSetHangingLimit` | Confirmed |
+| 298 | 326 | `eProc_MecSetHangingOff` | Confirmed |
+| 299 | 327 | `eProc_MecSetBaseCoeff` | Confirmed |
+| 300 | 328 | `eProc_MecSetWalkCoeff` | Confirmed |
+| 301 | 329 | `eProc_HierSetFather` | Confirmed |
+| 302 | 330 | `eProc_HierFreeFather` | Confirmed |
+| 303 | 331 | `eProc_HierListOfSon` | Confirmed |
+| 304 | 332 | `eProc_HierSetPlatformType` | Confirmed |
+| 305 | 333 | `eProc_HierControlLink` | Confirmed |
+| 306 | 334 | `eProc_HierFreezeEngine` | Confirmed |
+| 307 | 335 | `eProc_FixePositionZDM` | Confirmed |
+| 308 | 336 | `eProc_FixePositionZDD` | Confirmed |
+| 309 | 337 | `eProc_FixePositionZDE` | Confirmed |
+| 310 | 339 | `eProc_ChangeLightIntensity` | Confirmed |
+| 311 | 340 | `eProc_SPO_ChangeFlag` | Confirmed |
+| 312 | 342 | `eProc_ActChangeSpoFlag` | Confirmed |
+| 313 | 343 | `eProc_ChangeScreenSize` | Confirmed |
+| 314 | 344 | `eProc_ChangeScreenClip` | Confirmed |
+| 315 | 345 | `eProc_ChangeScreenPos` | Confirmed |
+| 316 | 346 | `eProc_ChangeScreenPosPercent` | Confirmed |
+| 317 | 348 | `eProc_ChangeScreenRatio` | Confirmed |
+| 318 | 349 | `eProc_DisplayShadow` | Confirmed |
+| 319 | 350 | `eProc_ChangeShadowHeight` | Confirmed |
+| 320 | 351 | `eProc_ChangeShadowVector` | Confirmed |
+| 321 | 352 | `eProc_ForceActivationZDD` | Confirmed |
+| 322 | 353 | `eProc_ForceActivationZDM` | Confirmed |
+| 323 | 354 | `eProc_ForceActivationZDE` | Confirmed |
+| 324 | 355 | `eProc_ForceActivationZDR` | Confirmed |
+| 325 | 356 | `eProc_ForceDesactivationZDD` | Confirmed |
+| 326 | 357 | `eProc_ForceDesactivationZDM` | Confirmed |
+| 327 | 358 | `eProc_ForceDesactivationZDE` | Confirmed |
+| 328 | 359 | `eProc_ForceDesactivationZDR` | Confirmed |
+| 329 | 360 | `eProc_LibereActivationZDD` | Confirmed |
+| 330 | 361 | `eProc_LibereActivationZDM` | Confirmed |
+| 331 | 362 | `eProc_LibereActivationZDE` | Confirmed |
+| 332 | 363 | `eProc_LibereActivationZDR` | Confirmed |
+| 333 | 364 | `eProc_ActiveZDR` | Confirmed |
+| 334 | 365 | `eProc_SetNoCollisionWithMap` | Confirmed |
 | 335 | 366 | `eProc_SetNoCollisionWithProjectile` | Likely |
 | 336 | 367 | `eProc_SetNoCollisionWithSecondCharact` | Likely |
 | 337 | 368 | `eProc_SetNoCollisionWithMainCharact` | Likely |
 | 338 | 369 | `eProc_SetNoCollisionWithOtherSectors` | Likely |
-| 339 | 370 | `eProc_SetNoCollisionZdeWithProjectile` | Likely |
-| 340 | 371 | `eProc_SetCollComputeFrequency` | Likely |
-| 341 | 372 | `eProc_SetBrainComputeFrequency` | Likely |
+| 339 | 370 | `eProc_SetNoCollisionZdeWithProjectile` | Confirmed |
+| 340 | 371 | `eProc_SetCollComputeFrequency` | Confirmed |
+| 341 | 372 | `eProc_SetBrainComputeFrequency` | Confirmed |
 | 346 | 377 | `eProc_ReadAnalogJoystick` | Likely |
-| 347 | 378 | `eProc_SetAnalogJoystickAxes` | Likely |
-| 349 | 379 | `eProc_GetPadCalibration` | Likely |
-| 350 | 380 | `eProc_SetPadCalibration` | Likely |
-| 351 | 384 | `eProc_SetBooleanInArray` | Likely |
-| 352 | 385 | `eProc_SetDefaultFormatCharacter` | Likely |
+| 347 | 378 | `eProc_SetAnalogJoystickAxes` | Confirmed |
+| 349 | 379 | `eProc_GetPadCalibration` | Confirmed |
+| 350 | 380 | `eProc_SetPadCalibration` | Confirmed |
+| 351 | 384 | `eProc_SetBooleanInArray` | Confirmed |
+| 352 | 385 | `eProc_SetDefaultFormatCharacter` | Confirmed |
 | 369 | 397 | `eProc_ShellExecute` | Likely |
 | 370 | 413 | `eProc_FixePointsDeMagie` | Confirmed |
 | 371 | 414 | `eProc_FixePointsDeMagieMax` | Confirmed |
@@ -640,19 +653,19 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 383 | 426 | `eProc_AjoutePointsDairMax` | Confirmed |
 | 384 | 427 | `eProc_EnlevePointsDair` | Confirmed |
 | 385 | 428 | `eProc_EnlevePointsDairMax` | Confirmed |
-| 387 | 431 | `eProc_FixeLumierePersoOnOff` | Likely |
-| 395 | 443 | `eProc_ChangeTypeOfWP` | Likely |
-| 396 | 444 | `eProc_SetCapabilities` | Likely |
-| 397 | 445 | `eProc_AddCapabilities` | Likely |
-| 398 | 446 | `eProc_SubCapabilities` | Likely |
-| 399 | 447 | `eProc_ChangeCapabilities` | Likely |
-| 400 | 449 | `eProc_ReinitGraph` | Likely |
-| 401 | 450 | `eProc_FixeVitesseTexture` | Likely |
-| 402 | 451 | `eProc_ScrollingOnOff` | Likely |
-| 403 | 452 | `eProc_FixeDecalageTexture` | Likely |
-| 404 | 453 | `eProc_ScrollingPause` | Likely |
-| 405 | 454 | `eProc_ChangeCurrFrame` | Likely |
-| 406 | 455 | `eProc_ChangeRandomFrame` | Likely |
+| 387 | 430 | `eProc_FixeLumierePersoLocal` | Confirmed |
+| 395 | 443 | `eProc_ChangeTypeOfWP` | Confirmed |
+| 396 | 444 | `eProc_SetCapabilities` | Confirmed |
+| 397 | 445 | `eProc_AddCapabilities` | Confirmed |
+| 398 | 446 | `eProc_SubCapabilities` | Confirmed |
+| 399 | 447 | `eProc_ChangeCapabilities` | Confirmed |
+| 400 | 449 | `eProc_ReinitGraph` | Confirmed |
+| 401 | 450 | `eProc_FixeVitesseTexture` | Confirmed |
+| 402 | 451 | `eProc_ScrollingOnOff` | Confirmed |
+| 403 | 452 | `eProc_FixeDecalageTexture` | Confirmed |
+| 404 | 453 | `eProc_ScrollingPause` | Confirmed |
+| 405 | 454 | `eProc_ChangeCurrFrame` | Confirmed |
+| 406 | 455 | `eProc_ChangeRandomFrame` | Confirmed |
 | 407 | 456 | `eProc_FreezeAnim` | Confirmed |
 | 408 | 457 | `eProc_UnFreezeAnim` | Confirmed |
 | 409 | 459 | `eProc_SetSuperimposed` | Confirmed |
@@ -660,17 +673,17 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 411 | 462 | `eProc_ReleaseSuperimposed` | Confirmed |
 | 415 | 526 | `eProc_TurnToPositionAngle` | Confirmed |
 | 416 | 527 | `eProc_TurnToPositionSpeed` | Confirmed |
-| 418 | 529 | `eProc_ActiveJoystickAnal` | Likely |
-| 419 | 530 | `eProc_UnActiveJoystickAnal` | Likely |
-| 420 | 531 | `eProc_SetZDMSizeSphere` | Likely |
+| 418 | 529 | `eProc_ActiveJoystickAnal` | Confirmed |
+| 419 | 530 | `eProc_UnActiveJoystickAnal` | Confirmed |
+| 420 | 531 | `eProc_SetZDMSizeSphere` | Confirmed |
 | 421 | 532 | `eProc_SetZDDSizeCone` | Likely |
-| 433 | 536 | `eProc_ChangePersoSighting` | Likely |
-| 435 | 541 | `eProc_InitKeyBoardBouton` | Likely |
-| 436 | 542 | `eProc_PadSetCenterposition` | Likely |
-| 437 | 543 | `eProc_PadSetMaximalValues` | Likely |
+| 433 | 536 | `eProc_ChangePersoSighting` | Confirmed |
+| 435 | 540 | `eProc_InitKeyBoardDirections` | Confirmed |
+| 436 | 542 | `eProc_PadSetCenterposition` | Confirmed |
+| 437 | 543 | `eProc_PadSetMaximalValues` | Confirmed |
 | 441 | 547 | `eProc_SaveSinusContext` | Confirmed |
 | 442 | 548 | `eProc_RestoreSinusContext` | Confirmed |
-| 444 | 568 | `eProc_Cam_UpdatePosition` | Likely |
+| 444 | 568 | `eProc_Cam_UpdatePosition` | Confirmed |
 | 445 | 570 | `eProc_Cam_ChangeShiftTarget` | Confirmed |
 | 446 | 571 | `eProc_Cam_ChangeShiftPos` | Confirmed |
 | 447 | 572 | `eProc_Cam_ChangeDistMin` | Confirmed |
@@ -693,11 +706,11 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 464 | 589 | `eProc_Cam_ChangeFocal` | Confirmed |
 | 465 | 590 | `eProc_Cam_ChangeZMin` | Confirmed |
 | 466 | 591 | `eProc_Cam_ChangeZMax` | Confirmed |
-| 467 | 592 | `eProc_Cam_ChangeTgtPerso` | Likely |
-| 468 | 593 | `eProc_Cam_ChangeSecondTgtPerso` | Likely |
-| 469 | 594 | `eProc_Cam_ChangeChannel` | Likely |
-| 470 | 595 | `eProc_Cam_Activate` | Likely |
-| 471 | 596 | `eProc_Cam_AssociateViewport` | Likely |
+| 467 | 592 | `eProc_Cam_ChangeTgtPerso` | Confirmed |
+| 468 | 593 | `eProc_Cam_ChangeSecondTgtPerso` | Confirmed |
+| 469 | 594 | `eProc_Cam_ChangeChannel` | Confirmed |
+| 470 | 595 | `eProc_Cam_Activate` | Confirmed |
+| 471 | 596 | `eProc_Cam_AssociateViewport` | Confirmed |
 | 472 | 597 | `eProc_Cam_ResetIAFlags` | Confirmed |
 | 473 | 598 | `eProc_Cam_SetFlagNoDynamicTarget` | Confirmed |
 | 474 | 599 | `eProc_Cam_SetFlagNoAverageMoveTgtPerso` | Confirmed |
@@ -717,14 +730,14 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 488 | 613 | `eProc_Cam_SetFlagFixedOrientation` | Confirmed |
 | 489 | 614 | `eProc_Cam_SetFlagNoObstacle` | Confirmed |
 | 490 | 615 | `eProc_Cam_SetFlagNoCollisionWhenNotMoving` | Confirmed |
-| 491 | 616 | `eProc_Cam_ChangeConstants` | Likely |
-| 492 | 617 | `eProc_Cam_SaveConstants` | Likely |
-| 493 | 618 | `eProc_Cam_RestoreConstants` | Likely |
+| 491 | 616 | `eProc_Cam_ChangeConstants` | Confirmed |
+| 492 | 617 | `eProc_Cam_SaveConstants` | Confirmed |
+| 493 | 618 | `eProc_Cam_RestoreConstants` | Confirmed |
 | 495 | 620 | `eProc_Cam_ForceTarget` | Confirmed |
 | 496 | 621 | `eProc_Cam_ForcePosition` | Confirmed |
 | 497 | 622 | `eProc_Cam_ForceRefAxis` | Confirmed |
 | 500 | 625 | `eProc_Cam_ForceNormalState` | Confirmed |
-| 501 | 626 | `eProc_Cam_ForceMovingOnRail` | Likely |
+| 501 | 626 | `eProc_Cam_ForceMovingOnRail` | Confirmed |
 
 ### Function aliases
 
@@ -783,8 +796,8 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 50 | 53 | `eFunc_GivePersoInList` | Confirmed |
 | 51 | 54 | `eFunc_AbsoluteVector` | Likely |
 | 52 | 55 | `eFunc_RelativeVector` | Likely |
-| 53 | 56 | `eFunc_VecteurLocalToGlobal` | Likely |
-| 54 | 57 | `eFunc_VecteurGlobalToLocal` | Likely |
+| 53 | 56 | `eFunc_VecteurLocalToGlobal` | Confirmed |
+| 54 | 57 | `eFunc_VecteurGlobalToLocal` | Confirmed |
 | 55 | 58 | `eFunc_GetMagnetStrength` | Likely |
 | 56 | 59 | `eFunc_GetMagnetFar` | Likely |
 | 57 | 60 | `eFunc_GetMagnetNear` | Likely |
@@ -793,11 +806,11 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 60 | 66 | `eFunc_GetTime` | Confirmed |
 | 61 | 67 | `eFunc_GetElapsedTime` | Confirmed |
 | 62 | 68 | `eFunc_GetDeltaT` | Confirmed |
-| 63 | 69 | `eFunc_GetFrameLength` | Likely |
+| 63 | 69 | `eFunc_GetFrameLength` | Confirmed |
 | 64 | 75 | `eFunc_InputAnalogicValue` | Likely |
 | 66 | 78 | `eFunc_GenerateObject` | Confirmed |
 | 67 | 79 | `eFunc_CountGeneratedObjects` | Confirmed |
-| 69 | 81 | `eFunc_GetSubMapId` | Likely |
+| 69 | 81 | `eFunc_GetSubMapId` | Confirmed |
 | 70 | 82 | `eFunc_AddColor` | Confirmed |
 | 71 | 83 | `eFunc_AddRed` | Confirmed |
 | 72 | 84 | `eFunc_AddGreen` | Confirmed |
@@ -809,15 +822,15 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 78 | 90 | `eFunc_ColorGreen` | Confirmed |
 | 79 | 91 | `eFunc_ColorBlue` | Confirmed |
 | 80 | 92 | `eFunc_ColorAlpha` | Confirmed |
-| 81 | 93 | `eFunc_GetVMTColor` | Likely |
-| 82 | 94 | `eFunc_GetVMTSpecularCoef` | Likely |
-| 83 | 95 | `eFunc_GetVMTSpecularExponent` | Likely |
-| 84 | 96 | `eFunc_GetVMTDiffuseCoef` | Likely |
-| 85 | 97 | `eFunc_GetVMTAmbientCoef` | Likely |
-| 86 | 98 | `eFunc_GetVMTTextureScrollingCoefU` | Likely |
-| 87 | 99 | `eFunc_GetVMTTextureScrollingCoefV` | Likely |
-| 88 | 100 | `eFunc_GetVMTFrame` | Likely |
-| 89 | 101 | `eFunc_GetVMTNumberOfFrames` | Likely |
+| 81 | 93 | `eFunc_GetVMTColor` | Confirmed |
+| 82 | 94 | `eFunc_GetVMTSpecularCoef` | Confirmed |
+| 83 | 95 | `eFunc_GetVMTSpecularExponent` | Confirmed |
+| 84 | 96 | `eFunc_GetVMTDiffuseCoef` | Confirmed |
+| 85 | 97 | `eFunc_GetVMTAmbientCoef` | Confirmed |
+| 86 | 98 | `eFunc_GetVMTTextureScrollingCoefU` | Confirmed |
+| 87 | 99 | `eFunc_GetVMTTextureScrollingCoefV` | Confirmed |
+| 88 | 100 | `eFunc_GetVMTFrame` | Confirmed |
+| 89 | 101 | `eFunc_GetVMTNumberOfFrames` | Confirmed |
 | 96 | 137 | `eFunc_LitPointsDeMagie` | Confirmed |
 | 97 | 138 | `eFunc_LitPointsDeMagieMax` | Confirmed |
 | 98 | 139 | `eFunc_AjouteEtLitPointsDeMagie` | Confirmed |
@@ -839,45 +852,45 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 121 | 183 | `eFunc_ReseauCheminLePlusCourt` | Confirmed |
 | 122 | 184 | `eFunc_NetworkBuildOrderedPath` | Confirmed |
 | 123 | 185 | `eFunc_NetworkBuildOrderedPathCircular` | Confirmed |
-| 126 | 190 | `eFunc_ReseauLitIndexCourant` | Likely |
-| 127 | 191 | `eFunc_ReseauForceIndexCourant` | Likely |
-| 128 | 192 | `eFunc_ReseauLitPremierIndex` | Likely |
-| 129 | 193 | `eFunc_ReseauLitDernierIndex` | Likely |
-| 130 | 194 | `eFunc_ReseauIncrementIndex` | Likely |
-| 131 | 195 | `eFunc_ReseauDecrementIndex` | Likely |
-| 132 | 196 | `eFunc_ReseauLitWPAIndex` | Likely |
-| 133 | 197 | `eFunc_ReseauLitCapaciteLiaisonAIndex` | Likely |
-| 134 | 198 | `eFunc_ReseauChangeCapaciteLiaisonAIndex` | Likely |
-| 135 | 199 | `eFunc_ReseauLitPoidsLiaisonAIndex` | Likely |
-| 136 | 200 | `eFunc_ReseauChangePoidsLiaisonAIndex` | Likely |
-| 137 | 201 | `eFunc_NetworkGetIndexOfWPInMSWay` | Likely |
-| 138 | 202 | `eFunc_NetworkForceWPToCurrent` | Likely |
+| 126 | 190 | `eFunc_ReseauLitIndexCourant` | Confirmed |
+| 127 | 191 | `eFunc_ReseauForceIndexCourant` | Confirmed |
+| 128 | 192 | `eFunc_ReseauLitPremierIndex` | Confirmed |
+| 129 | 193 | `eFunc_ReseauLitDernierIndex` | Confirmed |
+| 130 | 194 | `eFunc_ReseauIncrementIndex` | Confirmed |
+| 131 | 195 | `eFunc_ReseauDecrementIndex` | Confirmed |
+| 132 | 196 | `eFunc_ReseauLitWPAIndex` | Confirmed |
+| 133 | 197 | `eFunc_ReseauLitCapaciteLiaisonAIndex` | Confirmed |
+| 134 | 198 | `eFunc_ReseauChangeCapaciteLiaisonAIndex` | Confirmed |
+| 135 | 199 | `eFunc_ReseauLitPoidsLiaisonAIndex` | Confirmed |
+| 136 | 200 | `eFunc_ReseauChangePoidsLiaisonAIndex` | Confirmed |
+| 137 | 201 | `eFunc_NetworkGetIndexOfWPInMSWay` | Confirmed |
+| 138 | 202 | `eFunc_NetworkForceWPToCurrent` | Confirmed |
 | 146 | 211 | `eFunc_GetScrollSpeed` | Confirmed |
 | 147 | 212 | `eFunc_MTGetScrollSpeed` | Confirmed |
 | 148 | 213 | `eFunc_GetNbFrame` | Confirmed |
 | 149 | 214 | `eFunc_DotProduct` | Confirmed |
 | 150 | 215 | `eFunc_CrossProduct` | Confirmed |
 | 151 | 216 | `eFunc_Normalize` | Confirmed |
-| 154 | 222 | `eFunc_GetCenterZDEType` | Likely |
-| 155 | 223 | `eFunc_GetCenterZDMType` | Likely |
-| 156 | 224 | `eFunc_GetCenterZDRType` | Likely |
-| 157 | 225 | `eFunc_GetCenterZDDType` | Likely |
-| 162 | 239 | `eFunc_GetPersoZoomFactor` | Likely |
-| 163 | 240 | `eFunc_GetPersoSighting` | Likely |
-| 164 | 241 | `eFunc_GetPersoHorizon` | Likely |
-| 165 | 242 | `eFunc_GetPersoBanking` | Likely |
-| 166 | 243 | `eFunc_LitPositionZDM` | Likely |
-| 167 | 244 | `eFunc_LitPositionZDE` | Likely |
-| 168 | 245 | `eFunc_LitPositionZDD` | Likely |
-| 169 | 246 | `eFunc_LitCentreZDM` | Likely |
-| 170 | 247 | `eFunc_LitCentreZDE` | Likely |
-| 171 | 248 | `eFunc_LitCentreZDD` | Likely |
+| 154 | 222 | `eFunc_GetCenterZDEType` | Confirmed |
+| 155 | 223 | `eFunc_GetCenterZDMType` | Confirmed |
+| 156 | 224 | `eFunc_GetCenterZDRType` | Confirmed |
+| 157 | 225 | `eFunc_GetCenterZDDType` | Confirmed |
+| 162 | 239 | `eFunc_GetPersoZoomFactor` | Confirmed |
+| 163 | 240 | `eFunc_GetPersoSighting` | Confirmed |
+| 164 | 241 | `eFunc_GetPersoHorizon` | Confirmed |
+| 165 | 242 | `eFunc_GetPersoBanking` | Confirmed |
+| 166 | 243 | `eFunc_LitPositionZDM` | Confirmed |
+| 167 | 244 | `eFunc_LitPositionZDE` | Confirmed |
+| 168 | 245 | `eFunc_LitPositionZDD` | Confirmed |
+| 169 | 246 | `eFunc_LitCentreZDM` | Confirmed |
+| 170 | 247 | `eFunc_LitCentreZDE` | Confirmed |
+| 171 | 248 | `eFunc_LitCentreZDD` | Confirmed |
 | 172 | 249 | `eFunc_LitAxeZDM` | Likely |
 | 173 | 250 | `eFunc_LitAxeZDE` | Likely |
 | 174 | 251 | `eFunc_LitAxeZDD` | Likely |
-| 175 | 252 | `eFunc_LitDimensionZDM` | Likely |
-| 176 | 253 | `eFunc_LitDimensionZDE` | Likely |
-| 177 | 254 | `eFunc_LitDimensionZDD` | Likely |
+| 175 | 252 | `eFunc_LitDimensionZDM` | Confirmed |
+| 176 | 253 | `eFunc_LitDimensionZDE` | Confirmed |
+| 177 | 254 | `eFunc_LitDimensionZDD` | Confirmed |
 | 178 | 255 | `eFunc_VecteurPointAxe` | Likely |
 | 179 | 256 | `eFunc_VecteurPointSegment` | Likely |
 | 180 | 257 | `eFunc_VectorContribution` | Likely |
@@ -898,20 +911,20 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 195 | 274 | `eFunc_GetCollideRate2` | Likely |
 | 196 | 275 | `eFunc_GetCollideMaterialType` | Likely |
 | 197 | 276 | `eFunc_GetCollideMaterialType2` | Likely |
-| 198 | 280 | `eFunc_GetCollisionPoint` | Likely |
-| 199 | 281 | `eFunc_GetCollisionVector` | Likely |
-| 200 | 282 | `eFunc_GetCollisionPerso` | Likely |
-| 201 | 283 | `eFunc_GetCollisionPointMaterial` | Likely |
-| 204 | 287 | `eFunc_GetCurrentCollidedGMT` | Likely |
-| 205 | 288 | `eFunc_GetColliderType` | Likely |
-| 206 | 289 | `eFunc_GetColliderActor` | Likely |
-| 207 | 290 | `eFunc_GetColliderVector` | Likely |
-| 208 | 292 | `eFunc_GetLastCollisionActor` | Likely |
-| 209 | 293 | `eFunc_ComputeRebondVector` | Likely |
-| 210 | 294 | `eFunc_GetModuleAbsolutePosition` | Likely |
-| 211 | 295 | `eFunc_GetModuleRelativePosition` | Likely |
-| 212 | 296 | `eFunc_GetModuleZoomFactor` | Likely |
-| 213 | 297 | `eFunc_GetModuleSighting` | Likely |
+| 198 | 280 | `eFunc_GetCollisionPoint` | Confirmed |
+| 199 | 281 | `eFunc_GetCollisionVector` | Confirmed |
+| 200 | 282 | `eFunc_GetCollisionPerso` | Confirmed |
+| 201 | 283 | `eFunc_GetCollisionPointMaterial` | Confirmed |
+| 204 | 287 | `eFunc_GetCurrentCollidedGMT` | Confirmed |
+| 205 | 288 | `eFunc_GetColliderType` | Confirmed |
+| 206 | 290 | `eFunc_GetColliderVector` | Confirmed |
+| 207 | 291 | `eFunc_GetColliderReal` | Confirmed |
+| 208 | 292 | `eFunc_GetLastCollisionActor` | Confirmed |
+| 209 | 293 | `eFunc_ComputeRebondVector` | Confirmed |
+| 210 | 294 | `eFunc_GetModuleAbsolutePosition` | Confirmed |
+| 211 | 295 | `eFunc_GetModuleRelativePosition` | Confirmed |
+| 212 | 296 | `eFunc_GetModuleZoomFactor` | Confirmed |
+| 213 | 297 | `eFunc_GetModuleSighting` | Confirmed |
 | 214 | 300 | `eFunc_CastIntegerToChannel` | Confirmed |
 | 221 | 308 | `eFunc_GetMechanicGravityFactor` | Confirmed |
 | 222 | 309 | `eFunc_GetMechanicSlide` | Confirmed |
@@ -930,16 +943,16 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 235 | 322 | `eFunc_GetSlideFactorX` | Confirmed |
 | 236 | 323 | `eFunc_GetSlideFactorY` | Confirmed |
 | 237 | 324 | `eFunc_GetSlideFactorZ` | Confirmed |
-| 238 | 325 | `eFunc_JumpImpulsion` | Likely |
-| 239 | 326 | `eFunc_GetSpeedAnim` | Likely |
-| 240 | 327 | `eFunc_HierGetFather` | Likely |
-| 241 | 328 | `eFunc_GetActivationZDD` | Likely |
-| 242 | 329 | `eFunc_GetActivationZDM` | Likely |
-| 243 | 330 | `eFunc_GetActivationZDE` | Likely |
-| 244 | 331 | `eFunc_GetActivationZDR` | Likely |
-| 245 | 332 | `eFunc_GetCollisionFrequency` | Likely |
-| 246 | 333 | `eFunc_GetBrainFrequency` | Likely |
-| 247 | 334 | `eFunc_GetLightFrequency` | Likely |
+| 238 | 325 | `eFunc_JumpImpulsion` | Confirmed |
+| 239 | 326 | `eFunc_GetSpeedAnim` | Confirmed |
+| 240 | 327 | `eFunc_HierGetFather` | Confirmed |
+| 241 | 328 | `eFunc_GetActivationZDD` | Confirmed |
+| 242 | 329 | `eFunc_GetActivationZDM` | Confirmed |
+| 243 | 330 | `eFunc_GetActivationZDE` | Confirmed |
+| 244 | 331 | `eFunc_GetActivationZDR` | Confirmed |
+| 245 | 332 | `eFunc_GetCollisionFrequency` | Confirmed |
+| 246 | 333 | `eFunc_GetBrainFrequency` | Confirmed |
+| 247 | 334 | `eFunc_GetLightFrequency` | Confirmed |
 | 248 | 335 | `eFunc_GetBooleanInArray` | Confirmed |
 | 249 | 336 | `eFunc_GetNumberOfBooleanInArray` | Confirmed |
 | 252 | 342 | `eFunc_GetCurrentLanguageId` | Confirmed |
@@ -976,10 +989,10 @@ entry. Several PC slots share a dispatch address, so matches are recorded per sl
 | 303 | 394 | `eFct_Cam_GetFocal` | Confirmed |
 | 304 | 395 | `eFct_Cam_GetZMin` | Confirmed |
 | 305 | 396 | `eFct_Cam_GetZMax` | Confirmed |
-| 306 | 397 | `eFct_Cam_GetTargetedSuperObject` | Likely |
-| 307 | 398 | `eFct_Cam_GetTypeOfViewport` | Likely |
-| 308 | 399 | `eFct_Cam_GetCameraOfViewport` | Likely |
-| 309 | 400 | `eFct_Cam_GetMainCamera` | Likely |
+| 306 | 397 | `eFct_Cam_GetTargetedSuperObject` | Confirmed |
+| 307 | 398 | `eFct_Cam_GetTypeOfViewport` | Confirmed |
+| 308 | 399 | `eFct_Cam_GetCameraOfViewport` | Confirmed |
+| 309 | 400 | `eFct_Cam_GetMainCamera` | Confirmed |
 | 310 | 401 | `eFct_Cam_ComputeTargetWithTgtPerso` | Confirmed |
 | 311 | 402 | `eFct_Cam_GetCurrentTargetPosition` | Confirmed |
 | 312 | 403 | `eFct_Cam_GetSectorCameraType` | Confirmed |
@@ -1368,9 +1381,58 @@ which precede the HUD, preserving the new-game counter-flash fix (2296480).
 `ORTOOL_WAKE=1` adds sector/order changes, traced actor flags and update counts, and the
 number of ticks with visible HUD number slots 15/16. `ORTOOL_START=new` bypasses manual
 revisit removals; `ORTOOL_STORY_BITS=1133,1095` supplies completed-story input, and
-`ORTOOL_PLACE=x,y,z,yaw@tick` isolates entry from route/input timing. Headless ortool treats
-active actors as in view after each update, replacing the viewer's frustum pass. Its
-traces cannot validate visibility-dependent gameplay or rendered appearance.
+`ORTOOL_PLACE=x,y,z,yaw@tick` isolates entry from route/input timing. By default, headless ortool
+treats active actors as in view after each update. `ORTOOL_VISIBILITY=1` uses the same actor
+bounding-sphere test as the renderer, with the game camera at 4:3. See
+[Camera visibility and falling actors](#camera-visibility-and-falling-actors-card-204).
+
+### Camera visibility and falling actors (card 204)
+
+In the GOG executable, the actor passes at 0x40AA10, 0x40A7C0 and 0x40AB90 apply their
+activity and distance gates before calling 0x40A5C0. Moving out of the current wake region
+can also clear activity at 0x4128D0. Camera visibility alone leaves mechanics running.
+0x412230 skips brain and mechanics on the combination of custom masks 0x800 (out of view)
+and 0x1000 (run only in view). It separately checks masks 0x8000 and 0x400000 for mechanics,
+with the latter requiring the far flag. At 0x40A5C0 the out-of-view animation gate checks
+custom mask 0x1001, subject to the 0x800000 override. OpenRayman already implements these gates.
+
+- **Learn_10 node 41 and Jail_20 node 13.** In `run4/actors.txt`, L4 actor 39 and L3 actor 11
+  match the saved positions and change custom flags from 0x200000 to 0x200800 while dipping
+  slightly on their first updates. Their flags allow mechanics to keep running while awake
+  and off camera. The log samples positions when state or flags change, so it leaves their
+  subsequent off-camera heights unknown. Their first scene positions in the recording are
+  approximately (-68.228, 206.381, -0.147) and (393.220, 321.303, 275.923), respectively.
+  Node 3 in each level switches off its stand-in at startup when it runs, then uses procedures
+  84 and 200 to bring it into the scene. Procedure 200 at 0x46BF20 leads to 0x432DA0, which
+  sets the dynamics placement and clears accumulated speed. The headless runs with visibility
+  enabled still fall to Z -2867 and -4148 before seeding the respective scene approaches.
+  Setting only Rayman's approach with `ORTOOL_PLACE` lets node 3 wake and the installed scripts
+  restore the stand-ins to the recorded scene heights within two ticks.
+- **Ball.** Node 7 spawns its stand-in from actor 04/01 +0x14 (function 66, 0x47CC30 →
+  0x40BCC0) and copies its position to Rayman. The stand-in's behaviour 3, rule 0d/01 +0xB28,
+  explicitly allows a loss of ground contact (condition 27 at 0x48A330), with a fallback after
+  250 ms without it. Node 8 requests `ile_10` through procedure 86 (0x467970 → 0x4054D0) when
+  its destination byte is 225. The request has no ground-contact requirement. Both headless
+  visibility modes request the cut on tick 639, with the stand-in at about Z -116.82. Any
+  continued fall in a longer single-level run takes place after the request, when the engine
+  would have changed levels. The recordings checked contain no Ball trace to establish whether
+  the original leaves the platform at the same point or reaches the same height.
+- **Chase_10 and Nave_10.** The hazards' fall behaviours use condition 75, bit 12 (0x48B0C0),
+  to call removal procedure 139 (0x467850). With camera visibility on, all three Chase_10
+  hazards (89, 91 and 92) are removed by tick 299. The two Nave_10 hazards (75 and 78) end
+  near Z -0.82 and 2.43 after 3,600 ticks, compared with approximately -1,900 and -1,450 when
+  using the default always-in-view pass.
+
+The shared OpenRayman pass updates custom 0x800 after each tick in opt-in headless runs. It uses
+the current transform to place and scale the bounding sphere at super object +0x34 and tests
+it against four side planes and the near plane. It includes live generated actors. This is the
+engine's frustum approximation. The original draw path (0x44B2E0 → 0x44B1B0 → 0x45C450) also
+uses draw sectors, activity, hiding and render flags. Its accepted-draw flag at standard +0x29
+mask 0x20 is separate from the shared OpenRayman pass.
+
+**Where this came from.** Own analysis of the local GOG executable at the addresses above,
+installed scripts inspected with `ortool brain`, the read-only `run4` recording and OpenRayman
+`ortool run` comparisons. No executable code was copied.
 
 Each frame, for each actor (0x4120D0):
 
@@ -2230,8 +2292,8 @@ Newly reached handlers:
 When simulating `--time` without drawing intermediate frames, the engine must still update
 visibility every tick. A sector wake sets custom bit 12; a visibility-gated portal otherwise
 stops after setting custom bit 13 and never hands off to the next level. ortool clears the
-visibility bit on active actors as its headless approximation; the engine uses the game
-camera frustum.
+visibility bit on active actors by default. Set `ORTOOL_VISIBILITY=1` for the 4:3 game-camera
+frustum during headless runs.
 
 ### Where this came from
 

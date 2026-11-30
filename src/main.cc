@@ -40,6 +40,7 @@
 #include <openrayman/game/menu.h>
 #include <openrayman/game/ui_text.h>
 #include <openrayman/game/smooth_motion.h>
+#include <openrayman/game/visibility.h>
 #include <openrayman/game/sound_placement.h>
 #include <openrayman/animation.h>
 #include <openrayman/brain.h>
@@ -1397,46 +1398,18 @@ namespace
 		}
 	}
 
-	// Custom bit 12 (0x800 in standard game +0x24): the actor isn't in view. The renderer sets it for
-	// actors whose bounding sphere (super object +0x34: centre, radius at +0x0C) lies outside the
-	// camera's side planes or behind its near plane, and clears it for the others (0x45C450, after
-	// the brains, so scripts see the last frame's). Actors without a sphere count as in view.
-	// Learn_10's fireflies fly off in front of the camera after inspecting Rayman and leave once
-	// it is set; Rayman's shot skips its particles when it is.
 	void update_visibility(app& a, const glm::mat4& view_projection)
 	{
 		if(!a.vm || !a.live)
 			return;
-		openrayman::game::live_memory& m = *a.live;
-		// The frustum's planes from the matrix rows (left, right, bottom, top, near), pointing in.
-		glm::mat4 t = glm::transpose(view_projection);
-		const glm::vec4 planes[] = { t[3] + t[0], t[3] - t[0], t[3] + t[1], t[3] - t[1], t[3] + t[2] };
-		std::vector<std::uint32_t> actors = a.vm->actors();
-		for(std::uint32_t so : a.vm->generated().alive())
-			actors.push_back(so);
-		for(std::uint32_t so : actors)
-		{
-			std::uint32_t actor = a.vm->actor_of(so);
-			std::uint32_t standard = actor && m.contains(actor + 4, 4) ? m.u32(actor + 4) : 0;
-			if(!standard || !m.contains(standard + 0x24, 4))
-				continue;
-			std::uint32_t sphere = m.contains(so + 0x34, 4) ? m.u32(so + 0x34) : 0;
-			auto placed = openrayman::game::global_placement(m, so);
-			bool outside = false;
-			if(sphere && placed && m.contains(sphere, 0x10))
-			{
-				vec3 centre = placed->apply({ m.f32(sphere), m.f32(sphere + 4), m.f32(sphere + 8) });
-				float radius = m.f32(sphere + 0x0C) * placed->uniform_scale();
-				for(const glm::vec4& plane : planes)
-				{
-					float length = glm::length(glm::vec3(plane));
-					if(length > 0 && glm::dot(glm::vec3(plane), glm::vec3(centre[0], centre[1], centre[2])) + plane.w < -radius * length)
-						outside = true;
-				}
-			}
-			std::uint32_t bits = m.u32(standard + 0x24);
-			m.write<std::uint32_t>(standard + 0x24, outside ? bits | 0x800u : bits & ~0x800u);
-		}
+		const glm::mat4 rows = glm::transpose(view_projection);
+		const glm::vec4 planes[] = {
+			rows[3] + rows[0], rows[3] - rows[0], rows[3] + rows[1], rows[3] - rows[1], rows[3] + rows[2]
+		};
+		game::visibility_frustum frustum;
+		for(std::size_t i = 0; i < frustum.size(); ++i)
+			frustum[i] = { { planes[i].x, planes[i].y, planes[i].z }, planes[i].w };
+		game::update_visibility(*a.vm, frustum);
 	}
 
 	// The same from the game camera, even when a tick has no preceding draw. The game draws
