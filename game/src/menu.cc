@@ -151,8 +151,8 @@ namespace openrayman::game
 			result.set(2, 500, 330, "/C:" + tr(ui_key::name_hint), 255, 11);
 			return result;
 		}
-		result.set(2, 500, 770, "/C:" + tr(ui_key::name_hint), 255, 11);
-		result.set(3, 500, 825, "/C:" + tr(ui_key::name_pad_hint), 255, 11);
+		// Pad: only the pad's buttons (the keyboard's Enter line shows without the grid).
+		result.set(2, 500, 790, "/C:" + tr(ui_key::name_pad_hint), 255, 11);
 		auto key = [&](int i, float centre, float y, std::string label, float size) {
 			const auto metrics = screen_slot_metrics(size);
 			float width = 0;
