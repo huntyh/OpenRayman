@@ -7730,12 +7730,12 @@ namespace openrayman::game
 	// 8: eProc_SetHitPointsMaxToMaxValue
 	// 9: eProc_AddHitPointsMax
 	// 10: eProc_SubHitPointsMax
-	// 11: eProc_TransparentDisplay (likely)
-	// 12: eProc_SetTransparency (likely)
-	// 13: eProc_ACT_SetDrawFlag (likely)
-	// 14: eProc_ModuleTransparentDisplay (likely)
+	// 11: eProc_TransparentDisplay
+	// 12: eProc_SetTransparency
+	// 13: eProc_ACT_SetDrawFlag
+	// 14: eProc_ModuleTransparentDisplay
 	// 15: eProc_ModuleTransparentDisplay2 (likely)
-	// 16: eProc_SetModuleTransparency (likely)
+	// 16: eProc_SetModuleTransparency
 	// 17: eProc_SetModuleTransparency2 (likely)
 	// 18: eProc_ListAffectPersoZDD
 	// 19: eProc_ListAffectModuleZDD
@@ -7744,23 +7744,23 @@ namespace openrayman::game
 	// 22: eProc_ListAffectPersoTypeZDE
 	// 23: eProc_ListAffectModuleTypeZDE
 	// 24: eProc_ListAffectTypeZDEWithTypeZDE
-	// 25: eProc_AddPersoInList (likely)
-	// 26: eProc_AddPersoInListAt (likely)
-	// 27: eProc_DeletePersoAtInList (likely)
-	// 28: eProc_FindPersoAndDeleteInList (likely)
-	// 29: eProc_ListSelect (likely)
-	// 30: eProc_ListUnSelect (likely)
-	// 31: eProc_ListSort (likely)
-	// 32: eProc_ListSortByFamily (likely)
-	// 33: eProc_ListSortByModel (likely)
-	// 34: eProc_FillListWithAllPersoOfAFamily (likely)
-	// 35: eProc_FillListWithAllPersoOfAModel (likely)
-	// 36: eProc_DeleteFamilyInList (likely)
-	// 37: eProc_DeleteModelInList (likely)
-	// 38: eProc_ListUnion (likely)
-	// 39: eProc_ListInter (likely)
-	// 40: eProc_ListDiff (likely)
-	// 41: eProc_ListAdd (likely)
+	// 25: eProc_AddPersoInList
+	// 26: eProc_AddPersoInListAt
+	// 27: eProc_DeletePersoAtInList
+	// 28: eProc_FindPersoAndDeleteInList
+	// 29: eProc_ListSelect
+	// 30: eProc_ListUnSelect
+	// 31: eProc_ListSort
+	// 32: eProc_ListSortByFamily
+	// 33: eProc_ListSortByModel
+	// 34: eProc_FillListWithAllPersoOfAFamily
+	// 35: eProc_FillListWithAllPersoOfAModel
+	// 36: eProc_DeleteFamilyInList
+	// 37: eProc_DeleteModelInList
+	// 38: eProc_ListUnion
+	// 39: eProc_ListInter
+	// 40: eProc_ListDiff
+	// 41: eProc_ListAdd
 	// 42: eProc_FogActivate
 	// 43: eProc_SetFogColor
 	// 44: eProc_SetFogNearFarInf
@@ -7775,14 +7775,14 @@ namespace openrayman::game
 	// 53: eProc_Magnet_SetDuration (likely)
 	// 54: eProc_FootPath_AddFootPrint (likely)
 	// 55: eProc_FootPath_Clear (likely)
-	// 56: eProc_SinEffect_SetFreq (likely)
-	// 57: eProc_SinEffect_SetAmplitude (likely)
-	// 58: eProc_SinEffect_SetState (likely)
-	// 59: eProc_SinEffect_SetFreq3D (likely)
-	// 62: eProc_SPO_SetDrawFlag (likely)
-	// 63: eProc_SPO_SetEngineDisplayModeFlag (likely)
-	// 64: eProc_DeactivateBut (likely)
-	// 65: eProc_ActivateBut (likely)
+	// 56: eProc_SinEffect_SetFreq
+	// 57: eProc_SinEffect_SetAmplitude
+	// 58: eProc_SinEffect_SetState
+	// 59: eProc_SinEffect_SetFreq3D
+	// 62: eProc_SPO_SetDrawFlag
+	// 63: eProc_SPO_SetEngineDisplayModeFlag
+	// 64: eProc_DeactivateBut
+	// 65: eProc_ActivateBut
 	// 67: eProc_ChangeComport
 	// 68: eProc_ChangeComportReflex
 	// 69: eProc_ChangeMyComport
@@ -7792,41 +7792,41 @@ namespace openrayman::game
 	// 73: eProc_ChangeActionForce
 	// 74: eProc_ChangeActionRandom
 	// 75: eProc_ChangeActionWithEvents
-	// 76: eKeyWord_Boucle (likely)
-	// 77: eKeyWord_FinBoucle (likely)
-	// 78: eKeyWord_Break (likely)
-	// 79: eProc_PlayerIsDead (likely)
-	// 80: eProc_ResetDynamicsWithCard (likely)
-	// 81: eProc_BreakAI (likely)
-	// 82: eProc_IgnoreTraceFlagForNextPicking (likely)
-	// 83: eProc_SetMainActor (likely)
-	// 84: eProc_ActivateObject (likely)
-	// 85: eProc_DesactivateObject (likely)
-	// 86: eProc_ChangeMap (likely)
-	// 88: eProc_SetActionReturn (likely)
-	// 89: eProc_FactorAnimationFrameRate (likely)
-	// 90: eProc_SetCharacterPriority (likely)
-	// 91: eProc_ForcePersoHandling (likely)
-	// 92: eProc_PlayerIsDeadWithPlacement (likely)
-	// 93: eProc_ReinitTableObjects (likely)
-	// 94: eProc_ChangeCurrentObjectTable (likely)
-	// 95: eProc_BuildObjectTableFromTableAndString (likely)
-	// 96: eProc_BuildObjectTableFromFormattedString (likely)
-	// 101: eProc_QuitGame (likely)
-	// 102: eProc_ActivateChannel (likely)
-	// 103: eProc_DeactivateChannel (likely)
-	// 104: eProc_PersoLightOn (likely)
-	// 105: eProc_PersoLightOff (likely)
-	// 106: eProc_SetPersoLightColor (likely)
-	// 107: eProc_SetPersoLightNearFar (likely)
-	// 108: eProc_SetPersoLightLittleBigAlpha (likely)
-	// 109: eProc_SetPersoLightGyrophare (likely)
-	// 110: eProc_SetPersoLightPulse (likely)
-	// 111: eProc_SetPersoLightParalleleType (likely)
-	// 112: eProc_SetPersoLightSphericalType (likely)
-	// 113: eProc_SetPersoLightHotSpotType (likely)
-	// 114: eProc_SetPersoLightAmbientType (likely)
-	// 120: eProc_DefaultDisplay (likely)
+	// 76: eKeyWord_Boucle
+	// 77: eKeyWord_FinBoucle
+	// 78: eKeyWord_Break
+	// 79: eProc_PlayerIsDead
+	// 80: eProc_ResetDynamicsWithCard
+	// 81: eProc_BreakAI
+	// 82: eProc_IgnoreTraceFlagForNextPicking
+	// 83: eProc_SetMainActor
+	// 84: eProc_ActivateObject
+	// 85: eProc_DesactivateObject
+	// 86: eProc_ChangeMap
+	// 88: eProc_SetActionReturn
+	// 89: eProc_FactorAnimationFrameRate
+	// 90: eProc_SetCharacterPriority
+	// 91: eProc_ForcePersoHandling
+	// 92: eProc_PlayerIsDeadWithPlacement
+	// 93: eProc_SwapLinkTableObjects
+	// 94: eProc_ChangeCurrentObjectTable
+	// 95: eProc_BuildObjectTableFromTableAndString
+	// 96: eProc_BuildObjectTableFromFormattedString
+	// 101: eProc_QuitGame
+	// 102: eProc_ActivateChannel
+	// 103: eProc_DeactivateChannel
+	// 104: eProc_PersoLightOn
+	// 105: eProc_PersoLightOff
+	// 106: eProc_SetPersoLightColor
+	// 107: eProc_SetPersoLightNearFar
+	// 108: eProc_SetPersoLightLittleBigAlpha
+	// 109: eProc_SetPersoLightGyrophare
+	// 110: eProc_SetPersoLightPulse
+	// 111: eProc_SetPersoLightParalleleType
+	// 112: eProc_SetPersoLightSphericalType
+	// 113: eProc_SetPersoLightHotSpotType
+	// 114: eProc_SetPersoLightAmbientType
+	// 120: eProc_DefaultDisplay
 	// 121: eProc_DisplayVignette
 	// 122: eProc_DeleteVignette
 	// 123: eProc_PRT_SetGeneratorOn (likely)
@@ -7841,12 +7841,12 @@ namespace openrayman::game
 	// 132: eProc_PRT_SetInfiniteLifeTime (likely)
 	// 133: eProc_PRT_SetConstantLifeTime (likely)
 	// 134: eProc_PRT_SetPobabilistLifeTime (likely)
-	// 135: eProc_Turn (likely)
-	// 136: eProc_Turn2 (likely)
-	// 137: eProc_DeltaTurnPerso (likely)
-	// 138: eProc_TurnPerso (likely)
-	// 139: eProc_KillPerso (likely)
-	// 140: eProc_KillPersoAndClearVariable (likely)
+	// 135: eProc_Turn
+	// 136: eProc_Turn2
+	// 137: eProc_DeltaTurnPerso
+	// 138: eProc_TurnPerso
+	// 139: eProc_KillPerso
+	// 140: eProc_KillPersoAndClearVariable
 	// 157: eProc_SetPersoAbsolutePosition (likely)
 	// 158: eProc_SetPersoAtModulePosition (likely)
 	// 160: eProc_RelativeMovePerso (likely)
@@ -7860,52 +7860,52 @@ namespace openrayman::game
 	// 168: eProc_RotatePersoAroundXwithOffset (likely)
 	// 169: eProc_RotatePersoAroundYwithOffset (likely)
 	// 170: eProc_RotatePersoAroundZwithOffset (likely)
-	// 171: eProc_SetFullPersoOrientation (likely)
-	// 172: eProc_SetFullPersoOrientationWithOffset (likely)
+	// 171: eProc_SetFullPersoOrientation
+	// 172: eProc_SetFullPersoOrientationWithOffset
 	// 173: eProc_ZoomPerso (likely)
-	// 174: eProc_ChangeOneCustomBit (likely)
-	// 175: eProc_ChangeManyCustomBits (likely)
-	// 176: eProc_ImposeSpeed (likely)
-	// 177: eProc_ImposeSpeedX (likely)
-	// 178: eProc_ImposeSpeedY (likely)
-	// 179: eProc_ImposeSpeedZ (likely)
-	// 180: eProc_ImposeSpeedXY (likely)
-	// 181: eProc_ImposeSpeedXYZ (likely)
-	// 182: eProc_ImposeAbsoluteSpeed (likely)
-	// 183: eProc_ImposeAbsoluteSpeedX (likely)
-	// 184: eProc_ImposeAbsoluteSpeedY (likely)
-	// 185: eProc_ImposeAbsoluteSpeedZ (likely)
-	// 186: eProc_ImposeAbsoluteSpeedXY (likely)
-	// 187: eProc_ImposeAbsoluteSpeedXYZ (likely)
-	// 188: eProc_ProposeSpeed (likely)
-	// 189: eProc_ProposeSpeedX (likely)
-	// 190: eProc_ProposeSpeedY (likely)
-	// 191: eProc_ProposeSpeedZ (likely)
-	// 192: eProc_ProposeSpeedXY (likely)
-	// 193: eProc_ProposeSpeedXYZ (likely)
-	// 194: eProc_ProposeAbsoluteSpeed (likely)
-	// 195: eProc_ProposeAbsoluteSpeedX (likely)
-	// 196: eProc_ProposeAbsoluteSpeedY (likely)
-	// 197: eProc_ProposeAbsoluteSpeedZ (likely)
-	// 198: eProc_ProposeAbsoluteSpeedXY (likely)
-	// 199: eProc_ProposeAbsoluteSpeedXYZ (likely)
-	// 200: eProc_FixePositionPerso (likely)
-	// 201: eProc_AddSpeed (likely)
-	// 202: eProc_AddSpeedX (likely)
-	// 203: eProc_AddSpeedY (likely)
-	// 204: eProc_AddSpeedZ (likely)
-	// 205: eProc_AddSpeedXY (likely)
-	// 206: eProc_AddSpeedXYZ (likely)
-	// 207: eProc_AddAbsoluteSpeed (likely)
-	// 208: eProc_AddAbsoluteSpeedX (likely)
-	// 209: eProc_AddAbsoluteSpeedY (likely)
-	// 210: eProc_AddAbsoluteSpeedZ (likely)
-	// 211: eProc_AddAbsoluteSpeedXY (likely)
-	// 212: eProc_AddAbsoluteSpeedXYZ (likely)
-	// 213: eProc_PrepareMorph (likely)
-	// 214: eProc_PrepareMorphMT (likely)
-	// 215: eProc_StopMorph (likely)
-	// 216: eProc_ReleaseAllModulesControl (likely)
+	// 174: eProc_ChangeOneCustomBit
+	// 175: eProc_ChangeManyCustomBits
+	// 176: eProc_ImposeSpeed
+	// 177: eProc_ImposeSpeedX
+	// 178: eProc_ImposeSpeedY
+	// 179: eProc_ImposeSpeedZ
+	// 180: eProc_ImposeSpeedXY
+	// 181: eProc_ImposeSpeedXYZ
+	// 182: eProc_ImposeAbsoluteSpeed
+	// 183: eProc_ImposeAbsoluteSpeedX
+	// 184: eProc_ImposeAbsoluteSpeedY
+	// 185: eProc_ImposeAbsoluteSpeedZ
+	// 186: eProc_ImposeAbsoluteSpeedXY
+	// 187: eProc_ImposeAbsoluteSpeedXYZ
+	// 188: eProc_ProposeSpeed
+	// 189: eProc_ProposeSpeedX
+	// 190: eProc_ProposeSpeedY
+	// 191: eProc_ProposeSpeedZ
+	// 192: eProc_ProposeSpeedXY
+	// 193: eProc_ProposeSpeedXYZ
+	// 194: eProc_ProposeAbsoluteSpeed
+	// 195: eProc_ProposeAbsoluteSpeedX
+	// 196: eProc_ProposeAbsoluteSpeedY
+	// 197: eProc_ProposeAbsoluteSpeedZ
+	// 198: eProc_ProposeAbsoluteSpeedXY
+	// 199: eProc_ProposeAbsoluteSpeedXYZ
+	// 200: eProc_FixePositionPerso
+	// 201: eProc_AddSpeed
+	// 202: eProc_AddSpeedX
+	// 203: eProc_AddSpeedY
+	// 204: eProc_AddSpeedZ
+	// 205: eProc_AddSpeedXY
+	// 206: eProc_AddSpeedXYZ
+	// 207: eProc_AddAbsoluteSpeed
+	// 208: eProc_AddAbsoluteSpeedX
+	// 209: eProc_AddAbsoluteSpeedY
+	// 210: eProc_AddAbsoluteSpeedZ
+	// 211: eProc_AddAbsoluteSpeedXY
+	// 212: eProc_AddAbsoluteSpeedXYZ
+	// 213: eProc_PrepareMorph
+	// 214: eProc_StopMorph
+	// 215: eProc_Morphing
+	// 216: eProc_ReleaseAllModulesControl
 	// 217: eProc_ChangeModuleSighting (likely)
 	// 218: eProc_SetModuleAbsolutePosition (likely)
 	// 219: eProc_RelativeMoveModule (likely)
@@ -7918,37 +7918,37 @@ namespace openrayman::game
 	// 226: eProc_RotateModuleAroundXwithOffset (likely)
 	// 227: eProc_RotateModuleAroundYwithOffset (likely)
 	// 228: eProc_RotateModuleAroundZwithOffset (likely)
-	// 229: eProc_SetFullModuleOrientation (likely)
-	// 230: eProc_SetFullModuleOrientationWithOffset (likely)
+	// 229: eProc_SetFullModuleOrientation
+	// 230: eProc_SetFullModuleOrientationWithOffset
 	// 231: eProc_ZoomModule (likely)
-	// 232: eProc_SetColliderType (likely)
-	// 233: eProc_SetColliderActor (likely)
-	// 234: eProc_SetColliderVector (likely)
-	// 235: eProc_ResetLastCollisionActor (likely)
-	// 236: eProc_ClearCollisionReport (likely)
-	// 239: eProc_StringAddChar (likely)
-	// 240: eProc_StringReplaceChar (likely)
-	// 241: eProc_StringRemoveChar (likely)
+	// 232: eProc_SetColliderType
+	// 233: eProc_SetColliderActor
+	// 234: eProc_SetColliderReal
+	// 235: eProc_ResetLastCollisionActor
+	// 236: eProc_ClearCollisionReport
+	// 239: eProc_StringAddChar
+	// 240: eProc_StringReplaceChar
+	// 241: eProc_StringRemoveChar
 	// 242: eProc_ChangeLanguage (likely)
-	// 244: eProc_SetMechanicAnimation (likely)
-	// 245: eProc_SetMechanicCollide (likely)
-	// 246: eProc_SetMechanicGravity (likely)
-	// 247: eProc_SetMechanicTilt (likely)
-	// 248: eProc_SetMechanicGi (likely)
-	// 249: eProc_SetMechanicClimb (likely)
-	// 250: eProc_SetMechanicOnGround (likely)
-	// 251: eProc_SetMechanicSpider (likely)
-	// 252: eProc_SetMechanicShoot (likely)
-	// 253: eProc_SetMechanicSwim (likely)
-	// 254: eProc_SetMechanicNeverFall (likely)
-	// 255: eProc_SetMechanicNewMechanic (likely)
-	// 256: eProc_SetMechanicCollisionControl (likely)
-	// 257: eProc_SetMechanicKeepSpeedZ (likely)
-	// 258: eProc_SetMechanicSpeedLimit (likely)
-	// 259: eProc_SetMechanicInertia (likely)
-	// 260: eProc_SetMechanicStream (likely)
-	// 261: eProc_SetMechanicStickOnPlatform (likely)
-	// 262: eProc_SetMechanicScale (likely)
+	// 244: eProc_SetMechanicAnimation
+	// 245: eProc_SetMechanicCollide
+	// 246: eProc_SetMechanicGravity
+	// 247: eProc_SetMechanicTilt
+	// 248: eProc_SetMechanicGi
+	// 249: eProc_SetMechanicClimb
+	// 250: eProc_SetMechanicOnGround
+	// 251: eProc_SetMechanicSpider
+	// 252: eProc_SetMechanicShoot
+	// 253: eProc_SetMechanicSwim
+	// 254: eProc_SetMechanicNeverFall
+	// 255: eProc_SetMechanicNewMechanic
+	// 256: eProc_SetMechanicCollisionControl
+	// 257: eProc_SetMechanicKeepSpeedZ
+	// 258: eProc_SetMechanicSpeedLimit
+	// 259: eProc_SetMechanicInertia
+	// 260: eProc_SetMechanicStream
+	// 261: eProc_SetMechanicStickOnPlatform
+	// 262: eProc_SetMechanicScale
 	// 263: eProc_SetMechanicGravityFactor
 	// 264: eProc_SetMechanicSlide
 	// 265: eProc_SetMechanicRebound
@@ -7965,74 +7965,74 @@ namespace openrayman::game
 	// 276: eProc_SetMechanicStreamSpeed
 	// 277: eProc_SetMechanicStreamFactor
 	// 278: eProc_AddMechanicStreamSpeed
-	// 280: eProc_MoveLimit (likely)
-	// 281: eProc_MoveLimitX (likely)
-	// 282: eProc_MoveLimitY (likely)
-	// 283: eProc_MoveLimitZ (likely)
-	// 284: eProc_MoveLimitXYZ (likely)
-	// 285: eProc_StopMoveLimitX (likely)
-	// 286: eProc_StopMoveLimitY (likely)
-	// 287: eProc_StopMoveLimitZ (likely)
-	// 288: eProc_StopMoveLimitXYZ (likely)
-	// 289: eProc_SetPlatformLink (likely)
-	// 290: eProc_FreePlatformLink (likely)
-	// 291: eProc_MecSetScale (likely)
-	// 292: eProc_MecSetSlideFactorXYZ (likely)
-	// 293: eProc_MecSetSlideFactorX (likely)
-	// 294: eProc_MecSetSlideFactorY (likely)
-	// 295: eProc_MecSetSlideFactorZ (likely)
-	// 296: eProc_MecSetClimbSpeedLimit (likely)
-	// 297: eProc_MecSetHangingLimit (likely)
-	// 298: eProc_MecSetHangingOff (likely)
-	// 299: eProc_MecSetBaseCoeff (likely)
-	// 300: eProc_MecSetWalkCoeff (likely)
-	// 301: eProc_HierSetFather (likely)
-	// 302: eProc_HierFreeFather (likely)
-	// 303: eProc_HierListOfSon (likely)
-	// 304: eProc_HierSetPlatformType (likely)
-	// 305: eProc_HierControlLink (likely)
-	// 306: eProc_HierFreezeEngine (likely)
-	// 307: eProc_FixePositionZDM (likely)
-	// 308: eProc_FixePositionZDD (likely)
-	// 309: eProc_FixePositionZDE (likely)
-	// 310: eProc_ChangeGameMaterialZDE (likely)
-	// 311: eProc_SPO_ChangeFlag (likely)
-	// 312: eProc_SPO_ChangeFlagRecursively (likely)
-	// 313: eProc_ActChangeSpoFlag (likely)
-	// 314: eProc_ChangeScreenSize (likely)
-	// 315: eProc_ChangeScreenClip (likely)
-	// 316: eProc_ChangeScreenPos (likely)
-	// 317: eProc_ChangeScreenPosPercent (likely)
-	// 318: eProc_DisplayShadow (likely)
-	// 319: eProc_ChangeShadowHeight (likely)
-	// 320: eProc_ChangeShadowVector (likely)
-	// 321: eProc_ForceActivationZDD (likely)
-	// 322: eProc_ForceActivationZDM (likely)
-	// 323: eProc_ForceActivationZDE (likely)
-	// 324: eProc_ForceActivationZDR (likely)
-	// 325: eProc_ForceDesactivationZDD (likely)
-	// 326: eProc_ForceDesactivationZDM (likely)
-	// 327: eProc_ForceDesactivationZDE (likely)
-	// 328: eProc_ForceDesactivationZDR (likely)
-	// 329: eProc_LibereActivationZDD (likely)
-	// 330: eProc_LibereActivationZDM (likely)
-	// 331: eProc_LibereActivationZDE (likely)
-	// 332: eProc_LibereActivationZDR (likely)
-	// 333: eProc_ActiveZDR (likely)
-	// 334: eProc_SetNoCollisionWithMap (likely)
+	// 280: eProc_MoveLimit
+	// 281: eProc_MoveLimitX
+	// 282: eProc_MoveLimitY
+	// 283: eProc_MoveLimitZ
+	// 284: eProc_MoveLimitXYZ
+	// 285: eProc_StopMoveLimitX
+	// 286: eProc_StopMoveLimitY
+	// 287: eProc_StopMoveLimitZ
+	// 288: eProc_StopMoveLimitXYZ
+	// 289: eProc_SetPlatformLink
+	// 290: eProc_FreePlatformLink
+	// 291: eProc_MecSetScale
+	// 292: eProc_MecSetSlideFactorXYZ
+	// 293: eProc_MecSetSlideFactorX
+	// 294: eProc_MecSetSlideFactorY
+	// 295: eProc_MecSetSlideFactorZ
+	// 296: eProc_MecSetClimbSpeedLimit
+	// 297: eProc_MecSetHangingLimit
+	// 298: eProc_MecSetHangingOff
+	// 299: eProc_MecSetBaseCoeff
+	// 300: eProc_MecSetWalkCoeff
+	// 301: eProc_HierSetFather
+	// 302: eProc_HierFreeFather
+	// 303: eProc_HierListOfSon
+	// 304: eProc_HierSetPlatformType
+	// 305: eProc_HierControlLink
+	// 306: eProc_HierFreezeEngine
+	// 307: eProc_FixePositionZDM
+	// 308: eProc_FixePositionZDD
+	// 309: eProc_FixePositionZDE
+	// 310: eProc_ChangeLightIntensity
+	// 311: eProc_SPO_ChangeFlag
+	// 312: eProc_ActChangeSpoFlag
+	// 313: eProc_ChangeScreenSize
+	// 314: eProc_ChangeScreenClip
+	// 315: eProc_ChangeScreenPos
+	// 316: eProc_ChangeScreenPosPercent
+	// 317: eProc_ChangeScreenRatio
+	// 318: eProc_DisplayShadow
+	// 319: eProc_ChangeShadowHeight
+	// 320: eProc_ChangeShadowVector
+	// 321: eProc_ForceActivationZDD
+	// 322: eProc_ForceActivationZDM
+	// 323: eProc_ForceActivationZDE
+	// 324: eProc_ForceActivationZDR
+	// 325: eProc_ForceDesactivationZDD
+	// 326: eProc_ForceDesactivationZDM
+	// 327: eProc_ForceDesactivationZDE
+	// 328: eProc_ForceDesactivationZDR
+	// 329: eProc_LibereActivationZDD
+	// 330: eProc_LibereActivationZDM
+	// 331: eProc_LibereActivationZDE
+	// 332: eProc_LibereActivationZDR
+	// 333: eProc_ActiveZDR
+	// 334: eProc_SetNoCollisionWithMap
 	// 335: eProc_SetNoCollisionWithProjectile (likely)
 	// 336: eProc_SetNoCollisionWithSecondCharact (likely)
 	// 337: eProc_SetNoCollisionWithMainCharact (likely)
 	// 338: eProc_SetNoCollisionWithOtherSectors (likely)
-	// 339: eProc_SetNoCollisionZdeWithProjectile (likely)
-	// 340: eProc_SetCollComputeFrequency (likely)
-	// 341: eProc_SetBrainComputeFrequency (likely)
+	// 339: eProc_SetNoCollisionZdeWithProjectile
+	// 340: eProc_SetCollComputeFrequency
+	// 341: eProc_SetBrainComputeFrequency
 	// 346: eProc_ReadAnalogJoystick (likely)
-	// 347: eProc_SetAnalogJoystickAxes (likely)
-	// 349: eProc_GetPadCalibration (likely)
-	// 350: eProc_SetPadCalibration (likely)
-	// 351: eProc_SetBooleanInArray (likely)
-	// 352: eProc_SetDefaultFormatCharacter (likely)
+	// 347: eProc_SetAnalogJoystickAxes
+	// 349: eProc_GetPadCalibration
+	// 350: eProc_SetPadCalibration
+	// 351: eProc_SetBooleanInArray
+	// 352: eProc_SetDefaultFormatCharacter
 	// 369: eProc_ShellExecute (likely)
 	// 370: eProc_FixePointsDeMagie
 	// 371: eProc_FixePointsDeMagieMax
@@ -8050,19 +8050,19 @@ namespace openrayman::game
 	// 383: eProc_AjoutePointsDairMax
 	// 384: eProc_EnlevePointsDair
 	// 385: eProc_EnlevePointsDairMax
-	// 387: eProc_FixeLumierePersoOnOff (likely)
-	// 395: eProc_ChangeTypeOfWP (likely)
-	// 396: eProc_SetCapabilities (likely)
-	// 397: eProc_AddCapabilities (likely)
-	// 398: eProc_SubCapabilities (likely)
-	// 399: eProc_ChangeCapabilities (likely)
-	// 400: eProc_ReinitGraph (likely)
-	// 401: eProc_FixeVitesseTexture (likely)
-	// 402: eProc_ScrollingOnOff (likely)
-	// 403: eProc_FixeDecalageTexture (likely)
-	// 404: eProc_ScrollingPause (likely)
-	// 405: eProc_ChangeCurrFrame (likely)
-	// 406: eProc_ChangeRandomFrame (likely)
+	// 387: eProc_FixeLumierePersoLocal
+	// 395: eProc_ChangeTypeOfWP
+	// 396: eProc_SetCapabilities
+	// 397: eProc_AddCapabilities
+	// 398: eProc_SubCapabilities
+	// 399: eProc_ChangeCapabilities
+	// 400: eProc_ReinitGraph
+	// 401: eProc_FixeVitesseTexture
+	// 402: eProc_ScrollingOnOff
+	// 403: eProc_FixeDecalageTexture
+	// 404: eProc_ScrollingPause
+	// 405: eProc_ChangeCurrFrame
+	// 406: eProc_ChangeRandomFrame
 	// 407: eProc_FreezeAnim
 	// 408: eProc_UnFreezeAnim
 	// 409: eProc_SetSuperimposed
@@ -8070,17 +8070,17 @@ namespace openrayman::game
 	// 411: eProc_ReleaseSuperimposed
 	// 415: eProc_TurnToPositionAngle
 	// 416: eProc_TurnToPositionSpeed
-	// 418: eProc_ActiveJoystickAnal (likely)
-	// 419: eProc_UnActiveJoystickAnal (likely)
-	// 420: eProc_SetZDMSizeSphere (likely)
+	// 418: eProc_ActiveJoystickAnal
+	// 419: eProc_UnActiveJoystickAnal
+	// 420: eProc_SetZDMSizeSphere
 	// 421: eProc_SetZDDSizeCone (likely)
-	// 433: eProc_ChangePersoSighting (likely)
-	// 435: eProc_InitKeyBoardBouton (likely)
-	// 436: eProc_PadSetCenterposition (likely)
-	// 437: eProc_PadSetMaximalValues (likely)
+	// 433: eProc_ChangePersoSighting
+	// 435: eProc_InitKeyBoardDirections
+	// 436: eProc_PadSetCenterposition
+	// 437: eProc_PadSetMaximalValues
 	// 441: eProc_SaveSinusContext
 	// 442: eProc_RestoreSinusContext
-	// 444: eProc_Cam_UpdatePosition (likely)
+	// 444: eProc_Cam_UpdatePosition
 	// 445: eProc_Cam_ChangeShiftTarget
 	// 446: eProc_Cam_ChangeShiftPos
 	// 447: eProc_Cam_ChangeDistMin
@@ -8103,11 +8103,11 @@ namespace openrayman::game
 	// 464: eProc_Cam_ChangeFocal
 	// 465: eProc_Cam_ChangeZMin
 	// 466: eProc_Cam_ChangeZMax
-	// 467: eProc_Cam_ChangeTgtPerso (likely)
-	// 468: eProc_Cam_ChangeSecondTgtPerso (likely)
-	// 469: eProc_Cam_ChangeChannel (likely)
-	// 470: eProc_Cam_Activate (likely)
-	// 471: eProc_Cam_AssociateViewport (likely)
+	// 467: eProc_Cam_ChangeTgtPerso
+	// 468: eProc_Cam_ChangeSecondTgtPerso
+	// 469: eProc_Cam_ChangeChannel
+	// 470: eProc_Cam_Activate
+	// 471: eProc_Cam_AssociateViewport
 	// 472: eProc_Cam_ResetIAFlags
 	// 473: eProc_Cam_SetFlagNoDynamicTarget
 	// 474: eProc_Cam_SetFlagNoAverageMoveTgtPerso
@@ -8127,14 +8127,14 @@ namespace openrayman::game
 	// 488: eProc_Cam_SetFlagFixedOrientation
 	// 489: eProc_Cam_SetFlagNoObstacle
 	// 490: eProc_Cam_SetFlagNoCollisionWhenNotMoving
-	// 491: eProc_Cam_ChangeConstants (likely)
-	// 492: eProc_Cam_SaveConstants (likely)
-	// 493: eProc_Cam_RestoreConstants (likely)
+	// 491: eProc_Cam_ChangeConstants
+	// 492: eProc_Cam_SaveConstants
+	// 493: eProc_Cam_RestoreConstants
 	// 495: eProc_Cam_ForceTarget
 	// 496: eProc_Cam_ForcePosition
 	// 497: eProc_Cam_ForceRefAxis
 	// 500: eProc_Cam_ForceNormalState
-	// 501: eProc_Cam_ForceMovingOnRail (likely)
+	// 501: eProc_Cam_ForceMovingOnRail
 	//
 	// Function
 	// 0: eFunc_GetPersoAbsolutePosition
@@ -8190,8 +8190,8 @@ namespace openrayman::game
 	// 50: eFunc_GivePersoInList
 	// 51: eFunc_AbsoluteVector (likely)
 	// 52: eFunc_RelativeVector (likely)
-	// 53: eFunc_VecteurLocalToGlobal (likely)
-	// 54: eFunc_VecteurGlobalToLocal (likely)
+	// 53: eFunc_VecteurLocalToGlobal
+	// 54: eFunc_VecteurGlobalToLocal
 	// 55: eFunc_GetMagnetStrength (likely)
 	// 56: eFunc_GetMagnetFar (likely)
 	// 57: eFunc_GetMagnetNear (likely)
@@ -8200,11 +8200,11 @@ namespace openrayman::game
 	// 60: eFunc_GetTime
 	// 61: eFunc_GetElapsedTime
 	// 62: eFunc_GetDeltaT
-	// 63: eFunc_GetFrameLength (likely)
+	// 63: eFunc_GetFrameLength
 	// 64: eFunc_InputAnalogicValue (likely)
 	// 66: eFunc_GenerateObject
 	// 67: eFunc_CountGeneratedObjects
-	// 69: eFunc_GetSubMapId (likely)
+	// 69: eFunc_GetSubMapId
 	// 70: eFunc_AddColor
 	// 71: eFunc_AddRed
 	// 72: eFunc_AddGreen
@@ -8216,15 +8216,15 @@ namespace openrayman::game
 	// 78: eFunc_ColorGreen
 	// 79: eFunc_ColorBlue
 	// 80: eFunc_ColorAlpha
-	// 81: eFunc_GetVMTColor (likely)
-	// 82: eFunc_GetVMTSpecularCoef (likely)
-	// 83: eFunc_GetVMTSpecularExponent (likely)
-	// 84: eFunc_GetVMTDiffuseCoef (likely)
-	// 85: eFunc_GetVMTAmbientCoef (likely)
-	// 86: eFunc_GetVMTTextureScrollingCoefU (likely)
-	// 87: eFunc_GetVMTTextureScrollingCoefV (likely)
-	// 88: eFunc_GetVMTFrame (likely)
-	// 89: eFunc_GetVMTNumberOfFrames (likely)
+	// 81: eFunc_GetVMTColor
+	// 82: eFunc_GetVMTSpecularCoef
+	// 83: eFunc_GetVMTSpecularExponent
+	// 84: eFunc_GetVMTDiffuseCoef
+	// 85: eFunc_GetVMTAmbientCoef
+	// 86: eFunc_GetVMTTextureScrollingCoefU
+	// 87: eFunc_GetVMTTextureScrollingCoefV
+	// 88: eFunc_GetVMTFrame
+	// 89: eFunc_GetVMTNumberOfFrames
 	// 96: eFunc_LitPointsDeMagie
 	// 97: eFunc_LitPointsDeMagieMax
 	// 98: eFunc_AjouteEtLitPointsDeMagie
@@ -8246,45 +8246,45 @@ namespace openrayman::game
 	// 121: eFunc_ReseauCheminLePlusCourt
 	// 122: eFunc_NetworkBuildOrderedPath
 	// 123: eFunc_NetworkBuildOrderedPathCircular
-	// 126: eFunc_ReseauLitIndexCourant (likely)
-	// 127: eFunc_ReseauForceIndexCourant (likely)
-	// 128: eFunc_ReseauLitPremierIndex (likely)
-	// 129: eFunc_ReseauLitDernierIndex (likely)
-	// 130: eFunc_ReseauIncrementIndex (likely)
-	// 131: eFunc_ReseauDecrementIndex (likely)
-	// 132: eFunc_ReseauLitWPAIndex (likely)
-	// 133: eFunc_ReseauLitCapaciteLiaisonAIndex (likely)
-	// 134: eFunc_ReseauChangeCapaciteLiaisonAIndex (likely)
-	// 135: eFunc_ReseauLitPoidsLiaisonAIndex (likely)
-	// 136: eFunc_ReseauChangePoidsLiaisonAIndex (likely)
-	// 137: eFunc_NetworkGetIndexOfWPInMSWay (likely)
-	// 138: eFunc_NetworkForceWPToCurrent (likely)
+	// 126: eFunc_ReseauLitIndexCourant
+	// 127: eFunc_ReseauForceIndexCourant
+	// 128: eFunc_ReseauLitPremierIndex
+	// 129: eFunc_ReseauLitDernierIndex
+	// 130: eFunc_ReseauIncrementIndex
+	// 131: eFunc_ReseauDecrementIndex
+	// 132: eFunc_ReseauLitWPAIndex
+	// 133: eFunc_ReseauLitCapaciteLiaisonAIndex
+	// 134: eFunc_ReseauChangeCapaciteLiaisonAIndex
+	// 135: eFunc_ReseauLitPoidsLiaisonAIndex
+	// 136: eFunc_ReseauChangePoidsLiaisonAIndex
+	// 137: eFunc_NetworkGetIndexOfWPInMSWay
+	// 138: eFunc_NetworkForceWPToCurrent
 	// 146: eFunc_GetScrollSpeed
 	// 147: eFunc_MTGetScrollSpeed
 	// 148: eFunc_GetNbFrame
 	// 149: eFunc_DotProduct
 	// 150: eFunc_CrossProduct
 	// 151: eFunc_Normalize
-	// 154: eFunc_GetCenterZDEType (likely)
-	// 155: eFunc_GetCenterZDMType (likely)
-	// 156: eFunc_GetCenterZDRType (likely)
-	// 157: eFunc_GetCenterZDDType (likely)
-	// 162: eFunc_GetPersoZoomFactor (likely)
-	// 163: eFunc_GetPersoSighting (likely)
-	// 164: eFunc_GetPersoHorizon (likely)
-	// 165: eFunc_GetPersoBanking (likely)
-	// 166: eFunc_LitPositionZDM (likely)
-	// 167: eFunc_LitPositionZDE (likely)
-	// 168: eFunc_LitPositionZDD (likely)
-	// 169: eFunc_LitCentreZDM (likely)
-	// 170: eFunc_LitCentreZDE (likely)
-	// 171: eFunc_LitCentreZDD (likely)
+	// 154: eFunc_GetCenterZDEType
+	// 155: eFunc_GetCenterZDMType
+	// 156: eFunc_GetCenterZDRType
+	// 157: eFunc_GetCenterZDDType
+	// 162: eFunc_GetPersoZoomFactor
+	// 163: eFunc_GetPersoSighting
+	// 164: eFunc_GetPersoHorizon
+	// 165: eFunc_GetPersoBanking
+	// 166: eFunc_LitPositionZDM
+	// 167: eFunc_LitPositionZDE
+	// 168: eFunc_LitPositionZDD
+	// 169: eFunc_LitCentreZDM
+	// 170: eFunc_LitCentreZDE
+	// 171: eFunc_LitCentreZDD
 	// 172: eFunc_LitAxeZDM (likely)
 	// 173: eFunc_LitAxeZDE (likely)
 	// 174: eFunc_LitAxeZDD (likely)
-	// 175: eFunc_LitDimensionZDM (likely)
-	// 176: eFunc_LitDimensionZDE (likely)
-	// 177: eFunc_LitDimensionZDD (likely)
+	// 175: eFunc_LitDimensionZDM
+	// 176: eFunc_LitDimensionZDE
+	// 177: eFunc_LitDimensionZDD
 	// 178: eFunc_VecteurPointAxe (likely)
 	// 179: eFunc_VecteurPointSegment (likely)
 	// 180: eFunc_VectorContribution (likely)
@@ -8305,20 +8305,20 @@ namespace openrayman::game
 	// 195: eFunc_GetCollideRate2 (likely)
 	// 196: eFunc_GetCollideMaterialType (likely)
 	// 197: eFunc_GetCollideMaterialType2 (likely)
-	// 198: eFunc_GetCollisionPoint (likely)
-	// 199: eFunc_GetCollisionVector (likely)
-	// 200: eFunc_GetCollisionPerso (likely)
-	// 201: eFunc_GetCollisionPointMaterial (likely)
-	// 204: eFunc_GetCurrentCollidedGMT (likely)
-	// 205: eFunc_GetColliderType (likely)
-	// 206: eFunc_GetColliderActor (likely)
-	// 207: eFunc_GetColliderVector (likely)
-	// 208: eFunc_GetLastCollisionActor (likely)
-	// 209: eFunc_ComputeRebondVector (likely)
-	// 210: eFunc_GetModuleAbsolutePosition (likely)
-	// 211: eFunc_GetModuleRelativePosition (likely)
-	// 212: eFunc_GetModuleZoomFactor (likely)
-	// 213: eFunc_GetModuleSighting (likely)
+	// 198: eFunc_GetCollisionPoint
+	// 199: eFunc_GetCollisionVector
+	// 200: eFunc_GetCollisionPerso
+	// 201: eFunc_GetCollisionPointMaterial
+	// 204: eFunc_GetCurrentCollidedGMT
+	// 205: eFunc_GetColliderType
+	// 206: eFunc_GetColliderVector
+	// 207: eFunc_GetColliderReal
+	// 208: eFunc_GetLastCollisionActor
+	// 209: eFunc_ComputeRebondVector
+	// 210: eFunc_GetModuleAbsolutePosition
+	// 211: eFunc_GetModuleRelativePosition
+	// 212: eFunc_GetModuleZoomFactor
+	// 213: eFunc_GetModuleSighting
 	// 214: eFunc_CastIntegerToChannel
 	// 221: eFunc_GetMechanicGravityFactor
 	// 222: eFunc_GetMechanicSlide
@@ -8337,16 +8337,16 @@ namespace openrayman::game
 	// 235: eFunc_GetSlideFactorX
 	// 236: eFunc_GetSlideFactorY
 	// 237: eFunc_GetSlideFactorZ
-	// 238: eFunc_JumpImpulsion (likely)
-	// 239: eFunc_GetSpeedAnim (likely)
-	// 240: eFunc_HierGetFather (likely)
-	// 241: eFunc_GetActivationZDD (likely)
-	// 242: eFunc_GetActivationZDM (likely)
-	// 243: eFunc_GetActivationZDE (likely)
-	// 244: eFunc_GetActivationZDR (likely)
-	// 245: eFunc_GetCollisionFrequency (likely)
-	// 246: eFunc_GetBrainFrequency (likely)
-	// 247: eFunc_GetLightFrequency (likely)
+	// 238: eFunc_JumpImpulsion
+	// 239: eFunc_GetSpeedAnim
+	// 240: eFunc_HierGetFather
+	// 241: eFunc_GetActivationZDD
+	// 242: eFunc_GetActivationZDM
+	// 243: eFunc_GetActivationZDE
+	// 244: eFunc_GetActivationZDR
+	// 245: eFunc_GetCollisionFrequency
+	// 246: eFunc_GetBrainFrequency
+	// 247: eFunc_GetLightFrequency
 	// 248: eFunc_GetBooleanInArray
 	// 249: eFunc_GetNumberOfBooleanInArray
 	// 252: eFunc_GetCurrentLanguageId
@@ -8383,10 +8383,10 @@ namespace openrayman::game
 	// 303: eFct_Cam_GetFocal
 	// 304: eFct_Cam_GetZMin
 	// 305: eFct_Cam_GetZMax
-	// 306: eFct_Cam_GetTargetedSuperObject (likely)
-	// 307: eFct_Cam_GetTypeOfViewport (likely)
-	// 308: eFct_Cam_GetCameraOfViewport (likely)
-	// 309: eFct_Cam_GetMainCamera (likely)
+	// 306: eFct_Cam_GetTargetedSuperObject
+	// 307: eFct_Cam_GetTypeOfViewport
+	// 308: eFct_Cam_GetCameraOfViewport
+	// 309: eFct_Cam_GetMainCamera
 	// 310: eFct_Cam_ComputeTargetWithTgtPerso
 	// 311: eFct_Cam_GetCurrentTargetPosition
 	// 312: eFct_Cam_GetSectorCameraType
