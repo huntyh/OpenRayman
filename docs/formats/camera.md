@@ -252,7 +252,7 @@ No executable or decompiler code is reproduced. Commands, all four crest
 measurements, test results and limits are in `build/helpers/bob120_report.md`.
 
 The recorded hallway route (`rec_bast20cam3`) travels south with its camera to
-the north. The replay in `build/helpers/cam20_replay_recordings.py` preserves that
+the north. A replay of it (a one-off helper script of card 63, not kept) preserved that
 direction for all 591 checked frames: eye Y minus Rayman Y is 10.64..12.91. The
 hallway's node-64 controller supplies a reference pointing north, an 11-unit boom
 and pitch 0.22. This replay injects recorded player positions and seeds the first
