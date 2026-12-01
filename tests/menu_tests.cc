@@ -157,6 +157,55 @@ TEST_CASE("Every custom UI key has five translations and Options follows the lan
 	}
 }
 
+TEST_CASE("The butterfly perches where each menu draws its selected text")
+{
+	// Expected places come from each layout's own numbers, not from the measuring helper.
+	using page = game::options_page::page;
+	for(unsigned language = 0; language < 5; ++language) {
+		INFO("language ", language);
+		// Options: every row of every page is centred, so the butterfly sits at x 500 on row_y.
+		for(page current : {page::root, page::sound, page::display, page::graphics, page::game}) {
+			game::options_page ui; ui.active = true; ui.current = current;
+			game::engine_options options; options.language = int(language);
+			game::screen_text slots; ui.draw(slots, options, false, 0);
+			int rows = 0;
+			for(std::size_t row = 0; row + 1 < 11 && slots.at(row + 1).used; ++row, ++rows) {
+				const auto [x, y] = game::menu_perch(slots, row + 1, false, ui.row_y(row, options));
+				CHECK(std::abs(x - 500) <= 2);
+				CHECK(y == ui.row_y(row, options));
+			}
+			CHECK(rows >= 2);
+		}
+		// Yes/No: drawn from x 390 and 560 (left edges), so each perch lies inside its word.
+		game::save_session session; session.confirmation_kind = 4;
+		const auto prompt = game::confirmation_slots(session, language);
+		const auto advance = game::screen_slot_metrics(prompt.at(2).size).advance;
+		const auto [yes_x, yes_y] = game::menu_perch(prompt, 2);
+		const auto [no_x, no_y] = game::menu_perch(prompt, 3);
+		CHECK(yes_x > 390); CHECK(yes_x < 390 + int(prompt.at(2).text.size()) * advance);
+		CHECK(no_x > 560); CHECK(no_x < 560 + int(prompt.at(3).text.size()) * advance);
+		CHECK(yes_y == 580); CHECK(no_y == 580);
+	}
+	// Name grid: key i is centred at 115 + 110 * column, on row 280 + 68 * row (8 columns).
+	game::menu_name_editor editor;
+	editor.show_grid(true);
+	for(int key : {0, 1, 7, 8, 12, 25}) {
+		editor.point(game::menu_name_editor::first_key_slot + key, false);
+		const auto [x, y] = editor.butterfly(0);
+		CHECK(std::abs(x - (115 + 110 * (key % 8))) <= 2);
+		CHECK(y == 280 + 68 * (key / 8));
+	}
+	// Typing: on the last letter of the centred name, half a letter in from its right end.
+	game::screen_text name;
+	name.set(1, 500, 460, "/C:RAYMAN", 255, 25);
+	const auto letter = game::screen_slot_metrics(name.at(1).display_size()).advance;
+	const auto [last_x, last_y] = game::menu_perch(name, 1, true);
+	CHECK(std::abs(last_x - (500 + 3 * letter - letter / 2)) <= 2);
+	CHECK(last_y == 460);
+	// Nothing drawn in the slot: the caller's row height, not the middle of the screen.
+	CHECK(game::menu_perch(game::screen_text{}, 5, false, 437) == std::pair{500, 437});
+}
+
 TEST_CASE("real data: Menu strings, font encoding and script sound relocation")
 {
 	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);

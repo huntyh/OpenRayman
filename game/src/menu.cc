@@ -200,10 +200,12 @@ namespace openrayman::game
 		constexpr int entry_step = 100;
 	}
 
-	std::pair<int, int> menu_perch(const screen_text& text, std::size_t slot, bool last_letter)
+	std::pair<int, int> menu_perch(const screen_text& text, std::size_t slot, bool last_letter, int fallback_y)
 	{
-		if(slot >= screen_text::slot_count || !text.at(slot).used) return {500, 500};
+		if(slot >= screen_text::slot_count || !text.at(slot).used) return {500, fallback_y};
 		const auto& s = text.at(slot);
+		// Measured in the menu's own 1000 x 750 space (4:3, so no letterboxing): x then lines up
+		// with the slot's y, which is already in that space. Any other size would scale x only.
 		const auto bounds = screen_slot_rectangle(s, 1000, 750);
 		if(bounds.width <= 0) return {500, int(s.y)};
 		if(!last_letter) return {int(bounds.x + bounds.width / 2), int(s.y)};

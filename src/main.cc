@@ -590,7 +590,8 @@ namespace
 	// Where the menu butterfly (or the pause menu's Lum) perches on our Options pages: the selected row.
 	std::pair<int, int> options_cursor(const app& a, const game::screen_text& text)
 	{
-		return game::menu_perch(text, std::size_t(a.options_ui.selected) + 1); // row n is slot n + 1
+		const auto row = std::size_t(a.options_ui.selected);
+		return game::menu_perch(text, row + 1, false, a.options_ui.row_y(row, a.options)); // row n is slot n + 1
 	}
 
 	bool editing_save_name(const app& a)

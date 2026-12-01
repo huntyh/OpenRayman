@@ -59,7 +59,8 @@ namespace openrayman::game
 	// Where the menu butterfly (or the pause menu's Lum) aims to perch on a slot's text: its centre
 	// at the slot's height, as the scripts aim it at their entries; it then sits on top of the text.
 	// last_letter: over the text's last letter instead (a name being typed).
-	std::pair<int, int> menu_perch(const screen_text& text, std::size_t slot, bool last_letter = false);
+	// fallback_y: the height to aim at when the slot holds nothing (the row it would be drawn on).
+	std::pair<int, int> menu_perch(const screen_text& text, std::size_t slot, bool last_letter = false, int fallback_y = 500);
 	// Adds a virtual last row without changing the scripts' save-slot arrays.
 	class menu_back_entry
 	{
