@@ -1,13 +1,14 @@
 #pragma once
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace openrayman::game
 {
 	class interpreter;
 
-	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, lum };
+	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, bounce, thud, explosion };
 	struct rumble_effect { std::uint16_t low, high; std::uint32_t milliseconds; };
 	rumble_effect scaled_rumble(rumble_moment moment, int strength, float intensity = 1.0f);
 	int rumble_priority(rumble_moment moment);
@@ -23,8 +24,6 @@ namespace openrayman::game
 		int cages_freed_total = 0, cages_freed_chapter = 0;
 		bool sliding = false; // Fix Rayman's slide (behaviour 38) with his feet on the ground
 		float scale = 1.0f; // Rayman's size: portals shrink him to take him in, grow him to let him out
-		// The world controller's Lum counter (the HUD's var44 - var43 of var44); -1 unread.
-		int lums_collected = -1, lums_total = -1;
 	};
 
 	// A slide pulses lightly at this interval instead of buzzing the whole way (user, 2026-11-28:
@@ -39,6 +38,16 @@ namespace openrayman::game
 	// actor (its node, as recordings number it) and the sound it starts. The node keeps a sound the
 	// map also plays elsewhere (Jail_20's BOING25 from node 5) quiet.
 	std::optional<rumble_event> cutscene_rumble(std::string_view level, int node, std::uint32_t sound_event);
+
+	// Gameplay sounds that rumble wherever they play (card 102: sound-driven rumble, added level by
+	// level as the user plays). Keyed by the event alone; the intensity is the sound's gain, so a
+	// far-off one is softer.
+	std::optional<rumble_event> sound_rumble(std::uint32_t sound_event, float gain);
+
+	// Cutscene actors whose fall ends in a thud (no sound marks the landing): the map and the node
+	// as recordings number them. drop: how far it went down over the tick (units).
+	std::span<const int> landing_cue_nodes(std::string_view level);
+	std::optional<rumble_event> landing_cue(std::string_view level, int node, float previous_drop, float drop);
 
 	// The Hall of Doors plays as its own actor, not Fix Rayman: node 28 there jumps into a door's
 	// swirl (behaviour 4, after 3) and comes out of one (behaviour 5). A soft portal pulse for each.

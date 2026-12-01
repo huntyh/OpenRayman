@@ -376,6 +376,8 @@ namespace
 			double from_frame = 0, start = 0;
 		};
 		std::map<std::size_t, loop_watch> loop_watches;
+		// Landing cues (rumble.h, landing_cue): each watched actor's height and its drop over the last tick.
+		std::map<int, std::pair<float, float>> fall_watch;
 		// Our easing of Rayman's turn onto each wall face while climbing (Visual improvements, card 173).
 		struct climb_ease_state { bool active = false; openrayman::affine shown, last; glm::vec3 offset{}; } climb_ease;
 		// Smooth motion at high refresh rates (Visual improvements): previous and current 60 Hz world
@@ -559,7 +561,7 @@ namespace
 		// haptics through the same call. Pads with impulse triggers (Xbox One and later) also get a
 		// trigger kick for hits and deaths (user, 2026-11-25: generic and dedicated rumble alike).
 		const bool hard = event.moment == game::rumble_moment::hit || event.moment == game::rumble_moment::death ||
-			event.moment == game::rumble_moment::impact;
+			event.moment == game::rumble_moment::impact || event.moment == game::rumble_moment::explosion;
 		for(const auto& pad : a.pads)
 		{
 			if(!pad.handle) continue;
@@ -1544,6 +1546,30 @@ namespace
 				a.vm->set_variable(a.saves->confirmation_actor, paused ? 46u : 53u, game::value::integer(x));
 				a.vm->set_variable(a.saves->confirmation_actor, paused ? 47u : 54u, game::value::integer(y));
 			}
+			// Cutscene landings that rumble (rumble.h, landing_cue): followed every tick, skips included,
+			// so a skipped fall doesn't fire afterwards.
+			if(a.game && a.live)
+			{
+				const auto& level = a.game->game_dsb().levels[a.level_index];
+				for(int node : game::landing_cue_nodes(level))
+				{
+					if(node < 0 || std::size_t(node) >= a.super_object_at.size()) continue;
+					const auto placed = openrayman::game::global_placement(*a.live, a.super_object_at[std::size_t(node)]);
+					if(!placed) continue;
+					const float z = placed->m[2][3];
+					auto watched = a.fall_watch.find(node);
+					if(watched != a.fall_watch.end())
+					{
+						const float drop = watched->second.first - z;
+						if(rumble_ready(a))
+							if(auto event = game::landing_cue(level, node, watched->second.second, drop))
+								play_rumble(a, *event);
+						watched->second = {z, drop};
+					}
+					else
+						a.fall_watch[node] = {z, 0.0f};
+				}
+			}
 			// The menus' Site entry goes; the version sits in the corner instead (user, 2026-11-30).
 			if(a.menu_controller || a.pause_controller)
 			{
@@ -1672,6 +1698,9 @@ namespace
 							if(node != a.super_object_at.end())
 								if(auto event = game::cutscene_rumble(a.game->game_dsb().levels[a.level_index], int(node - a.super_object_at.begin()), request.event))
 									play_rumble(a, *event);
+							// Sounds that rumble wherever they play (the mushroom bounce), as loud as they're heard.
+							if(auto event = game::sound_rumble(request.event, gain))
+								play_rumble(a, *event);
 						}
 					}
 					else
@@ -2095,8 +2124,12 @@ namespace
 							// Hold what was drawn rather than step back to the whole frame: the helicopter loop
 							// went 23.98 -> 23.0 at every turn (user, 2026-11-23).
 							const auto held = a.loop_watches.find(i);
+							// Extrapolating the tick before can overshoot the end by a hair (46.009 of a 46-frame
+							// loop): that still counts, held just short of the end, or Rayman's vine hang stepped
+							// back to frame 45 at every loop (user, 2026-12-01).
 							frame = held != a.loop_watches.end() && held->second.state == actor.state
-								&& held->second.frame > whole && held->second.frame < whole + 1 ? held->second.frame : whole;
+								&& held->second.frame > whole && held->second.frame < whole + 1.25
+								? std::min(held->second.frame, whole + 0.999) : whole;
 						}
 					}
 					// A state that moves on to another holds its last frame until the next tick switches.
@@ -2486,6 +2519,7 @@ namespace
 		// What the last level showed per actor slot means nothing in this one: a looping
 		// animation's index or a blend source from the old bank, a climb's world transform.
 		a.loop_watches.clear();
+		a.fall_watch.clear();
 		a.climb_ease = {};
 		reset_smooth_motion(a);
 		try

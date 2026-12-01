@@ -25,7 +25,9 @@ namespace openrayman::game
 			// to the absorb, 4.4 s in the user's recording (ticks 3438..3702); the absorb's imbue
 			// takes over then, and a skip or a menu stops it sooner.
 			preset{{24000, 6000, 4400}, 2},
-			preset{{28000, 12000, 100}, 1}, // lum: a blip for a yellow Lum counted or a red Lum's health
+			preset{{26000, 16000, 120}, 2}, // bounce: a small kick (user, 2026-12-01); outranks the landing pulse
+			preset{{34000, 22000, 180}, 3}, // thud: a small drop's landing in a cutscene (user, 2026-12-01)
+			preset{{52000, 42000, 320}, 3}, // explosion: a solid punch (terrexpl.wav is 1.1 s; the start is the blast)
 		};
 
 		struct cue { std::string_view level; int node; std::uint32_t event; rumble_moment moment; };
@@ -39,6 +41,24 @@ namespace openrayman::game
 			// Learn_10's opening: Rayman crashes into the ground after the fall (TOMBE3.WAV).
 			cue{"Learn_10", 38, 0x00650000, rumble_moment::impact},
 		};
+
+		struct sound_cue { std::uint32_t event; rumble_moment moment; };
+		constexpr std::array sound_cues{
+			// The bouncy mushrooms (Learn_30/31...): bank 223 holds only this event, which plays the
+			// shared jump sample saut1.WAV as Rayman lands on one (user's recording, 2026-12-01).
+			sound_cue{0x00DF0000, rumble_moment::bounce},
+			// Explosions: bank 146 holds only terrexpl.wav, the ground blast (Bast_20's pirates' barrels,
+			// three in the user's recording, 2026-12-01, from whichever actor blew up).
+			sound_cue{0x00920000, rumble_moment::explosion},
+		};
+
+		struct landing { std::string_view level; int node; };
+		constexpr std::array landings{
+			// Bast_20's opening: Rayman drops 21 units onto the ledge (tick 86 of the user's recording;
+			// the nearest sound is his ordinary 0x4E from node 113, four ticks early).
+			landing{"Bast_20", 114},
+		};
+		constexpr std::array<int, 1> bast_20_landings{114};
 
 		bool same_name(std::string_view a, std::string_view b)
 		{
@@ -63,6 +83,30 @@ namespace openrayman::game
 		for(const auto& c : cues)
 			if(c.node == node && c.event == sound_event && same_name(c.level, level))
 				return rumble_event{c.moment};
+		return std::nullopt;
+	}
+
+	std::optional<rumble_event> sound_rumble(std::uint32_t sound_event, float gain)
+	{
+		for(const auto& c : sound_cues)
+			if(c.event == sound_event && gain > 0)
+				return rumble_event{c.moment, std::min(gain, 1.0f)};
+		return std::nullopt;
+	}
+
+	std::span<const int> landing_cue_nodes(std::string_view level)
+	{
+		if(same_name(level, "Bast_20")) return bast_20_landings;
+		return {};
+	}
+
+	std::optional<rumble_event> landing_cue(std::string_view level, int node, float previous_drop, float drop)
+	{
+		// Falling at least 0.25 units a tick (15/s), then stopped: the landing, once.
+		if(previous_drop < 0.25f || drop > 0.05f) return std::nullopt;
+		for(const auto& l : landings)
+			if(l.node == node && same_name(l.level, level))
+				return rumble_event{rumble_moment::thud};
 		return std::nullopt;
 	}
 
@@ -122,16 +166,19 @@ namespace openrayman::game
 		// 63, the same model in other levels) shrink Rayman to take him in and grow him back to let
 		// him out.
 		float scale = 1.0f;
-		if(const auto t = word(rayman ? rayman + 0x24 : 0); t && m.contains(t + 0x34, 12) && m.u32(t) == 4)
+		// The longest of the three rows: a portal shrinks him evenly, but leaning on a vine or slope
+		// leaves two rows about 1% short with the third at 1 (user's recording, 2026-12-01), which read
+		// as a portal swallowing him on every wobble.
+		if(const auto t = word(rayman ? rayman + 0x24 : 0); t && m.contains(t + 0x34, 36) && m.u32(t) == 4)
 		{
-			const float x = m.f32(t + 0x34), y = m.f32(t + 0x38), z = m.f32(t + 0x3C);
-			scale = std::sqrt(x * x + y * y + z * z);
+			scale = 0;
+			for(std::uint32_t row = t + 0x34; row < t + 0x58; row += 12)
+			{
+				const float x = m.f32(row), y = m.f32(row + 4), z = m.f32(row + 8);
+				scale = std::max(scale, std::sqrt(x * x + y * y + z * z));
+			}
 		}
-		// The HUD shows var44 - var43 of var44 Lums (docs/formats/saves.md, "The HUD's counters").
-		const int lums_total = world ? vm.get_variable(world, 44).as_int() : -1;
-		const int lums_collected = world ? lums_total - vm.get_variable(world, 43).as_int() : -1;
-		return {health, death_behaviour || direct_return, vm.get_variable(world, 46).as_int(), vm.get_variable(world, 5).as_int(), sliding, scale,
-			lums_collected, lums_total};
+		return {health, death_behaviour || direct_return, vm.get_variable(world, 46).as_int(), vm.get_variable(world, 5).as_int(), sliding, scale};
 	}
 
 	std::optional<rumble_event> detect_rumble(rumble_sample before, rumble_sample after, float landing_speed)
@@ -145,17 +192,12 @@ namespace openrayman::game
 			return rumble_event{rumble_moment::cage};
 		if(before.health >= 0 && after.health >= 0 && after.health < before.health)
 			return rumble_event{rumble_moment::hit};
-		// A Lum: the counter rising while its total stays (a level setting up its total and the
-		// Lums already found isn't a pickup), or a red Lum's health.
-		if(before.lums_collected >= 0 && after.lums_total == before.lums_total &&
-			after.lums_collected > before.lums_collected)
-			return rumble_event{rumble_moment::lum};
-		if(before.health > 0 && after.health > before.health)
-			return rumble_event{rumble_moment::lum};
+		// No Lum blips: yellow Lums and red Lums' health don't rumble (user, 2026-12-01: too much
+		// rumble becomes noise, and no other game does it).
 		// A portal takes him in gradually (the first tick leaves him above half size); a level that
 		// opens in a portal sets him tiny at once, which isn't a swallow. Back to full size is the
 		// way out. Death's own shrink (behaviour 23) is caught by the dying test above.
-		constexpr float full = 0.999f;
+		constexpr float full = 0.997f; // a lean's longest row stays above 0.9994; a portal's first tick is 0.994
 		if(before.scale >= full && after.scale < full && after.scale > 0.5f)
 			return rumble_event{rumble_moment::portal};
 		if(before.scale < full && after.scale >= full)

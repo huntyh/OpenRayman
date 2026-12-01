@@ -4305,15 +4305,16 @@ TEST_CASE("real data: Learn_10 rumble distinguishes a normal jump, high drop, hi
 	SUBCASE("Lum pickup")
 	{
 		// Rayman put on the first placed Lum (node 12, bit 1396): its script counts it on the world
-		// controller, which is one blip.
+		// controller (the HUD's var44 - var43), and nothing rumbles (user, 2026-12-01: no Lum blips).
 		const auto world = vm.super_object_of(header.fix_actors.at(2).address());
 		const auto lum = game::global_placement(m, tree.node(12).at.address());
 		REQUIRE(lum);
 		auto at = *game::global_placement(m, rayman);
 		at.m[0][3] = lum->m[0][3]; at.m[1][3] = lum->m[1][3]; at.m[2][3] = lum->m[2][3] - 1;
 		game::set_global_placement(m, rayman, at);
-		const int collected = game::sample_rumble(vm, rayman, world).lums_collected;
-		int lum_pulses = 0, others = 0;
+		auto collected = [&] { return vm.get_variable(world, 44).as_int() - vm.get_variable(world, 43).as_int(); };
+		const int before_pickup = collected();
+		int pulses = 0;
 		for(int tick = 0; tick < 90; ++tick)
 		{
 			keys.step();
@@ -4324,11 +4325,11 @@ TEST_CASE("real data: Learn_10 rumble distinguishes a normal jump, high drop, hi
 				auto standard = m.u32(vm.actor_of(so) + 4);
 				m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) & ~0x800u);
 			}
-			if(auto pulse = game::detect_rumble(before, game::sample_rumble(vm, rayman, world), 0))
-				(pulse->moment == game::rumble_moment::lum ? lum_pulses : others)++;
+			if(game::detect_rumble(before, game::sample_rumble(vm, rayman, world), 0))
+				++pulses;
 		}
-		CHECK(game::sample_rumble(vm, rayman, world).lums_collected == collected + 1);
-		CHECK(lum_pulses == 1);
+		CHECK(collected() == before_pickup + 1);
+		CHECK(pulses == 0);
 		return;
 	}
 	const auto start = game::global_placement(m, rayman);

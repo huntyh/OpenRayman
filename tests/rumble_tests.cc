@@ -20,8 +20,8 @@ TEST_CASE("Rumble detects changes and gives death precedence")
 {
 	const rumble_sample healthy{12, false, 7, 1};
 	CHECK_FALSE(detect_rumble(healthy, healthy, 0));
-	// Health back (a red Lum) is the Lum blip since 2026-11-28.
-	CHECK(detect_rumble(healthy, {13, false, 7, 1}, 0)->moment == rumble_moment::lum);
+	// Health back (a red Lum) doesn't rumble (user, 2026-12-01).
+	CHECK_FALSE(detect_rumble(healthy, {13, false, 7, 1}, 0));
 	CHECK_FALSE(detect_rumble({12, false, 7, 0}, healthy, 0)); // chapter initialized
 	CHECK_FALSE(detect_rumble(healthy, {12, false, 7, 0}, 0)); // counter reset
 	// Health that can't be read (-1) is neither a death nor a hit, either way round.
@@ -108,6 +108,9 @@ TEST_CASE("Portals pulse softly as Rayman shrinks into one and as he is back to 
 	CHECK(moment(with_scale(1), with_scale(0.01f)) == -1);       // a level opening in a portal
 	CHECK(moment(with_scale(0.95f), with_scale(1)) == portal);   // let out
 	CHECK(moment(with_scale(1), with_scale(1)) == -1);
+	// Leaning on a vine: the longest row stays near 1 (0.9994..1.0002 in the user's Learn_31 recording).
+	CHECK(moment(with_scale(1), with_scale(0.9994f)) == -1);
+	CHECK(moment(with_scale(0.9994f), with_scale(1.0002f)) == -1);
 	// Death's shrink (behaviour 23) stays the death's.
 	auto dying = with_scale(0.9f); dying.dying = true;
 	CHECK(moment(with_scale(1), dying) == int(rumble_moment::death));
@@ -121,24 +124,54 @@ TEST_CASE("Portals pulse softly as Rayman shrinks into one and as he is back to 
 	CHECK_FALSE(hall_rumble("Learn_10", 28, 4));
 }
 
-TEST_CASE("A Lum gives a blip: the counter rising under the same total, or health back")
+TEST_CASE("The mushroom bounce rumbles from its own sound, small, scaled by how loud it is heard")
 {
-	auto lums = [](int collected, int total, int health = 12) {
-		rumble_sample s{health, false, 7, 1};
-		s.lums_collected = collected; s.lums_total = total;
-		return s;
-	};
-	auto moment = [](rumble_sample before, rumble_sample after) {
-		auto e = detect_rumble(before, after, 0);
-		return e ? int(e->moment) : -1;
-	};
-	const int lum = int(rumble_moment::lum);
-	CHECK(moment(lums(2, 5), lums(3, 5)) == lum);
-	CHECK(moment(lums(0, 0), lums(12, 50)) == -1); // Learn_30 setting up its counter
-	CHECK(moment(lums(-1, -1), lums(3, 5)) == -1);
-	CHECK(moment(lums(3, 5), lums(3, 5)) == -1);
-	CHECK(moment(lums(3, 5, 2), lums(3, 5, 3)) == lum); // a red Lum
-	CHECK(moment(lums(3, 5, 0), lums(3, 5, 12)) == -1); // health back after dying isn't one
-	CHECK(rumble_priority(rumble_moment::lum) < rumble_priority(rumble_moment::cage));
-	CHECK(scaled_rumble(rumble_moment::lum, 5).low >= 12000);
+	
+	const auto bounce = sound_rumble(0x00DF0000, 1.0f);
+	REQUIRE(bounce);
+	CHECK(bounce->moment == rumble_moment::bounce);
+	// Other sounds (Rayman's own jump sample under its own event, Lums...) don't rumble.
+	CHECK_FALSE(sound_rumble(0x0000004E, 1.0f));
+	CHECK_FALSE(sound_rumble(0x00DF0001, 1.0f));
+	CHECK_FALSE(sound_rumble(0x00DF0000, 0.0f));
+	// Felt at the default 50%: light moments stay around 12000+ for 100 ms or longer.
+	const auto half = scaled_rumble(rumble_moment::bounce, 5, 1.0f);
+	CHECK(half.low >= 12000); CHECK(half.milliseconds >= 100);
+	// Smaller than an impact, and it outranks the landing pulse that fires a tick earlier.
+	CHECK(half.low < scaled_rumble(rumble_moment::impact, 5).low);
+	CHECK(rumble_priority(rumble_moment::bounce) > rumble_priority(rumble_moment::landing));
+	// Heard more quietly, felt more softly.
+	CHECK(scaled_rumble(rumble_moment::bounce, 5, sound_rumble(0x00DF0000, 0.5f)->intensity).low < half.low);
+}
+
+TEST_CASE("Bast_20's opening drop ends in a small thud, once, when the fall stops")
+{
+	REQUIRE(landing_cue_nodes("Bast_20").size() == 1);
+	CHECK(landing_cue_nodes("Bast_20")[0] == 114);
+	CHECK(landing_cue_nodes("Learn_10").empty());
+	// The user's recording: about 0.5 units a tick just before it stops at z -62.4 (tick 86).
+	const auto thud = landing_cue("bast_20", 114, 0.49f, 0.0f);
+	REQUIRE(thud);
+	CHECK(thud->moment == rumble_moment::thud);
+	CHECK_FALSE(landing_cue("Bast_20", 114, 0.49f, 0.53f)); // still falling
+	CHECK_FALSE(landing_cue("Bast_20", 114, 0.0f, 0.0f));   // standing: no second thud
+	CHECK_FALSE(landing_cue("Bast_20", 114, 0.02f, 0.0f));  // the slow settle after it
+	CHECK_FALSE(landing_cue("Bast_20", 113, 0.49f, 0.0f));
+	// Small: felt at 50%, lighter than an impact.
+	const auto half = scaled_rumble(rumble_moment::thud, 5);
+	CHECK(half.low >= 12000);
+	CHECK(half.low < scaled_rumble(rumble_moment::impact, 5).low);
+}
+
+TEST_CASE("Explosions rumble from terrexpl.wav's own event, softer when farther")
+{
+	const auto blast = sound_rumble(0x00920000, 0.913f); // the nearest barrel in the user's recording
+	REQUIRE(blast);
+	CHECK(blast->moment == rumble_moment::explosion);
+	CHECK_FALSE(sound_rumble(0x004A0000, 1.0f)); // the far-off cycle's mispact1 isn't one
+	const auto near = scaled_rumble(rumble_moment::explosion, 5, blast->intensity);
+	const auto far = scaled_rumble(rumble_moment::explosion, 5, sound_rumble(0x00920000, 0.4f)->intensity);
+	CHECK(near.low > far.low);
+	CHECK(near.low > scaled_rumble(rumble_moment::bounce, 5).low);
+	CHECK(scaled_rumble(rumble_moment::explosion, 5).low < scaled_rumble(rumble_moment::death, 5).low);
 }
