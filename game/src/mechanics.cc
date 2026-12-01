@@ -1804,19 +1804,31 @@ namespace openrayman::game
 				};
 				on_floor = world.sphere_touch(vadd(target, vmul(axes[2], radius)), radius + 0.02f, 0, floor).has_value();
 			}
+			// Climbable faces on actors count too: the Bast_20 ladder (node 66) is an actor whose
+			// sections the script slides out. The wall test found its face and he grabbed, but the hold
+			// searched the level only, missed, and dropped him every tick down the ladder (F10
+			// 2026-12-01, card 172). The nearer of the two touches is held.
+			auto climbable_touch = [&](const vec& at, float r, std::uint16_t flags, const std::function<bool(const world_collision::segment_hit&)>& accept = {})
+				-> std::optional<world_collision::segment_hit> {
+				auto level = world.sphere_touch(at, r, flags, accept);
+				auto other = actors.sphere_touch(at, r, flags, accept);
+				if(!level) return other;
+				if(!other) return level;
+				return vlen(vsub(at, other->point)) < vlen(vsub(at, level->point)) ? other : level;
+			};
 			auto find_wall = [&]() -> std::optional<world_collision::segment_hit> {
 				if(vlen(n) <= 0.5f)
-					return world.sphere_touch(centre, radius + h, climbable_wall, holdable);
+					return climbable_touch(centre, radius + h, climbable_wall, holdable);
 				// Where he is first: at a bend the nearest face there is stable, while the first touch
 				// from in front flipped between the bend's two faces every tick and each flip turned
 				// him (a 0.4 jitter, Learn_31 side vines, F10 2026-11-23).
-				if(auto touch = world.sphere_touch(centre, radius, climbable_wall, holdable))
+				if(auto touch = climbable_touch(centre, radius, climbable_wall, holdable))
 					return touch;
 				const int steps = std::max(2, int(std::ceil(2 * h / (radius * 0.5f))));
 				for(int i = 0; i <= steps; ++i)
 				{
 					const float along = h - 2 * h * float(i) / float(steps);
-					if(auto touch = world.sphere_touch(vadd(centre, vmul(n, along)), radius, climbable_wall, holdable))
+					if(auto touch = climbable_touch(vadd(centre, vmul(n, along)), radius, climbable_wall, holdable))
 						return touch;
 				}
 				return std::nullopt;
@@ -1831,7 +1843,7 @@ namespace openrayman::game
 				vec held_centre = vadd(centre, vmul(w, radius - vdot(vsub(centre, wall->point), w)));
 				for(int pass = 0; pass < 3; ++pass)
 				{
-					auto overlap = world.sphere_touch(held_centre, radius, climbable_wall);
+					auto overlap = climbable_touch(held_centre, radius, climbable_wall);
 					if(!overlap) break;
 					const vec offset = vsub(held_centre, overlap->point);
 					const float distance = vlen(offset);
