@@ -375,3 +375,31 @@ TEST_CASE("body sphere edge support sets end flag 0x40 and horizontal outward di
 	CHECK((m.u32(p.report + 4) & 1) == 0);
 	CHECK((m.u32(base + 0xC) & 0x40) == 0);
 }
+
+TEST_CASE("sphere sweep reports face normal on edges and ignores internal wall edges while exiting")
+{
+	// Two coplanar vertical wall triangles at x = 0 facing -X, sharing a diagonal edge.
+	collision_triangle a, b;
+	a.corners = { vec3{ 0, -10, 0 }, vec3{ 0, -10, 8 }, vec3{ 0, 10, 0 } };
+	b.corners = { vec3{ 0, -10, 8 }, vec3{ 0, 10, 8 }, vec3{ 0, 10, 0 } };
+	a.normal = b.normal = { -1, 0, 0 };
+	a.material = b.material = 321;
+	const game::world_collision wall({ a, b });
+
+	// A sphere emerging in -X while falling in -Z crosses the diagonal edge from the front side
+	// while moving away from the wall: it must not snag or invent an upward floor normal.
+	CHECK_FALSE(wall.sweep_sphere({ -0.14f, 0.0f, 4.6f }, { -0.24f, 0.0f, 4.45f }, 0.6f));
+
+	// Approaching a horizontal ledge's edge reports the triangle's face normal in `normal`
+	// (0x49AA20 -> 0x43F510) and the radial vector in `outward` (0x43FF20).
+	auto ledge = floor_triangle();
+	ledge.corners = { vec3{ 0, 0, 0 }, vec3{ 4, 0, 0 }, vec3{ 0, 4, 0 } };
+	const game::world_collision floor({ ledge });
+	auto hit = floor.sweep_sphere({ 2, -0.3f, 2 }, { 2, -0.3f, -2 }, 0.5f);
+	REQUIRE(hit);
+	CHECK(hit->edge);
+	CHECK(hit->normal == vec3{ 0, 0, 1 });
+	CHECK(hit->outward[0] == doctest::Approx(0.0f));
+	CHECK(hit->outward[1] == doctest::Approx(-0.6f));
+	CHECK(hit->outward[2] == doctest::Approx(0.8f));
+}

@@ -501,7 +501,16 @@ available to the next sweep, which reports ground at the edge of node 205 at abo
 `(79.98,72.58,-43.05)`. With the origin-only query, the sweep still used 215 at tick 102
 and passed below that surface,
 eventually entering the barrel script's damage radius. The real-data test also varies
-the eastward velocity to `5.7` and `6.0` and checks the ground contact above the cave.
+the eastward velocity to `5.7` and `6.0`.
+
+Correction (card #208, 2026-12-02, Gemini helper, verified on the x86 with capstone): the
+"ground at the edge of node 205" was an artefact. Our sweep used the radial (centre - point)
+vector as an edge contact's normal; `0x49AA20` stores the triangle's face normal on all three
+edge branches, and node 205's shell faces into the cave, so `0x437520` discards these contacts
+(`dot(dn, n)` about 0.75 > 0.707). In the exe this constructed arc reaches the cave floor. Real
+throws never get there: from the pirate's own position they start in sector 215 and hit the upper
+rock (node 216), which the test "cave-directed barrels hit the upper rock" still checks. The
+constructed test now checks only the 215 -> 229 -> 204 handoff above the shell and a landing.
 Other diagnostics that force the creator into sector 208 still pass the upper rock.
 The original recording lacks the pirate and barrel's live sector values, so the precise
 sector history of that throw and matching its deflection and landing remain open.

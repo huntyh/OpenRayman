@@ -6624,6 +6624,66 @@ TEST_CASE("real data: Bast_20 chute barrel follows Rayman while carried and laun
 	CHECK(position(barrel)[2] > carried_at_end[2] + 2.0f);
 }
 
+TEST_CASE("real data: Bast_20 respawned chute barrel clears the wall and settles on the floor (card #208)")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_20");
+	auto header = read_level_header(files); scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	const auto rayman = header.main_actor->address();
+	const auto barrel = tree.node(13).at.address();
+	const auto barrel_actor = m.u32(barrel + 4);
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm); game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& entry : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(entry.node).at.address(), entry.world);
+	for(auto bit : game::start_story_bits("Bast_20", false)) vm.set_story_bit(actors, bit);
+	game::apply_revisit_state(vm, tree, "Bast_20");
+	game::initialize_level_cage_counter(vm, header, "Bast_20");
+
+	const float yaw = -48 * 0.01745329f;
+	const float fx = std::cos(yaw), fy = std::sin(yaw);
+	game::write_transform(m, rayman, {145.15f, -36.14f, 3.018f}, {-fy, fx, 0, -fx, -fy, 0, 0, 0, 1});
+	auto position = [&](std::uint32_t so) {
+		const auto placement = game::global_placement(m, so); REQUIRE(placement);
+		return vec3{placement->m[0][3], placement->m[1][3], placement->m[2][3]};
+	};
+
+	game::input keys(m, read_input_actions(files));
+	vec3 initial_rest{};
+	bool saw_respawn_behind_wall = false;
+	for(int tick = 0; tick < 300; ++tick)
+	{
+		keys.set_key(0xCD, tick >= 65 && tick < 146); // Right
+		keys.set_key(0x39, tick >= 155 && tick < 163); // Space throws the held barrel
+		keys.step();
+		game::step(vm, actors);
+		const vec3 pos = position(barrel);
+		if(tick == 15) initial_rest = pos;
+		if(tick > 200 && pos[0] > 147.5f) saw_respawn_behind_wall = true;
+	}
+	REQUIRE(saw_respawn_behind_wall);
+	const vec3 respawned_rest = position(barrel);
+	// Must clear the x = 146.7 wall and land on the floor (z ~ 3.62), not hang at (146.54, -37.64, 5.14).
+	CHECK(respawned_rest[0] > 143.0f);
+	CHECK(respawned_rest[0] < 146.0f);
+	CHECK(respawned_rest[1] == doctest::Approx(-37.6436f).epsilon(0.1));
+	CHECK(respawned_rest[2] == doctest::Approx(initial_rest[2]).epsilon(0.1));
+	const auto data_3d = m.u32(barrel_actor);
+	const auto state_0 = m.u32(data_3d + 0);
+	CHECK(m.u32(data_3d + 4) == state_0); // resting state 0 (04/01 +0x215C)
+}
+
 TEST_CASE("real data: Bast_20 gravity barrel sweeps its selected collision sphere")
 {
 	auto dir = real_game_dir(); if(!dir) return;
@@ -7495,7 +7555,7 @@ TEST_CASE("real data: Bast_20 basic movement publishes its offset sector after t
 	CHECK(m.u32(m.u32(actor + 0x20)) == vm.actor_sector(barrel));
 }
 
-TEST_CASE("real data: Bast_20 offset sector handoff catches three cave-crossing throws")
+TEST_CASE("real data: Bast_20 offset sector handoff enters sector 204 over the cave shell")
 {
 	auto dir = real_game_dir(); if(!dir) return;
 	auto data = game_data::locate(*dir); REQUIRE(data);
@@ -7531,7 +7591,9 @@ TEST_CASE("real data: Bast_20 offset sector handoff catches three cave-crossing 
 	const auto actor = vm.actor_of(barrel), base = m.u32(m.u32(actor + 8));
 	const auto report = m.u32(base + 0x150);
 	REQUIRE(report);
-	bool landed = false;
+	const auto sector_229 = tree.node(229).at.address();
+	const auto sector_204 = tree.node(204).at.address();
+	bool saw_fallback = false, entered_204_high = false, landed = false;
 	for(int tick = 0; tick < 125 && !vm.removed(barrel); ++tick)
 	{
 		vm.next_tick();
@@ -7542,9 +7604,16 @@ TEST_CASE("real data: Bast_20 offset sector handoff catches three cave-crossing 
 		game::move_actor(m, barrel, actor, 1000.0 / 60, vm.world(), &vm);
 		vm.update_moved_actor_sector(barrel);
 		const auto p = game::global_placement(m, barrel); REQUIRE(p);
-		CHECK(p->m[2][3] > -46); // the solid above the cave stops this arc
+		if(vm.actor_sector(barrel) == sector_229) saw_fallback = true;
+		// This start is constructed (the pirate forced into sector 208, skipping the upper rock that
+		// stops real throws: "cave-directed barrels hit the upper rock"). Node 205's cave shell faces
+		// inward: 0x437520 discards those contacts (dot(dn, n) > 0.707), so the exe lets this arc pass
+		// to the cave floor. Only an invented radial edge normal stopped it before (card #208).
+		if(vm.actor_sector(barrel) == sector_204 && p->m[2][3] > -44) entered_204_high = true;
 		landed |= (m.u32(report + 4) & 1) != 0;
 	}
+	CHECK(saw_fallback);
+	CHECK(entered_204_high);
 	CHECK(landed);
 }
 
