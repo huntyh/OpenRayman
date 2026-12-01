@@ -86,11 +86,15 @@ namespace openrayman::game
 		return std::nullopt;
 	}
 
-	std::optional<rumble_event> sound_rumble(std::uint32_t sound_event, float gain)
+	std::optional<rumble_event> sound_rumble(std::uint32_t sound_event, float gain, float distance)
 	{
+		if(gain <= 0) return std::nullopt; // not heard at all
+		const float intensity = distance < 0 ? std::min(gain, 1.0f)
+			: std::clamp((sound_rumble_far - distance) / (sound_rumble_far - sound_rumble_near), 0.0f, 1.0f);
+		if(intensity <= 0) return std::nullopt;
 		for(const auto& c : sound_cues)
-			if(c.event == sound_event && gain > 0)
-				return rumble_event{c.moment, std::min(gain, 1.0f)};
+			if(c.event == sound_event)
+				return rumble_event{c.moment, intensity};
 		return std::nullopt;
 	}
 

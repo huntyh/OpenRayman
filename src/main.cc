@@ -1553,8 +1553,13 @@ namespace
 				const auto& level = a.game->game_dsb().levels[a.level_index];
 				for(int node : game::landing_cue_nodes(level))
 				{
-					if(node < 0 || std::size_t(node) >= a.super_object_at.size()) continue;
-					const auto placed = openrayman::game::global_placement(*a.live, a.super_object_at[std::size_t(node)]);
+					// The node is the scene node, as frames.txt numbers actors (not the actor list's index,
+					// which sounds.txt and the cutscene cues use).
+					std::uint32_t so = 0;
+					for(std::size_t i = 0; i < a.actors.actors.size() && i < a.super_object_at.size(); ++i)
+						if(int(a.actors.actors[i].node) == node) { so = a.super_object_at[i]; break; }
+					if(!so) continue;
+					const auto placed = openrayman::game::global_placement(*a.live, so);
 					if(!placed) continue;
 					const float z = placed->m[2][3];
 					auto watched = a.fall_watch.find(node);
@@ -1690,7 +1695,8 @@ namespace
 							if(a.recording.active())
 								a.recording.sounds << line;
 						}
-						a.sounds->request(request.event, request.source, gain, pan, request.selector);
+						// An animation's sound event (procedure 0) doesn't stack on its own still-playing voice.
+						a.sounds->request(request.event, request.source, gain, pan, request.selector, request.procedure == 0);
 						a.sound_sources.insert(request.source);
 						if(a.game && rumble_ready(a))
 						{
@@ -1698,8 +1704,15 @@ namespace
 							if(node != a.super_object_at.end())
 								if(auto event = game::cutscene_rumble(a.game->game_dsb().levels[a.level_index], int(node - a.super_object_at.begin()), request.event))
 									play_rumble(a, *event);
-							// Sounds that rumble wherever they play (the mushroom bounce), as loud as they're heard.
-							if(auto event = game::sound_rumble(request.event, gain))
+							// Sounds that rumble wherever they play (the mushroom bounce, explosions), fading with
+							// the source's distance from Rayman.
+							float from_rayman = -1.0f;
+							const auto source = openrayman::game::global_placement(*a.live, request.source);
+							const auto rayman = openrayman::game::global_placement(*a.live, a.vm->main_actor());
+							if(source && rayman)
+								from_rayman = glm::length(glm::vec3(source->m[0][3], source->m[1][3], source->m[2][3]) -
+									glm::vec3(rayman->m[0][3], rayman->m[1][3], rayman->m[2][3]));
+							if(auto event = game::sound_rumble(request.event, gain, from_rayman))
 								play_rumble(a, *event);
 						}
 					}

@@ -40,12 +40,15 @@ namespace openrayman::game
 	std::optional<rumble_event> cutscene_rumble(std::string_view level, int node, std::uint32_t sound_event);
 
 	// Gameplay sounds that rumble wherever they play (card 102: sound-driven rumble, added level by
-	// level as the user plays). Keyed by the event alone; the intensity is the sound's gain, so a
-	// far-off one is softer.
-	std::optional<rumble_event> sound_rumble(std::uint32_t sound_event, float gain);
+	// level as the user plays). Keyed by the event alone; the intensity falls with the distance.
+	// distance: from the sound's source to Rayman (negative when unknown: then the gain decides).
+	// Full within sound_rumble_near, fading evenly to nothing at sound_rumble_far (user, 2026-12-01:
+	// the barrels felt the same at 11 and 15 units, the sound's falloff being gentle).
+	inline constexpr float sound_rumble_near = 3.0f, sound_rumble_far = 27.0f;
+	std::optional<rumble_event> sound_rumble(std::uint32_t sound_event, float gain, float distance = -1.0f);
 
-	// Cutscene actors whose fall ends in a thud (no sound marks the landing): the map and the node
-	// as recordings number them. drop: how far it went down over the tick (units).
+	// Cutscene actors whose fall ends in a thud (no sound marks the landing): the map and the scene node
+	// as frames.txt numbers them. drop: how far it went down over the tick (units).
 	std::span<const int> landing_cue_nodes(std::string_view level);
 	std::optional<rumble_event> landing_cue(std::string_view level, int node, float previous_drop, float drop);
 

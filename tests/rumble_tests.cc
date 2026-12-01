@@ -141,7 +141,8 @@ TEST_CASE("The mushroom bounce rumbles from its own sound, small, scaled by how 
 	CHECK(half.low < scaled_rumble(rumble_moment::impact, 5).low);
 	CHECK(rumble_priority(rumble_moment::bounce) > rumble_priority(rumble_moment::landing));
 	// Heard more quietly, felt more softly.
-	CHECK(scaled_rumble(rumble_moment::bounce, 5, sound_rumble(0x00DF0000, 0.5f)->intensity).low < half.low);
+	// Right under Rayman: full strength.
+	CHECK(sound_rumble(0x00DF0000, 1.0f, 1.5f)->intensity == doctest::Approx(1.0f));
 }
 
 TEST_CASE("Bast_20's opening drop ends in a small thud, once, when the fall stops")
@@ -165,12 +166,18 @@ TEST_CASE("Bast_20's opening drop ends in a small thud, once, when the fall stop
 
 TEST_CASE("Explosions rumble from terrexpl.wav's own event, softer when farther")
 {
-	const auto blast = sound_rumble(0x00920000, 0.913f); // the nearest barrel in the user's recording
+	const auto blast = sound_rumble(0x00920000, 0.913f, 11.1f); // the nearest barrel in the user's recording
 	REQUIRE(blast);
 	CHECK(blast->moment == rumble_moment::explosion);
 	CHECK_FALSE(sound_rumble(0x004A0000, 1.0f)); // the far-off cycle's mispact1 isn't one
 	const auto near = scaled_rumble(rumble_moment::explosion, 5, blast->intensity);
-	const auto far = scaled_rumble(rumble_moment::explosion, 5, sound_rumble(0x00920000, 0.4f)->intensity);
+	const auto far = scaled_rumble(rumble_moment::explosion, 5, sound_rumble(0x00920000, 0.835f, 15.2f)->intensity);
+	// By distance, not the sound's gentle falloff: 11 vs 15 units must feel different (user, 2026-12-01).
+	CHECK(blast->intensity == doctest::Approx((27.0f - 11.1f) / 24.0f));
+	CHECK(sound_rumble(0x00920000, 1.0f, 2.0f)->intensity == doctest::Approx(1.0f));
+	CHECK(sound_rumble(0x00920000, 1.0f, 15.0f)->intensity == doctest::Approx(0.5f));
+	CHECK_FALSE(sound_rumble(0x00920000, 0.3f, 30.0f)); // too far: nothing
+	CHECK_FALSE(sound_rumble(0x00920000, 0.0f, 5.0f));  // not heard: nothing
 	CHECK(near.low > far.low);
 	CHECK(near.low > scaled_rumble(rumble_moment::bounce, 5).low);
 	CHECK(scaled_rumble(rumble_moment::explosion, 5).low < scaled_rumble(rumble_moment::death, 5).low);

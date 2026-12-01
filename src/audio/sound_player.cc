@@ -2,6 +2,7 @@
 #include <audio/music_fade.h>
 
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_timer.h>
 #include <openrayman/apm_audio.h>
 #include <openrayman/file.h>
 
@@ -55,7 +56,7 @@ namespace openrayman
 		return nullptr;
 	}
 
-	void sound_player::request(std::uint32_t id, std::uint32_t source, float gain, float pan, std::int32_t selector)
+	void sound_player::request(std::uint32_t id, std::uint32_t source, float gain, float pan, std::int32_t selector, bool once)
 	{
 		// Load the bank before taking the lock the audio callback shares: reading and parsing a bank
 		// from disk under it starved feed() (a crackle on a level's first sounds). m_banks is only
@@ -91,6 +92,15 @@ namespace openrayman
 		}
 		if(!event->plays())
 			return;
+		if(once && source)
+		{
+			const std::uint64_t now = SDL_GetTicks();
+			auto& last = m_last_request[{source, id}];
+			const bool rapid = last && now - last < 100;
+			last = now;
+			if(rapid && std::ranges::any_of(m_voices, [&](const voice& v) { return v.event == id && v.source == source; }))
+				return;
+		}
 		// 0x4527D0: random 16.16 pitch variation per request.
 		double variation = static_cast<double>(event->pitch) / 65536.0;
 		std::uniform_real_distribution<double> random(-variation, variation);

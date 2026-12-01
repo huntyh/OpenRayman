@@ -28,7 +28,12 @@ namespace openrayman
 
 		bool available() const { return m_stream != nullptr; }
 		// `selector` picks among a variant set by the source's ground (-1: the set's default).
-		void request(std::uint32_t id, std::uint32_t source, float gain, float pan, std::int32_t selector = -1);
+		// `once`: a rapid repeat (the same source and event asked again within 100 ms) is skipped while
+		// the earlier voice still plays. Animation sound events
+		// fire on every pass of their loop, and a one-frame loop (Ly's cage in Bast_22, gates 0/0)
+		// passes every 2 ticks: stacked, ~33 copies of cage_ly.wav took all 32 voices, drowning and
+		// cutting off every other effect (user's F10, 2026-12-01). Footsteps (0.4 s apart) still overlap.
+		void request(std::uint32_t id, std::uint32_t source, float gain, float pan, std::int32_t selector = -1, bool once = false);
 		void place(std::uint32_t source, float gain, float pan);
 		void stop_all();
 		void stop_effects();
@@ -48,6 +53,7 @@ namespace openrayman
 		void set_volumes(float music, float effects, const std::map<std::uint32_t, std::int32_t>& sources);
 
 	private:
+		std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> m_last_request; // (source, event) -> ms
 		struct voice
 		{
 			std::vector<std::int16_t> samples;
