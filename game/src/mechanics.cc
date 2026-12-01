@@ -434,20 +434,23 @@ namespace openrayman::game
 				std::max({ t.corners[0][2], t.corners[1][2], t.corners[2][2] }) < std::min(start[2], end[2]) - radius) continue;
 			const float distance = vdot(vsub(start, t.corners[0]), t.normal);
 			if(distance < -1e-5f) continue;
-			auto contact = [&](float f, const vec& q, vec n, bool is_edge) {
-				if(f < 0 || f > nearest) return;
-				float l = vlen(n);
-				n = l > 1e-6f ? vmul(n, 1 / l) : t.normal;
-				if(n[2] < min_normal_z || vdot(d, n) >= -1e-7f) return; // touching while leaving is free
+			const float into = vdot(d, t.normal);
+			if(into >= -1e-7f) continue; // moving parallel to or away from the front face
+			// 0x49AA20 stores the triangle's face normal on edge/vertex contacts too (0x49AE03..0x49AE55
+			// for swept edges), so 0x43F510 classifies them by the face normal; 0x43FF20 separately
+			// uses the radial (centre - point) outward vector for the 10-degree edge-slip test.
+			auto contact = [&](float f, const vec& q, vec radial, bool is_edge) {
+				if(f < 0 || f > nearest || (best && f == nearest && !best->edge && is_edge)) return;
+				float l = vlen(radial);
+				vec outward = l > 1e-6f ? vmul(radial, 1 / l) : t.normal;
+				if(outward[2] < min_normal_z || vdot(d, outward) >= -1e-7f) return; // touching while leaving is free
 				nearest = f;
-				best = sweep_hit{ { q, n, t.material }, f, m_actor_geometry ? std::uint32_t(t.node) : 0, is_edge };
+				best = sweep_hit{ { q, t.normal, t.material }, f, m_actor_geometry ? std::uint32_t(t.node) : 0, is_edge, outward };
 			};
 			bool start_face = false;
 			vec q = closest_on_triangle(start, t.corners[0], t.corners[1], t.corners[2], &start_face);
 			if(vdot(vsub(start, q), vsub(start, q)) <= radius * radius)
-				contact(0, q, vsub(start, q), !start_face);
-			const float into = vdot(d, t.normal);
-			if(into < -1e-7f)
+				contact(0, q, start_face ? t.normal : vsub(start, q), !start_face);
 			{
 				float f = (radius - distance) / into;
 				if(f >= 0 && f <= nearest)
@@ -2208,15 +2211,15 @@ namespace openrayman::game
 				}
 		}
 		// 0x43FF20: when the ground support is an edge/vertex tilted more than 10° from vertical
-		// (normal.z < 0.9848, 0x49C828), set end flag 0x40 and write the horizontal outward
+		// (outward.z < 0.9848, 0x49C828), set end flag 0x40 and write the horizontal outward
 		// direction to base +0x1FC..+0x204 for condition 101 (Rayman's reflex 3 ledge-slip push).
 		if(!swept && (flags & collides))
 		{
-			const bool edge_slip = lip_contact && lip_contact->edge && lip_contact->normal[2] < 0.9848f;
+			const bool edge_slip = lip_contact && lip_contact->edge && lip_contact->outward[2] < 0.9848f;
 			set_bit(m, b + base::end_flags, 0x40, edge_slip);
 			if(edge_slip && (m.u32(b + base::end_flags) & 4) && m.contains(b + 0x1FC, 12))
 			{
-				const float nx = lip_contact->normal[0], ny = lip_contact->normal[1];
+				const float nx = lip_contact->outward[0], ny = lip_contact->outward[1];
 				const float h = std::hypot(nx, ny);
 				const vec out = std::abs(nx) < 0.001f && std::abs(ny) < 0.001f ? vec{} : vec{ nx / h, ny / h, 0.0f };
 				write_vec(m, b + 0x1FC, out);

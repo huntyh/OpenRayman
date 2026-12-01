@@ -679,3 +679,37 @@ Script carrier latch: 0x43DA30 calls 0x43D950 then sets dynamics +0x08 bit
 relationship is distinct from a contact-selected support. OpenRayman keeps a
 separate explicit attachment map and uses the carrier placement delta for
 carried motion. Own read of the local executable decompilation, 2026-11-18.
+
+## Edge contact normals and Bast_20 respawned chute barrel (card #208)
+
+In `Bast_20`, chute node 12 (`04/01 +0x5804` at `(146.56, -37.64, 6.00)`) respawns barrel node 13
+at `(148.06, -37.64, 6.00)`, 1.5 units behind the vertical wall of scenery node 136 (`x = 146.7`,
+normal `(-1, 0, 0)`). After a 120 ms pause, node 13's behaviour 6 enters state 4 (`04/01 +0x225C`,
+mechanics `05/02 +0x77400`, basic dynamics `end_flags = 0x4083`, gravity 25) with imposed local Y
+speed `-6` (world `-X`) and switches to behaviour 4, which stops the barrel on any ground contact
+(`condition_27`, bit `0x1`).
+
+Previously, `world_collision::sweep_sphere` stored the radial vector `normalize(centre - point)` as
+the contact normal on edge and vertex hits and tested `vdot(d, radial) < 0`. Once the barrel's
+sphere centre (radius `0.6`) crossed in front of `x = 146.7` while still leaving the wall and
+falling, it grazed the internal diagonal edge `(146.7, -54.4, 10.5) -- (146.7, -33.4, 3.0)` shared
+by node 136's coplanar wall triangles. The radial vector `(-0.26, +0.32, +0.91)` exceeded the
+barrel's slope cosine (`0.7071`), so `sweep_basic_actor` reported a ground contact (`word = 0x1`)
+and behaviour 4 froze the barrel at `(146.54, -37.64, 5.14)`, ~2.1 units above the `z = 3.02` floor.
+
+Own read-only analysis of the local GOG `Rayman2.exe` (`0x49AA20`, `0x437520`, `0x43F510`,
+`0x43FF20`, checked with capstone on `0x49AE03..0x49AED3`, 2026-12-01) shows that all three
+branches of `0x49AA20` (double overlap `0x49AC50..0x49AD27`, swept edge `0x49AE03..0x49AED3`, and
+end overlap `0x49AEE2..0x49B060`) pass the **triangle's world-space face normal (`param_2`)** as
+the contact normal to `0x48FCA0` (Ghidra's decompilation of the swept branch omits the matrix
+multiply at `0x49AE03..0x49AE55` and displays an unused local `(hit_centre - hit_point) / radius`).
+`0x43F510` classifies contacts strictly by that face normal (preferring face contacts over type
+7/8 edge contacts at the same fraction), while `0x43FF20` separately computes
+`normalize((end_centre + correction) - contact_point)` for its 10-degree edge-slip test (`0x49C828`).
+
+`world_collision::sweep_sphere` now rejects triangles when moving parallel to or away from the
+front face (`vdot(d, t.normal) >= -1e-7f`), stores `t.normal` in `sweep_hit::normal`, stores the
+normalized radial vector separately in `sweep_hit::outward` for the `0x43FF20` edge-slip check,
+and prefers a face hit over an edge hit at the same fraction. The respawned barrel now clears the
+wall and settles on the chute floor at `(145.50, -37.64, 3.62)`, matching the initial barrel's
+resting height (`3.62`). No executable code or game assets were copied.

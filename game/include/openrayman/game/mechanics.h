@@ -92,6 +92,7 @@ namespace openrayman::game
 			float fraction = 0; // centre's travel, in [0, 1]
 			std::uint32_t actor = 0;
 			bool edge = false;  // contact on an edge or vertex rather than the face (0x43FF20 types 7/8)
+			std::array<float, 3> outward{}; // unit (centre - point) at contact (0x43FF20), or face normal on a face
 		};
 		// First contact of a translating sphere (radius zero: point) with solid triangles.
 		// Tests faces, edges and vertices analytically, using cells covering the swept bounds.
