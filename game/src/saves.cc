@@ -204,7 +204,7 @@ namespace openrayman::game
 			std::string name = "RAY";
 			unsigned completion = 0;
 			std::getline(in, name);
-			if(!name.empty() && name.back() == '') name.pop_back(); // edited on Windows
+			if(!name.empty() && name.back() == '\r') name.pop_back(); // edited on Windows
 			// Canonical UTF-8 for new metadata. Three-byte labels from older builds still
 			// load verbatim, including a legacy menu-font byte if present.
 			const auto decoded = filter_menu_name(name);
