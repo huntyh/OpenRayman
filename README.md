@@ -28,36 +28,46 @@ at the same time now: making it a game (Phase 3) and building the whole game aro
 What works today:
 
 - All 70 levels load, with their scenery, textures and characters where the game puts them.
-- Things move: characters play their animations, water and waterfalls flow (animated and
-  scrolling textures).
+- Things move: characters play their animations (with smooth interpolation between 60 Hz ticks at
+  high refresh rates and seamless looping), water and waterfalls flow (animated and scrolling
+  textures).
 - The game's own scripts run: the cages hang from their chains and swing, the mushrooms dance, the
   Lums float and turn towards Rayman, the fireflies hover, specks float up in the dark.
 - The game's own lighting and fog, worked out from the original program, plus the sky, glass,
   see-through water and characters' shadows. The Woods of Light look the same as the real game
   side by side.
-- Rayman plays: in The Woods of Light he walks, runs, jumps, grabs ledges, climbs and shoots (the
-  shots home in on targets), stands on moving things and steps into shallow water; the game's
-  camera follows him, turning with Q and W.
-- Sound: the sound effects and voices from the scripts and animations, and the game's music, its
-  themes playing segment by segment as the game plays them.
+- Rayman plays: he walks, runs, jumps, swims, grabs ledges, climbs walls, vines and ladders
+  (including climbable actors) and shoots (the shots home in on targets), stands on moving things
+  and steps into shallow water; the game's camera follows him, turning with Q and W or the right
+  stick. Learn_30 (The Fairy Glade) plays through, and Learn_31 and Bast_20 are being played now.
+- Gamepad support through SDL3, with optional controller rumble (configurable in Options → Game)
+  driven by gameplay moments and sound events such as hits, freed cages, mushroom bounces, nearby
+  barrel explosions (scaled by distance), slides, portals and key cutscene beats.
+- Sound: the sound effects and voices from the scripts and animations (without rapid animation-sound
+  repeats stacking), and the game's music, its themes playing segment by segment as the game plays
+  them.
 - On screen: dialogs and Murfy's box in the game's own letters and colours, the HUD with its
   counters and Rayman's health bar, and the cutscene's black bars.
-- The main menu plays the game's own way: the language prompt (remembered between launches), the
-  menu entries with their text gradient and the butterfly, the Exit prompt and the menu camera.
-  New Game starts the prison ship (Jail_10) and its intro plays: the sea and ship pan, the Ubisoft
-  and the Rayman 2 logo, the story text, Rayman in his cell, and the slide down the chute into
-  Jail_20.
-- Saves: OpenRayman reads the game's own save format, in slots in its own folder, and starts a
-  level from one (`--save 1..999`).
+- Menus and intro: the main menu and pause menu play in the game's own look (with the language
+  prompt remembered between launches, the text gradient, the butterfly / Lum cursor landing on the
+  selected entry in every menu including Options submenus and the save-name keyboard, the version
+  tucked into the lower-right corner, and mouse, touch and gamepad navigation), alongside
+  engine-driven Options pages for sound, display, graphics and game settings. New Game starts the
+  prison ship (Jail_10) and its intro plays: the sea and ship pan, the Ubisoft and the Rayman 2
+  logo, the story text, Rayman in his cell, and the slide down the chute into Jail_20.
+- Saves: OpenRayman reads, writes, loads and deletes the game's own save format in its own folder
+  (up to 999 slots, with optional per-slot autosave, up to 12-character save names centred in
+  yellow, and `--save 1..999` on the command line); a failed save load returns cleanly to the main
+  menu (with the original's "gale" typo fixed to "game").
 - A texture browser, `ortool` for looking inside the game's files, and `tools/r2record.py`, which
   records a playthrough of the real game for studying it.
 
-Not yet: most levels beyond the pirate ship (Jail_10, Jail_20) and The Woods of Light (Learn_10),
-the game's other cutscenes, the pause menu with F1 (Murfy's help), the option to turn the cutscene
-bars off, and save checks on the later levels. On the levels we have, the camera still misses some
-obstacle cases and the cutscene camera modes, the sound has a few level fixes left, and a few spots
-in Bast_20 need a look by eye. Smaller details are still off too: the dialog text's exact size and
-padding, the HUD counters' spot, the slope's acceleration. See
+Not yet: most levels beyond the pirate ship (Jail_10, Jail_20), The Woods of Light (Learn_10) and
+The Fairy Glade (Learn_30), the game's other cutscenes, F1 (Murfy's help) in the pause menu, the
+option to turn the cutscene bars off, and save checks on the later levels. On the levels we have,
+the camera still misses some obstacle cases and the cutscene camera modes, the sound has a few
+level fixes left, and a few spots in Bast_20 need a look by eye. Smaller details are still off too:
+the dialog text's exact size and padding, the HUD counters' spot, the slope's acceleration. See
 [docs/ROADMAP.md](docs/ROADMAP.md) for the details; the open work is on the project's task board.
 It renders with OpenGL today; the plan is Vulkan, keeping OpenGL for older devices.
 
@@ -242,6 +252,9 @@ runs the unit tests against your real game files, and checks `ortool`'s output f
 against pinned checksums (only the checksums are in the repository). After a deliberate change, the
 failing check saves the new output in `build/<preset>/tests/ortool_output` and prints its checksum to
 pin in `tests/CMakeLists.txt`.
+
+The test suite runs in parallel (one `ctest` entry per test file; a release build and test run with
+real game data takes about a minute), and CI builds and tests on both Windows and Linux.
 
 ## Layout
 
