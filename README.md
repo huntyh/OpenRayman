@@ -43,8 +43,7 @@ What works today:
 - Gamepad support through SDL3, with optional controller rumble (configurable in Options → Game)
   driven by gameplay moments and sound events such as hits, freed cages, mushroom bounces, nearby
   barrel explosions (scaled by distance), slides, portals and key cutscene beats.
-- Sound: the sound effects and voices from the scripts and animations (without rapid animation-sound
-  repeats stacking), and the game's music, its themes playing segment by segment as the game plays
+- Sound: the sound effects and voices from the scripts and animations, and the game's music, its themes playing segment by segment as the game plays
   them.
 - On screen: dialogs and Murfy's box in the game's own letters and colours, the HUD with its
   counters and Rayman's health bar, and the cutscene's black bars.
@@ -52,19 +51,15 @@ What works today:
   prompt remembered between launches, the text gradient, the butterfly / Lum cursor landing on the
   selected entry in every menu including Options submenus and the save-name keyboard, the version
   tucked into the lower-right corner, and mouse, touch and gamepad navigation), alongside
-  engine-driven Options pages for sound, display, graphics and game settings. New Game starts the
-  prison ship (Jail_10) and its intro plays: the sea and ship pan, the Ubisoft and the Rayman 2
-  logo, the story text, Rayman in his cell, and the slide down the chute into Jail_20.
+  engine-driven Options pages for sound, display, graphics and game settings.
 - Saves: OpenRayman reads, writes, loads and deletes the game's own save format in its own folder
-  (up to 999 slots, with optional per-slot autosave, up to 12-character save names centred in
-  yellow, and `--save 1..999` on the command line); a failed save load returns cleanly to the main
+  (up to 999 slots, with optional per-slot autosave, up to 12-character save names and `--save 1..999` on the command line); a failed save load returns cleanly to the main
   menu (with the original's "gale" typo fixed to "game").
 - A texture browser, `ortool` for looking inside the game's files, and `tools/r2record.py`, which
   records a playthrough of the real game for studying it.
 
 Not yet: most levels beyond the pirate ship (Jail_10, Jail_20), The Woods of Light (Learn_10) and
-The Fairy Glade (Learn_30), the game's other cutscenes, F1 (Murfy's help) in the pause menu, the
-option to turn the cutscene bars off, and save checks on the later levels. On the levels we have,
+The Fairy Glade (Learn_30), the game's other cutscenes, F1 (Murfy's help) in the pause menu, and save checks on the later levels. On the levels we have,
 the camera still misses some obstacle cases and the cutscene camera modes, the sound has a few
 level fixes left, and a few spots in Bast_20 need a look by eye. Smaller details are still off too:
 the dialog text's exact size and padding, the HUD counters' spot, the slope's acceleration. See
@@ -74,15 +69,20 @@ It renders with OpenGL today; the plan is Vulkan, keeping OpenGL for older devic
 Where OpenRayman deliberately does something differently from the game (no shadow limit, soft leaf
 edges, smoother animation loops, ...), it's listed in [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
 
-Some images from OpenRayman:
+Some media from OpenRayman:
 
-|Murfy Tutorial| Woods of Light river |
+|Murfy Tutorial| Ly Dialogue |
 |---|---|
-|<img width="2560" height="1440" alt="Base Profile Screenshot 2026 11 05 - 18 22 28 10" src="https://github.com/user-attachments/assets/b5975001-5dfc-46b3-88d7-e03a3a555b43" />| <img width="2560" height="1440" alt="Base Profile Screenshot 2026 11 05 - 18 26 48 11" src="https://github.com/user-attachments/assets/74148afc-40de-417f-b943-1d7521b5e23a" />|
+|<img width="2560" height="1440" alt="Base Profile Screenshot 2026 11 05 - 18 22 28 10" src="https://github.com/user-attachments/assets/b5975001-5dfc-46b3-88d7-e03a3a555b43" />|<img width="2560" height="1440" alt="Base Profile Screenshot 2026 11 05 - 18 32 03 84" src="https://github.com/user-attachments/assets/2867cac5-8412-432e-b03b-d68ad7059d01" />|
 
-| Ly Dialogue | The Machine |
+| Graphics options | Autosaves |
 |---|---|
-|<img width="2560" height="1440" alt="Base Profile Screenshot 2026 11 05 - 18 32 03 84" src="https://github.com/user-attachments/assets/2867cac5-8412-432e-b03b-d68ad7059d01" />|<img width="2560" height="1440" alt="Base Profile Screenshot 2026 11 05 - 18 32 59 07" src="https://github.com/user-attachments/assets/03a5b82e-a0f5-4562-9e02-ac2545b6b05c" />|
+|<img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/d09540ff-6abe-4853-bc1e-db33c7c9748f" />|<img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/eca5971c-dac4-41a1-846b-d3f54a665811" />|
+
+| Proper faraway backdrops and skyboxes in cutscenes |
+|---|
+| https://github.com/user-attachments/assets/8afabcac-85d2-4193-a91c-23ee43ab1277 |
+
 
 
 ## You need the game
