@@ -40,6 +40,11 @@ namespace openrayman::game
 			cue{"Jail_20", 9, 0x00E10000, rumble_moment::impact},
 			// Learn_10's opening: Rayman crashes into the ground after the fall (TOMBE3.WAV).
 			cue{"Learn_10", 38, 0x00650000, rumble_moment::impact},
+			// Bast_22: freed Ly imbues Rayman. Her stand-in for him (node 33 in sounds.txt) starts
+			// grosloom.wav as her gift begins (tick 24039 of the user's recording, 2026-12-03), a low
+			// hum, then loomly3.wav as it enters him (24241, his gasp follows): the long pulse.
+			cue{"Bast_22", 33, 0x01480001, rumble_moment::swirl},
+			cue{"Bast_22", 33, 0x01470000, rumble_moment::imbue},
 		};
 
 		struct sound_cue { std::uint32_t event; rumble_moment moment; };

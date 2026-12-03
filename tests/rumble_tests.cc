@@ -66,6 +66,11 @@ TEST_CASE("Cutscene rumble cues match the map, the actor and the sound")
 	CHECK(moment("jail_20", 12, 0x014A0000) == int(rumble_moment::imbue));
 	CHECK(moment("Jail_20", 9, 0x00E10000) == int(rumble_moment::impact));
 	CHECK(moment("Learn_10", 38, 0x00650000) == int(rumble_moment::impact));
+	// Bast_22: Ly's gift to Rayman hums, then pulses as it enters him; the same sounds from the
+	// lock controller (node 31) earlier stay quiet.
+	CHECK(moment("Bast_22", 33, 0x01480001) == int(rumble_moment::swirl));
+	CHECK(moment("Bast_22", 33, 0x01470000) == int(rumble_moment::imbue));
+	CHECK(moment("Bast_22", 31, 0x01480001) == -1);
 	// The same BOING from another Jail_20 actor (node 5, an earlier scene) stays quiet,
 	// as do the cues' sounds on other maps.
 	CHECK(moment("Jail_20", 5, 0x00E10000) == -1);

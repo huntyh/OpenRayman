@@ -6324,10 +6324,11 @@ TEST_CASE("real data: Jail_20 angled chute approaches slip over the lip instead 
 	const auto placements = read_actors(files.memory, tree, bank);
 	const auto triangles = static_collision(files.memory, tree, true);
 	struct approach { float x, y, yaw_deg; };
-	// First: the F10 recording rec_20261124_230159 approach; second: run4's real-game line.
+	// First: the F10 recording rec_20261124_230159 approach; second: run4's real-game line; then
+	// two straighter lines and the full-speed run of F10 rec_20261203_223147 (lip at x 709.8).
 	// Without 0x43FF20 edge-slip reporting (end flag 0x40 / +0x1FC), the camera cut stalls
 	// Rayman on the lip and Up turns him into the corner wall and back out (-Y).
-	for(const approach a : { approach{ 709.85f, 143.36f, 100.0f }, approach{ 710.35f, 143.40f, 95.0f } })
+	for(const approach a : { approach{ 709.85f, 143.36f, 100.0f }, approach{ 710.35f, 143.40f, 95.0f }, approach{ 710.20f, 140.50f, 96.0f }, approach{ 709.95f, 142.50f, 94.0f }, approach{ 711.00f, 137.50f, 100.0f } })
 	{
 		CAPTURE(a.x);
 		CAPTURE(a.y);

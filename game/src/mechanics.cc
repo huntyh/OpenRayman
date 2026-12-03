@@ -449,6 +449,10 @@ namespace openrayman::game
 				float l = vlen(radial);
 				vec outward = l > 1e-6f ? vmul(radial, 1 / l) : t.normal;
 				if(outward[2] < min_normal_z || vdot(d, outward) >= -1e-7f) return; // touching while leaving is free
+				// Sliding along a face, its far edge is met exactly tangentially as the centre passes
+				// over it (Rayman running over the Jail_20 chute's lip): rounding must not turn that
+				// graze into a stop. Only an edge the move really heads into counts there.
+				if(is_edge && into > -1e-7f && vdot(d, outward) > -0.05f * vlen(d)) return;
 				nearest = f;
 				best = sweep_hit{ { q, t.normal, t.material }, f, m_actor_geometry ? std::uint32_t(t.node) : 0, is_edge, outward };
 			};

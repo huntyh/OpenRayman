@@ -378,6 +378,10 @@ namespace
 		std::map<std::size_t, loop_watch> loop_watches;
 		// Landing cues (rumble.h, landing_cue): each watched actor's height and its drop over the last tick.
 		std::map<int, std::pair<float, float>> fall_watch;
+		// Ticks since the level loaded, and whether its landing cue has fired: Bast_20's opening drop
+		// is Rayman himself (node 114) falling at the start, so only that first landing thuds, not
+		// every later jump onto a box or barrel (user, 2026-12-03).
+		int landing_cue_ticks = 0; bool landing_cue_fired = false;
 		// Our easing of Rayman's turn onto each wall face while climbing (Visual improvements, card 173).
 		struct climb_ease_state { bool active = false; openrayman::affine shown, last; glm::vec3 offset{}; } climb_ease;
 		// Smooth motion at high refresh rates (Visual improvements): previous and current 60 Hz world
@@ -408,6 +412,9 @@ namespace
 		game::cutscene_skip cutscene_skip;
 		bool music_skipping = false; // the sound player was told a skip began
 		long skip_started_tick = 0; std::uint64_t skip_started_ms = 0;
+		// Ours: a cutscene skip fades to black (1), fast-forwards behind the black (2), then fades
+		// back in (3), so its second or so of scripts doesn't look like a frozen frame (user, 2026-12-03).
+		int skip_fade = 0; float skip_fade_time = 0;
 		std::string actor_note;           // the state last picked with F4/F5, shown in the title
 		// F10 (Shift+F10 with small pictures): a debug recording of what happens, for the agent to
 		// read afterwards. A folder next to the program: every drawn frame (camera, every actor's
@@ -1148,6 +1155,8 @@ namespace
 	// out over the new level is twice as quick as the fade in (user and a Revolution decomp author,
 	// 2026-11-21).
 	constexpr float loading_fade = 0.5f, loading_fade_out = 0.2f, loading_hold = 2.0f;
+	// The cutscene skip's fade to black and back (user, 2026-12-03).
+	constexpr float skip_fade_in = 0.2f, skip_fade_out = 0.3f;
 
 	// The picture the level's own DSB names for its loading screen (its vignette section), one of
 	// them at random as the spec says ("Random<VigLoadLearn,1,1,VigLoadMisc,1,6>"); the Hall of
@@ -1548,7 +1557,7 @@ namespace
 			}
 			// Cutscene landings that rumble (rumble.h, landing_cue): followed every tick, skips included,
 			// so a skipped fall doesn't fire afterwards.
-			if(a.game && a.live)
+			if(a.game && a.live && !a.landing_cue_fired && a.landing_cue_ticks++ < 600)
 			{
 				const auto& level = a.game->game_dsb().levels[a.level_index];
 				for(int node : game::landing_cue_nodes(level))
@@ -1568,7 +1577,10 @@ namespace
 						const float drop = watched->second.first - z;
 						if(rumble_ready(a))
 							if(auto event = game::landing_cue(level, node, watched->second.second, drop))
+							{
 								play_rumble(a, *event);
+								a.landing_cue_fired = true;
+							}
 						watched->second = {z, drop};
 					}
 					else
@@ -2533,6 +2545,7 @@ namespace
 		// animation's index or a blend source from the old bank, a climb's world transform.
 		a.loop_watches.clear();
 		a.fall_watch.clear();
+		a.landing_cue_ticks = 0; a.landing_cue_fired = false;
 		a.climb_ease = {};
 		reset_smooth_motion(a);
 		try
@@ -3576,6 +3589,12 @@ namespace
 			a.device->draw(0, 4);
 		}
 
+		if(a.loading && a.skip_fade)
+		{
+			const float alpha = a.skip_fade == 1 ? a.skip_fade_time / skip_fade_in
+				: a.skip_fade == 2 ? 1.0f : 1 - a.skip_fade_time / skip_fade_out;
+			a.loading->draw_black(std::clamp(alpha, 0.0f, 1.0f), w, h);
+		}
 		if(a.loading)
 		{
 			// OPENRAYMAN_LOADING_PREVIEW=<picture> shows a loading screen fully (screenshots).
@@ -4607,8 +4626,20 @@ try
 		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out))
 		{
 			game::profiler::scope timed(game::profiler::zone::scripts);
-			if(a.cutscene_skip.running())
+			if(a.cutscene_skip.running() && a.skip_fade != 2 && a.skip_fade_time < skip_fade_in)
 			{
+				// The scene plays on while the screen fades to black (and its sound with it).
+				if(a.skip_fade != 1) { a.skip_fade = 1; a.skip_fade_time = 0; }
+				a.skip_fade_time += float(dt);
+				const float gain = std::max(0.0f, 1 - a.skip_fade_time / skip_fade_in);
+				if(a.sounds) a.sounds->set_master_gain(gain);
+				if(a.music) a.music->set_gain(gain);
+				a.sound_gain = gain;
+				run_scripts(a, dt * a.fast_forward); // a running skip moves animation_time per tick itself
+			}
+			else if(a.cutscene_skip.running())
+			{
+				a.skip_fade = 2;
 				if(a.sounds) a.sounds->set_master_gain(0);
 				if(a.music) a.music->set_gain(0);
 				a.sound_gain = 0;
@@ -4618,9 +4649,16 @@ try
 				a.cutscene_skip.reset();
 				snapshot_tick_placements(a, true);
 				follow_skip_music();
+				// Into a new level the black stays until its loading picture has come in.
+				a.skip_fade = a.vm && !a.vm->level_request.empty() ? 2 : 3;
+				a.skip_fade_time = 0;
 			}
 			else
 			{
+				// A skip stopped during its fade-in fades back from where it got to.
+				if(a.skip_fade == 1) { a.skip_fade = 3; a.skip_fade_time = skip_fade_out * (1 - std::min(1.0f, a.skip_fade_time / skip_fade_in)); }
+				if(a.skip_fade == 3 && (a.skip_fade_time += float(dt)) >= skip_fade_out) a.skip_fade = 0;
+				if(a.skip_fade == 2 && a.loading_at != app::loading_phase::none && a.loading_at != app::loading_phase::in) a.skip_fade = 0;
 				a.animation_time += dt * a.fast_forward;
 				run_scripts(a, dt * a.fast_forward);
 			}

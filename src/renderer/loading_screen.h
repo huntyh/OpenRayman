@@ -31,6 +31,8 @@ namespace openrayman
 		// Draws `picture` over the whole window at `alpha` (0..1), the Lums at `lums` (0..1, times
 		// alpha); `seconds` drives them.
 		void draw(const std::string& picture, float alpha, float lums, float seconds, int width, int height);
+		// Plain black over the whole window at `alpha` (0..1): the cutscene skip's fade.
+		void draw_black(float alpha, int width, int height);
 	private:
 		texture_handle texture(const std::string& path, bool additive);
 		void quad(texture_handle texture, bool additive, float x, float y, float w, float h, const float colour[4], float u0, float v0, float u1, float v1);

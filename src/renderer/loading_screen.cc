@@ -125,6 +125,19 @@ namespace openrayman
 		m_device.draw(0, 6);
 	}
 
+	void loading_screen::draw_black(float alpha, int width, int height)
+	{
+		if(width <= 0 || height <= 0 || alpha <= 0) return;
+		const float W = float(width), H = float(height);
+		m_device.use_shader(shader_id::loading);
+		m_device.set_loading_extent({W, H});
+		m_device.use_texture_unit_zero();
+		m_device.bind_vertex_layout(m_vao);
+		m_device.bind_vertex_buffer(m_vbo);
+		const float black[] = {0, 0, 0, std::min(alpha, 1.0f)};
+		quad(m_white, false, 0, 0, W, H, black, 0, 0, 1, 1);
+	}
+
 	void loading_screen::draw(const std::string& picture, float alpha, float lums, float seconds, int width, int height)
 	{
 		if(width <= 0 || height <= 0 || alpha <= 0) return;
