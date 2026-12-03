@@ -100,6 +100,7 @@ namespace openrayman::game
 	{
 		run_order_source = 0;
 		run_order_sector = 0xFFFFFFFF;
+		main_actor_carried = main_region_deferred = false;
 		run_order.clear();
 		m_sector_members.clear();
 		m_actor_sectors.clear();
@@ -341,7 +342,24 @@ namespace openrayman::game
 			if(p && follow_actor_sector(self, {p->m[0][3], p->m[1][3], p->m[2][3]}, false))
 				changed.push_back(self);
 		}
+		// The exe moves the main actor into his new sector in his own update (0x40A5C0 ->
+		// 0x4128D0) and acts on it at the next frame's start (0x40B7B0). A script that carries him
+		// (Ly's cutscene in Bast_22 puts him at her side) does so after his update, so the game
+		// sees the new region a frame later, when actors moved along with him (her director, its
+		// subtitle speaker, node 38) have entered it too and wake there instead of sleeping for
+		// good (card #213). So a change a script caused takes effect on the next pass; his own
+		// moves keep the immediate change.
 		auto sector = m_actor_sectors[m_main_actor];
+		if(main_actor_carried && run_order_sector != 0xFFFFFFFF && sector != run_order_sector && !main_region_deferred)
+		{
+			main_region_deferred = true;
+			sector = run_order_sector;
+		}
+		else
+		{
+			main_region_deferred = false;
+			main_actor_carried = false;
+		}
 		if(run_order_sector == sector)
 		{
 			// 0x4128D0: an actor that moves out of the wake region leaves the active

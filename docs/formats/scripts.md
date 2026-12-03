@@ -1649,6 +1649,22 @@ Rayman, so before it the scene never took hold of him. Until cutscenes play (Pha
 first-visit start ends node 38 the way it ends itself (`game/include/openrayman/game/first_visit.h`).
 Own analysis with `ortool brain`/`run` (2026-10-31).
 
+**A carried main actor changes wake region a frame late (card #213).** At the start of every frame
+0x40B7B0 compares the main actor's sector with the last one; on a change 0x40B290 moves every
+active actor without cine info (actor +0x10, test 0x40B930) to the inactive world, and 0x40B620
+wakes the new sector's characters, its wake list (sector +0x3C, count +0x44), the always list
+(0x50056C, empty in Bast_22), the generated pool and the detached actors. The main actor's sector
+itself moves in his own update (0x40A5C0 -> 0x4128D0). Bast_22's Ly cutscene carries Rayman to her
+cage with procedure 200 from her script; her director (node 34) then places its subtitle speaker
+(node 38, model 0d/01 +0x283C8) at its own position every frame. Taking the new region at once left
+node 38 asleep in the old one, so it never read event 120, never showed Ly's lines, never set its
+custom bit 29, and the director (paused by event 102 until var5 or var65 sets bit 29) waited for good.
+OpenRayman therefore takes a region change caused by another actor's procedure 200 one pass later,
+only while the main actor's brain is off (custom bit 17, a cutscene): Bast_20's pond capture and
+timed-Lum carry need the immediate change. Inferred from the exe's per-frame order rather than read
+from a live game; `tests/ortool_ly_cutscene.cmake` holds it. Own analysis (2026-12-03), with
+`ORTOOL_REMOVE` / `ORTOOL_HP` in `ortool run`.
+
 **Custom bit 14 (0x2000) freezes the animation.** The per-actor update 0x40A5C0 skips the
 animation step (0x40E9E0, which also fires its sound events) when the actor's custom bits
 (standard game +0x24) carry 0x2000 and its super object has children (the parts), unless 0x800000

@@ -5809,7 +5809,17 @@ namespace openrayman::game
 			value who, where;
 			next_arg(c, who);
 			next_arg(c, where);
-			move_super_object(c.vm, c.vm.super_object_of(actor_value(c.vm, who)), vec_of(where));
+			const std::uint32_t so = c.vm.super_object_of(actor_value(c.vm, who));
+			// Another actor's script carrying the main actor (Ly's cutscene puts Rayman at her
+			// side): the game sees his new wake region only after his next update (card #213).
+			if(so && so == c.vm.main_actor() && c.self != so)
+			{
+				const std::uint32_t actor = c.vm.actor_of(so), standard = actor ? c.vm.memory().u32(actor + 4) : 0;
+				// Only while a cutscene holds him (custom bit 17, brain off): the Bast_20 pond's
+				// capture and its timed-Lum carry keep the immediate region change.
+				if(standard && (c.vm.memory().u32(standard + 0x24) & 0x10000)) c.vm.main_actor_carried = true;
+			}
+			move_super_object(c.vm, so, vec_of(where));
 			return c.args;
 		}
 

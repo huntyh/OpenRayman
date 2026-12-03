@@ -83,6 +83,9 @@ ortool_check(brain_all
 add_test(NAME ortool_bast_20_timed_lums
 	COMMAND ${CMAKE_COMMAND} -DORTOOL=$<TARGET_FILE:ortool> -P ${CMAKE_CURRENT_SOURCE_DIR}/ortool_timed_lums.cmake)
 set_tests_properties(ortool_bast_20_timed_lums PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")
+add_test(NAME ortool_bast_22_ly_cutscene
+	COMMAND ${CMAKE_COMMAND} -DORTOOL=$<TARGET_FILE:ortool> -P ${CMAKE_CURRENT_SOURCE_DIR}/ortool_ly_cutscene.cmake)
+set_tests_properties(ortool_bast_22_ly_cutscene PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")
 add_test(NAME ortool_jail_20_fan_scale
 	COMMAND ${CMAKE_COMMAND} -DORTOOL=$<TARGET_FILE:ortool> -P ${CMAKE_CURRENT_SOURCE_DIR}/ortool_fan_scale.cmake)
 set_tests_properties(ortool_jail_20_fan_scale PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")

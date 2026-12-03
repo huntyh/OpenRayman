@@ -128,6 +128,10 @@ namespace openrayman::game
 		// (see step(): 0x40B290 / 0x40B620's relink), and the sector it was built for.
 		std::vector<std::uint32_t> run_order;
 		std::uint32_t run_order_sector = 0xFFFFFFFF;
+		// Set when another actor's script moved the main actor (procedure 200): his sector change
+		// then becomes a new wake region one pass later (see the wake pass in interpreter.cc).
+		bool main_actor_carried = false;
+		bool main_region_deferred = false;
 		std::size_t run_order_source = 0;
 		// Sector wake pass (0x40B7B0), before the actor passes.
 		void update_activation(std::span<const std::uint32_t> actors);

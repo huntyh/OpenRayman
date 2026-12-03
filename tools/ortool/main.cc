@@ -2294,6 +2294,34 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 					std::int32_t(v.word()), v.as_float(), v.component(0), v.component(1), v.component(2));
 			}
 		}
+		// ORTOOL_HP=node: that actor's hit points and maximum (standard game +0x21/+0x22, which many
+		// scripts use as a message box: procedure 6 posts, function 46 reads) and whether its brain
+		// runs, whenever they change.
+		if(const char* hp_node = std::getenv("ORTOOL_HP"))
+		{
+			static std::string last;
+			for(const auto& [s, n] : node_of)
+				if(int(n) == std::atoi(hp_node))
+				{
+					std::uint32_t actor = vm.actor_of(s);
+					std::uint32_t standard = actor ? memory.u32(actor + 4) : 0;
+					std::uint32_t dynamics = actor ? memory.u32(actor + 8) : 0, base = dynamics ? memory.u32(dynamics) : 0;
+					std::string now = standard ? std::format("hp {} max {} brain {} removed {} dynamics +8 0x{:X} +C 0x{:X} +1D8 {}", memory.u8(standard + 0x21), memory.u8(standard + 0x22),
+						vm.brain_runs(s), vm.removed(s), base ? memory.u32(base + 8) : 0, base ? memory.u32(base + 0xC) : 0, base ? memory.u8(base + 0x1D8) : 0) : "no standard block";
+					if(now != last) std::cout << std::format("tick {:>4}: node {} {}\n", f, n, now);
+					last = now;
+				}
+		}
+		// ORTOOL_REMOVE=node,node@tick: take those actors out at that tick, as procedure 139 does (to
+		// stand in for the player destroying them, e.g. Bast_22's three cage locks 10,12,13).
+		if(const char* removal = std::getenv("ORTOOL_REMOVE"))
+			if(const char* at = std::strchr(removal, '@'); at && std::atoi(at + 1) == f)
+				for(const char* p = removal; p < at; p = std::strchr(p, ',') ? std::strchr(p, ',') + 1 : at)
+				{
+					int node = std::atoi(p);
+					for(const auto& [s, n] : node_of)
+						if(int(n) == node) { vm.remove(s); std::cout << std::format("tick {:>4}: removed node {}\n", f, node); }
+				}
 		// The sounds the scripts and animations asked for this tick (ORTOOL_SOUNDS=1 lists them).
 		for(const auto& sound : vm.take_sounds())
 			if(std::getenv("ORTOOL_SOUNDS"))
