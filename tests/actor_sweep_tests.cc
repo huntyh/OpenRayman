@@ -403,3 +403,18 @@ TEST_CASE("sphere sweep reports face normal on edges and ignores internal wall e
 	CHECK(hit->outward[1] == doctest::Approx(-0.6f));
 	CHECK(hit->outward[2] == doctest::Approx(0.8f));
 }
+
+TEST_CASE("sphere sweep moving parallel to a face still meets its edge (0x437520 keeps it)")
+{
+	// A floor at z = 0; a sphere slightly above it slides sideways (no vertical motion) into the
+	// floor's edge along y = 0. The move is parallel to the face, so only the edge can stop it;
+	// skipping every triangle with dot(move, normal) == 0 let it pass straight through.
+	auto ledge = floor_triangle();
+	ledge.corners = { vec3{ 0, 0, 0 }, vec3{ 4, 0, 0 }, vec3{ 0, 4, 0 } };
+	const game::world_collision floor({ ledge });
+	auto hit = floor.sweep_sphere({ 2, -1, 0.3f }, { 2, 1, 0.3f }, 0.5f);
+	REQUIRE(hit);
+	CHECK(hit->edge);
+	CHECK(hit->normal == vec3{ 0, 0, 1 });
+	CHECK(hit->fraction == doctest::Approx(0.3f));
+}

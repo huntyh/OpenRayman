@@ -435,7 +435,12 @@ namespace openrayman::game
 			const float distance = vdot(vsub(start, t.corners[0]), t.normal);
 			if(distance < -1e-5f) continue;
 			const float into = vdot(d, t.normal);
-			if(into >= -1e-7f) continue; // moving parallel to or away from the front face
+			// Skip only triangles the sphere moves away from (their edge contacts would carry a face
+			// normal pointing along the move: the #208 barrel leaving a wall). A sphere moving parallel
+			// to a face still meets its edges and corners: a sideways step into a floor's edge, a fall
+			// onto a wall's top (Gemini review of feb7dc8, 2026-12-03). 0x437520's own cut-off is 45
+			// degrees (0x49C768) with further tests not ported; 45 here let the #208 barrel snag again.
+			if(into > 1e-7f) continue;
 			// 0x49AA20 stores the triangle's face normal on edge/vertex contacts too (0x49AE03..0x49AE55
 			// for swept edges), so 0x43F510 classifies them by the face normal; 0x43FF20 separately
 			// uses the radial (centre - point) outward vector for the 10-degree edge-slip test.
@@ -451,6 +456,7 @@ namespace openrayman::game
 			vec q = closest_on_triangle(start, t.corners[0], t.corners[1], t.corners[2], &start_face);
 			if(vdot(vsub(start, q), vsub(start, q)) <= radius * radius)
 				contact(0, q, start_face ? t.normal : vsub(start, q), !start_face);
+			if(into < -1e-7f)
 			{
 				float f = (radius - distance) / into;
 				if(f >= 0 && f <= nearest)

@@ -1974,6 +1974,7 @@ namespace openrayman::game
 		run_order.clear();
 		run_order_source = 0;
 		run_order_sector = 0xFFFFFFFF;
+		main_actor_carried = main_region_deferred = false;
 		m_supports.clear();
 		m_attachments.clear();
 		m_surface_cache = {};

@@ -512,6 +512,11 @@ throws never get there: from the pirate's own position they start in sector 215 
 rock (node 216), which the test "cave-directed barrels hit the upper rock" still checks. The
 constructed test now checks only the 215 -> 229 -> 204 handoff above the shell and a landing.
 Other diagnostics that force the creator into sector 208 still pass the upper rock.
+Follow-up (Gemini review, 2026-12-03): that change also skipped every triangle the sphere moves
+parallel to (`dot(move, face normal) == 0`), edges and corners included, so a sideways move into a
+floor's edge or a fall onto a wall's top passed through. Now only triangles the sphere moves away
+from are skipped; the face-plane hit still needs a move into the face. `0x437520`'s 45-degree cut-off
+alone let the #208 barrel snag on the wall's inner edge again, so the rest of that test is not ported.
 The original recording lacks the pirate and barrel's live sector values, so the precise
 sector history of that throw and matching its deflection and landing remain open.
 

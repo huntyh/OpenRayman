@@ -5814,10 +5814,10 @@ namespace openrayman::game
 			// side): the game sees his new wake region only after his next update (card #213).
 			if(so && so == c.vm.main_actor() && c.self != so)
 			{
-				const std::uint32_t actor = c.vm.actor_of(so), standard = actor ? c.vm.memory().u32(actor + 4) : 0;
+				const std::uint32_t actor = c.vm.actor_of(so), standard = actor && c.vm.memory().contains(actor + 4, 4) ? c.vm.memory().u32(actor + 4) : 0;
 				// Only while a cutscene holds him (custom bit 17, brain off): the Bast_20 pond's
 				// capture and its timed-Lum carry keep the immediate region change.
-				if(standard && (c.vm.memory().u32(standard + 0x24) & 0x10000)) c.vm.main_actor_carried = true;
+				if(standard && c.vm.memory().contains(standard + 0x24, 4) && (c.vm.memory().u32(standard + 0x24) & 0x10000)) c.vm.main_actor_carried = true;
 			}
 			move_super_object(c.vm, so, vec_of(where));
 			return c.args;

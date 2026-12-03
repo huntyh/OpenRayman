@@ -2307,7 +2307,7 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 					std::uint32_t standard = actor ? memory.u32(actor + 4) : 0;
 					std::uint32_t dynamics = actor ? memory.u32(actor + 8) : 0, base = dynamics ? memory.u32(dynamics) : 0;
 					std::string now = standard ? std::format("hp {} max {} brain {} removed {} dynamics +8 0x{:X} +C 0x{:X} +1D8 {}", memory.u8(standard + 0x21), memory.u8(standard + 0x22),
-						vm.brain_runs(s), vm.removed(s), base ? memory.u32(base + 8) : 0, base ? memory.u32(base + 0xC) : 0, base ? memory.u8(base + 0x1D8) : 0) : "no standard block";
+						vm.brain_runs(s), vm.removed(s), base ? memory.u32(base + 8) : 0, base ? memory.u32(base + 0xC) : 0, base && (memory.u32(base + 0xC) & 6) && memory.contains(base + 0x1D8, 1) ? memory.u8(base + 0x1D8) : 0) : "no standard block";
 					if(now != last) std::cout << std::format("tick {:>4}: node {} {}\n", f, n, now);
 					last = now;
 				}
