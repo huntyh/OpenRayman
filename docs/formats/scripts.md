@@ -37,6 +37,7 @@ Where this came from: own reading of the executable, guided by helper notes:
 - Function 92 (0x47D830, case 0x5C): deletes a save slot and clears the current slot when selected.
 - Condition 22 (0x489EE0, case 0x16 -> 0x40D570): tests active actor collision shapes for overlap.
 - Condition 24 (0x489EE0, case 0x18 -> 0x40D570): tests overlap with a material mask on the second actor.
+- Condition 55 (0x48AE10): tests whether the target actor is activable (`standard game +0x29` bit `0x2`). The purple Lum swing (card #217) needs it: the grapple shot's behaviour 2 checks its Lum with it every tick and lets go when it fails. Rayman's behaviour 7 calls procedure 91 (0x45C1A0) each tick so he runs again after the shot that tick; the exe's animation step (0x40E800) reads the frame clock, so the rerun doesn't advance his animation twice, and ours advances each actor at most once per tick. Found by a Gemini helper job and checked against the exe.
 
 Procedure 18 checks actors in the current and neighbouring sectors using live sector positions; its candidate order and triangle boundary handling can differ from the executable's sector lists. Conditions 22 and 24 test the sphere and box elements handled by 0x48F610. Procedure 468 blends the aim and offset points, but the camera solver does not yet reproduce its second-target direction mode. Light state and linked lists are updated; the renderer's reconstructed light collection may not reflect every change. Save slots use three numbered directories and compact by moving the last occupied slot into the deleted slot.
 

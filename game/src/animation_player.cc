@@ -10,6 +10,7 @@
 #include <cstring>
 #include <format>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace openrayman::game
@@ -588,6 +589,11 @@ namespace openrayman::game
 		};
 		// Each actor thinks and then moves before the next one (0x412230: brain 0x4120D0, then
 		// mechanics 0x412150), so the camera solves for where Rayman is this tick, not the last.
+		// Procedure 91 (0x45C1A0) can unstamp an actor so it runs again later in the same tick
+		// (Rayman's behaviour 7 waits for his grapple shot to finish first); 0x40E800 computes the
+		// animation frame from the unchanged frame clock, so a rerun must not advance the animation
+		// a second time.
+		std::unordered_set<std::uint32_t> animated;
 		auto advance = [&](std::uint32_t self) {
 			std::uint32_t actor = vm.actor_of(self);
 			std::uint32_t data = actor ? m.u32(actor) : 0;
@@ -604,7 +610,7 @@ namespace openrayman::game
 			// stay silent in the real game, where ours squeaked all the time (card 104).
 			const bool frozen = ((custom & 0x2000) || ((custom & 0x800) && (custom & 0x1001)) ||
 				((custom & 0x40000) && standard && (m.u8(standard + 0x29) & 0x80))) && !(custom & 0x800000);
-			if(data && !vm.removed(self) && !frozen)
+			if(data && !vm.removed(self) && !frozen && animated.insert(self).second)
 			{
 				// Where a part of the actor is at a frame of an animation: the channel's pose, through
 				// its parents, placed where the actor is (the parts' super objects the game keeps).

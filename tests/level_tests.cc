@@ -7749,3 +7749,150 @@ TEST_CASE("real data: every Fairy Glade level rebuilds the chapter's cage counte
 		CHECK(vm.get_variable(global, 5).as_int() == 2);
 	}
 }
+
+TEST_CASE("condition 55 tests standard game activable bit on target actor")
+{
+	handler_fixture f;
+	f.m.write<std::uint8_t>(f.standard + 0x29, 0x08);
+	CHECK_FALSE(f.condition(55));
+	f.m.write<std::uint8_t>(f.standard + 0x29, 0x0A);
+	CHECK(f.condition(55));
+	// Target override (actor: condition_55()) tests the named actor, not self.
+	std::uint32_t other_so = f.m.allocate(0x48), other_actor = f.m.allocate(0x38), other_std = f.m.allocate(0x34);
+	f.m.write<std::uint32_t>(other_so, 2);
+	f.m.write(other_so + 4, other_actor);
+	f.m.write(other_actor + 4, other_std);
+	f.m.write(other_std + 0xC, other_so);
+	f.vm.set_actors({ f.so, other_so });
+	f.m.write<std::uint8_t>(other_std + 0x29, 0x08);
+	CHECK_FALSE(f.invoke(node_type::condition, 55, {}, other_actor).word() != 0);
+	f.m.write<std::uint8_t>(other_std + 0x29, 0x0E);
+	CHECK(f.invoke(node_type::condition, 55, {}, other_actor).word() != 0);
+}
+
+TEST_CASE("real data: Bast_22 purple Lum grapple swings for over 2 seconds and lets go on jump (card 217)")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_22");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	const std::uint32_t rayman = header.placements.at(0).super_object.address();
+	const std::uint32_t lum = tree.node(2).at.address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor)
+			actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	// Story bit 953: Ly's Bast_22 cutscene done (leaves purple Lum node 2 active);
+	// story bit 1095: Silver Lum power (grapple purple Lums).
+	REQUIRE(vm.set_story_bit(actors, 953));
+	REQUIRE(vm.set_story_bit(actors, 1095));
+	const std::uint32_t camera = vm.camera_motion().super_object;
+	game::input keys(m, read_input_actions(files));
+
+	int grab_tick = -1, swing_ticks = 0, release_tick = -1;
+	float min_y = 1e6f, max_y = -1e6f, min_z = 1e6f, max_z = -1e6f;
+	float release_z = 0.0f, post_release_max_z = -1e6f;
+	std::size_t max_tether_particles = 0;
+	std::uint32_t anim_clock_start = 0, anim_clock_end = 0;
+	int anim_sample_start = -1, anim_sample_end = -1;
+
+	for(int tick = 0; tick < 720; ++tick)
+	{
+		if(tick == 200)
+		{
+			if(camera)
+			{
+				if(auto pose = game::global_placement(m, camera))
+				{
+					pose->m[0][3] = 152.6f;
+					pose->m[1][3] = -128.0f;
+					pose->m[2][3] = -24.5f;
+					game::set_global_placement(m, camera, *pose);
+				}
+			}
+			vm.camera_motion().tracked_target = 0;
+			const float at[3] = { 152.6f, -135.6f, -28.5f };
+			const float axes[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }; // facing -Y toward the purple Lum
+			game::write_transform(m, rayman, at, axes);
+		}
+		const bool jump_start = tick >= 435 && tick < 445;
+		const bool jump_release = grab_tick >= 0 && tick >= grab_tick + 134 && tick < grab_tick + 142;
+		keys.set_key(0x1E, jump_start || jump_release); // A (Jump)
+		keys.set_key(0xC8, tick >= 435 && tick < 475);  // Up
+		keys.set_key(0x39, tick >= 455 && tick < 460);  // Space (Shoot)
+		keys.step();
+		game::step(vm, actors);
+
+		const bool hanging = vm.get_variable(rayman, 9).as_int() == 20;
+		const auto pos = game::global_placement(m, rayman);
+		REQUIRE(pos);
+		if(hanging)
+		{
+			if(grab_tick < 0) grab_tick = tick;
+			++swing_ticks;
+			min_y = std::min(min_y, pos->m[1][3]);
+			max_y = std::max(max_y, pos->m[1][3]);
+			min_z = std::min(min_z, pos->m[2][3]);
+			max_z = std::max(max_z, pos->m[2][3]);
+			std::size_t tether = 0;
+			for(const auto& p : vm.particles().all())
+				if(p.flags == 0x6000) ++tether;
+			max_tether_particles = std::max(max_tether_particles, tether);
+			// Verify animation advances at 1x speed (not 2x) while procedure_91 reruns Rayman each tick.
+			const std::uint32_t data3d = m.u32(vm.actor_of(rayman));
+			if(m.u8(data3d + 0xE0) == 35 && tick >= grab_tick + 85 && tick <= grab_tick + 115)
+			{
+				const std::uint32_t elapsed = m.u32(data3d + 0xC0);
+				if(anim_sample_start < 0 && elapsed > 0 && elapsed < 300)
+				{
+					anim_sample_start = tick;
+					anim_clock_start = elapsed;
+				}
+				else if(anim_sample_start >= 0 && tick == anim_sample_start + 20)
+				{
+					anim_sample_end = tick;
+					anim_clock_end = elapsed;
+				}
+			}
+		}
+		else if(grab_tick >= 0 && release_tick < 0)
+		{
+			release_tick = tick;
+			release_z = pos->m[2][3];
+		}
+		if(release_tick >= 0 && tick <= release_tick + 30)
+			post_release_max_z = std::max(post_release_max_z, pos->m[2][3]);
+	}
+
+	const auto lum_pos = game::global_placement(m, lum);
+	REQUIRE(lum_pos);
+	CHECK(grab_tick >= 0);
+	CHECK(swing_ticks >= 120); // hangs and swings for at least 2 seconds (120 ticks at 60 Hz)
+	CHECK(min_y < lum_pos->m[1][3] - 4.0f); // swung past the Lum to the far side
+	CHECK(max_y > lum_pos->m[1][3] + 4.0f); // started on the near side
+	CHECK(min_z < lum_pos->m[2][3] - 5.0f); // dipped below the Lum at the bottom of the arc
+	CHECK(max_z > lum_pos->m[2][3]);        // rose above the Lum on the upswing
+	CHECK(max_tether_particles > 0);        // energy tether beam emitted (procedure 503 kind 21)
+	REQUIRE(anim_sample_end > anim_sample_start);
+	const std::uint32_t delta_ms = anim_clock_end - anim_clock_start;
+	CHECK(delta_ms >= 300);
+	CHECK(delta_ms <= 370); // 20 ticks at 16.67 ms/tick = ~333 ms (would be ~667 ms at 2x speed)
+	CHECK(release_tick >= grab_tick + 134); // let go when Jump was pressed, not before
+	CHECK(post_release_max_z > release_z + 2.0f); // launched upward after letting go
+	CHECK(vm.missing.empty());
+}

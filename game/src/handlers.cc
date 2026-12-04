@@ -414,6 +414,16 @@ namespace openrayman::game
 			return c.args;
 		}
 
+		// 55 (0x48AE10): the actor is activable (standard game +0x29 bit 1 set).
+		std::uint32_t is_activable(call& c, bool& result)
+		{
+			std::uint32_t self = c.vm.target(c.self, true);
+			std::uint32_t standard = actor_part(c.vm, self, actor_field::standard_game);
+			result = standard && c.vm.memory().contains(standard + standard_game_field::flags)
+				&& (c.vm.memory().u8(standard + standard_game_field::flags) & 2) == 2;
+			return c.args;
+		}
+
 		// 57 (0x48AF80): the actor is in the world: its standard game names a super object that is in
 		// the engine's table of actors (0x40C370) and that we haven't taken out. The cage asks this of
 		// the Lums it has just created (function 66).
@@ -7699,6 +7709,7 @@ namespace openrayman::game
 		vm.on_procedure(86, change_level);
 		vm.on_procedure(87, change_level);
 		vm.on_function(265, save_slot_count);
+		vm.on_condition(55, is_activable);
 		vm.on_condition(57, in_world);
 		vm.on_procedure(175, set_custom_bits);
 		// 444..500: the script camera's parameter blocks and its global settings.
