@@ -48,6 +48,7 @@ namespace openrayman
 		void set_level_camera_forward(const glm::vec3& value) const override;
 		void set_level_edge_clamp(float value) const override;
 		void set_level_falls(const glm::vec4& value) const override;
+		void set_level_mist(const glm::vec4& color, const glm::vec4& fog, const glm::vec4& low, const glm::vec4& high) const override;
 		void set_level_fog(const glm::vec4& value) const override;
 		void set_level_fog_color(const glm::vec4& value) const override;
 		void set_level_fog_infinite(float value) const override;
@@ -132,6 +133,7 @@ namespace openrayman
 			GLint camera_forward = -1;
 			GLint edge_clamp = -1;
 			GLint falls = -1;
+			GLint mist_color = -1, mist = -1, mist_min = -1, mist_max = -1;
 			GLint fog = -1;
 			GLint fog_color = -1;
 			GLint fog_infinite = -1;

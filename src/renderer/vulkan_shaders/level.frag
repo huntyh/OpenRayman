@@ -249,7 +249,7 @@ void main()
 	}
 	if(polar_mix > 0.0)
 		texel = mix(texel, textureGrad(u_texture, polar_uv + u_uv_offset, polar_dx, polar_dy), polar_mix);
-	if(u_well.x > 4.5)
+	if(u_well.x > 4.5 && u_well.x < 5.5)
 	{
 		// Ours (docs/IMPROVEMENTS.md): the morbid green liquid (Bast_20/22, Morb_00) sloshes and
 		// drifts instead of lying still: a slow drift (u_well.zw), a larger, slower cousin of the
@@ -262,9 +262,9 @@ void main()
 		texel = textureGrad(u_texture, luv + bend, uv_dx, uv_dy);
 		texel.rgb *= 1.0 + 0.12 * sin(dot(p, vec2(2.0, 3.0)) - t * 1.1) * sin(dot(p, vec2(-3.0, 2.0)) + t * 0.7);
 	}
-	else if(u_well.x > 1.5)
+	else if(u_well.x > 1.5 && u_well.x < 2.5)
 		texel = lake_overlay(uv + u_uv_offset, uv_dx, uv_dy);
-	else if(u_well.x > 0.0)
+	else if(u_well.x > 0.0 && u_well.x < 1.5)
 		texel.rgb = star_depth(uv + u_uv_offset, uv_dx, uv_dy);
 	if(u_sharpen > 0.5)
 		texel.a = sharpened(texel.a, v_uv);
@@ -297,8 +297,22 @@ void main()
 	if(u_fog.y > u_fog.x)
 	{
 		float fog = mix(u_fog.z, u_fog.w, clamp((v_distance - u_fog.x) / (u_fog.y - u_fog.x), 0.0, 1.0));
+		vec3 fog_color = u_fog_color.rgb;
+		if(u_mist_max.w > 0.5)
+		{
+			// Ours: the green mist over a box (a room of green liquid), fading in and out over the
+			// margin round its walls instead of switching at the sector's edge.
+			vec3 p = v_world_position;
+			vec3 outside = max(max(u_mist_min.xyz - p, p - u_mist_max.xyz), 0.0);
+			vec3 inside = min(p - u_mist_min.xyz, u_mist_max.xyz - p);
+			float d = dot(outside, outside) > 0.0 ? length(outside) : -min(min(inside.x, inside.y), inside.z);
+			float amount = clamp(0.5 - d / (2.0 * u_mist_min.w), 0.0, 1.0);
+			float mist = mix(u_mist.z, u_mist.w, clamp((v_distance - u_mist.x) / (u_mist.y - u_mist.x), 0.0, 1.0));
+			fog = mix(fog, mist, amount);
+			fog_color = mix(fog_color, u_mist_color.rgb, amount);
+		}
 		if(u_fog_infinite > 0.0 && v_distance > u_fog_infinite) fog = 1.0;
-		color = u_additive > 0.5 ? color * (1.0 - fog) : mix(color, u_fog_color.rgb, fog);
+		color = u_additive > 0.5 ? color * (1.0 - fog) : mix(color, fog_color, fog);
 	}
 	if(u_lightning > 0.5)
 	{

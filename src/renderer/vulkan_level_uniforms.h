@@ -61,6 +61,11 @@ namespace openrayman
 		alignas(4) float sharpen{};
 		alignas(4) float part_alpha{};
 		std::array<float, 3> padding{};
+		// Ours: a green mist over a box of the level, fading out round it (docs/IMPROVEMENTS.md).
+		alignas(16) glm::vec4 mist_color{};
+		alignas(16) glm::vec4 mist{};     // near, far, cover at near and at far, as fog
+		alignas(16) glm::vec4 mist_min{}; // the box's low corner, fade margin
+		alignas(16) glm::vec4 mist_max{}; // its high corner, enabled
 	};
 	static_assert(offsetof(level_draw_uniforms, model) == 0);
 	static_assert(offsetof(level_draw_uniforms, fog_model) == 64);
@@ -88,9 +93,11 @@ namespace openrayman
 	static_assert(offsetof(level_draw_uniforms, sky_haze) == 808);
 	static_assert(offsetof(level_draw_uniforms, angular_sky) == 812);
 	static_assert(offsetof(level_draw_uniforms, twinkle) == 816);
+	static_assert(offsetof(level_draw_uniforms, mist_color) == 848);
+	static_assert(offsetof(level_draw_uniforms, mist_max) == 896);
 	static_assert(offsetof(level_draw_uniforms, additive) == 820);
 	static_assert(offsetof(level_draw_uniforms, light_alpha) == 824);
 	static_assert(offsetof(level_draw_uniforms, sharpen) == 828);
 	static_assert(offsetof(level_draw_uniforms, part_alpha) == 832);
-	static_assert(sizeof(level_draw_uniforms) == 848);
+	static_assert(sizeof(level_draw_uniforms) == 912);
 }

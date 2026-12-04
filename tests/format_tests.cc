@@ -5,6 +5,7 @@
 #include <openrayman/dsb_script.h>
 #include <openrayman/error.h>
 #include <openrayman/gf_texture.h>
+#include <openrayman/texture_table.h>
 
 #include <doctest/doctest.h>
 
@@ -200,4 +201,36 @@ TEST_CASE("CNT: directory, name obfuscation and content XOR")
 		CHECK(static_cast<std::uint8_t>(data[i]) == content[i]);
 
 	CHECK(archive.find("missing.gf") == nullptr);
+}
+
+TEST_CASE("Loose colour key: a black key no pixel matches keys the near-black background instead")
+{
+	using namespace openrayman;
+	texture_info keyed;
+	keyed.flags = texture_flag::color_key;
+	keyed.color_key = 0;
+	// Background 5,5,5 and 6,6,6 (Bast_20's pirate), a dark detail 20,20,20, a bright pixel.
+	std::vector<std::uint8_t> off_black{5, 5, 5, 255, 6, 6, 6, 255, 20, 20, 20, 255, 200, 150, 90, 255};
+	auto exact = off_black;
+	apply_color_key(keyed, exact);
+	CHECK(exact[3] == 255); // the exe's exact key matches nothing: the original's black squares
+	CHECK(apply_loose_color_key(keyed, off_black));
+	CHECK(off_black[3] == 0);
+	CHECK(off_black[7] == 0);
+	CHECK(off_black[11] == 255);
+	CHECK(off_black[15] == 255);
+	// With one exactly black pixel the key already works: near-black stays (a dark outline).
+	std::vector<std::uint8_t> keyed_ok{0, 0, 0, 255, 5, 5, 5, 255};
+	CHECK_FALSE(apply_loose_color_key(keyed, keyed_ok));
+	CHECK(keyed_ok[3] == 0);
+	CHECK(keyed_ok[7] == 255);
+	// Not keyed, or keyed on another colour: untouched.
+	texture_info plain;
+	std::vector<std::uint8_t> dark{5, 5, 5, 255};
+	CHECK_FALSE(apply_loose_color_key(plain, dark));
+	CHECK(dark[3] == 255);
+	texture_info grey = keyed;
+	grey.color_key = 0xDAD9D0;
+	CHECK_FALSE(apply_loose_color_key(grey, dark));
+	CHECK(dark[3] == 255);
 }

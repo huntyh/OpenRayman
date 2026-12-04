@@ -69,6 +69,27 @@ namespace openrayman
 		}
 	}
 
+	bool apply_loose_color_key(const texture_info& info, std::span<std::uint8_t> rgba)
+	{
+		apply_color_key(info, rgba);
+		// Only a black key, and only when not one pixel is exactly black: then the artist's
+		// background was meant as the key but came out a shade off (Bast_20's pirate torso and
+		// earrings: 5..6 of 255), which the exact key never matches.
+		if(!(info.flags & texture_flag::color_key) || (info.color_key & 0xFFFFFF) != 0)
+			return false;
+		for(std::size_t i = 0; i + 3 < rgba.size(); i += 4)
+			if(rgba[i] == 0 && rgba[i + 1] == 0 && rgba[i + 2] == 0)
+				return false;
+		bool keyed = false;
+		for(std::size_t i = 0; i + 3 < rgba.size(); i += 4)
+			if(std::max({rgba[i], rgba[i + 1], rgba[i + 2]}) <= near_black_key)
+			{
+				rgba[i + 3] = 0;
+				keyed = true;
+			}
+		return keyed;
+	}
+
 	std::vector<texture_info> read_texture_table(const level_files& files, bool level)
 	{
 		pointer_stream stream(level ? files.level_ptx : files.fix_ptx, level ? files.level_ptx_table : files.fix_ptx_table,

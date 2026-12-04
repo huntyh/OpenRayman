@@ -45,4 +45,8 @@ layout(std140, set = 1, binding = 1) uniform LevelDraw
     layout(offset = 824) float u_light_alpha;
     layout(offset = 828) float u_sharpen;
     layout(offset = 832) float u_part_alpha;
+    layout(offset = 848) vec4 u_mist_color;
+    layout(offset = 864) vec4 u_mist;
+    layout(offset = 880) vec4 u_mist_min;
+    layout(offset = 896) vec4 u_mist_max;
 };

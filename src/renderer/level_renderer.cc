@@ -407,7 +407,12 @@ namespace openrayman
 					const gf_texture own = gf;
 					// The texture's key colour is transparent (mostly black; Jail_10's mountains key out
 					// their sky grey; the forest's leaf textures their background green).
-					apply_color_key(info, gf.rgba);
+					// Visual improvements: a black key that no pixel matches exactly keys the near-black
+					// background it was meant for (Bast_20's pirate; the original shows black squares).
+					if(m_loose_keys)
+						apply_loose_color_key(info, gf.rgba);
+					else
+						apply_color_key(info, gf.rgba);
 					// The game converts textures to 16-bit colour (5 bits a channel), which turns anything
 					// darker than 8 of 255 to black. Additive textures rely on that: the Lums' halo frames
 					// (gra01..03_lum_my_ad) each carry one stray row of values 1..9 below the gradient, which
@@ -1176,6 +1181,22 @@ namespace openrayman
 		m_device.set_level_well({0, 0, 0, 0});
 		m_device.set_level_falls({0, 0, 0, 0});
 		m_device.set_level_swirl({0, 0});
+		// Ours: a room of green liquid is misty (user, 2026-12-04). Its sector's dark blue fog leans to a
+		// murky green, starts closer and hazes a little even up close; the shaders blend it in by
+		// position, fading over 8 units round the sector's box, so it neither starts nor ends at a line.
+		{
+			const light* base = m_lighting && !fog_override && m_mist_sector && *m_mist_sector < m_lights.sectors.size() ? m_lights.fog(*m_mist_sector) : nullptr;
+			if(base)
+			{
+				const auto& box = m_lights.sectors[*m_mist_sector];
+				const glm::vec3 green(0.10f, 0.30f, 0.14f), own(base->color[0], base->color[1], base->color[2]);
+				const glm::vec3 mist = glm::mix(own, green, 0.75f);
+				m_device.set_level_mist({mist, 1.0f}, {base->near * 0.4f, base->far * 0.75f, std::max(base->fog_near_blend, 0.12f), base->fog_far_blend},
+					{box.min[0], box.min[1], box.min[2], 8.0f}, {box.max[0], box.max[1], box.max[2], 1.0f});
+			}
+			else
+				m_device.set_level_mist({}, {}, {0, 0, 0, 1}, {});
+		}
 		glm::mat4 view_projection = projection * view;
 		const glm::mat4 fog_identity(1.0f);
 		m_device.set_level_fog_model(fog_identity);
@@ -1227,16 +1248,6 @@ namespace openrayman
 			if(!fog)
 			{
 				set_fog({0, 0, 0, 0});
-				return;
-			}
-			if(m_mist_sector && sector == m_mist_sector && !fog_override)
-			{
-				// Ours: Bast_22's room of green liquid is misty. Its dark blue fog leans to a murky green,
-				// starts closer, and hazes a little even up close (user, 2026-12-04).
-				const glm::vec3 green(0.10f, 0.30f, 0.14f), own(fog->color[0], fog->color[1], fog->color[2]);
-				const glm::vec3 mist = glm::mix(own, green, 0.75f);
-				m_device.set_level_fog_color({mist.r, mist.g, mist.b, 1});
-				set_fog({fog->near * 0.4f, fog->far * 0.75f, std::max(fog->fog_near_blend, 0.12f), fog->fog_far_blend});
 				return;
 			}
 			m_device.set_level_fog_color({fog->color[0], fog->color[1], fog->color[2], 1});
