@@ -321,6 +321,7 @@ namespace
 		Uint64 rumble_until = 0;
 		int rumble_priority = 0;
 		long slide_pulse_tick = -1000; // the slide's last light pulse (rumble.h, slide_pulse_ticks)
+		game::swing_track swing; // the purple Lum swing's rhythm (rumble.h, swing_pulse)
 		int hall_behaviour = -1; // the Hall of Doors player's behaviour last tick (rumble.h, hall_rumble)
 		// --keys Up:60-200,A:100-110: keys held over script ticks, to replay input for screenshots.
 		struct held_key { std::uint8_t key; long from, to; };
@@ -1599,8 +1600,11 @@ namespace
 			else if(check_rumble)
 			{
 				const auto after = game::sample_rumble(*a.vm, a.rumble_rayman, a.rumble_world);
+				const auto swing = game::swing_pulse(a.swing, before, after);
 				if(auto event = game::detect_rumble(before, after, a.vm->main_actor_landing_speed))
 					play_rumble(a, *event);
+				else if(swing)
+					play_rumble(a, *swing);
 				else if(after.sliding && (a.tick - a.slide_pulse_tick >= game::slide_pulse_ticks || a.tick < a.slide_pulse_tick))
 				{
 					play_rumble(a, {game::rumble_moment::slide});
@@ -2540,6 +2544,7 @@ namespace
 		stop_rumble(a);
 		a.rumble_rayman = a.rumble_world = 0;
 		a.hall_behaviour = -1;
+		a.swing = {};
 		a.cutscene_skip.reset();
 		// What the last level showed per actor slot means nothing in this one: a looping
 		// animation's index or a blend source from the old bank, a climb's world transform.

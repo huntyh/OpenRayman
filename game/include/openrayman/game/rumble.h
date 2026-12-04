@@ -8,7 +8,7 @@ namespace openrayman::game
 {
 	class interpreter;
 
-	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, bounce, thud, explosion, grab };
+	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, bounce, thud, explosion, grab, swing };
 	struct rumble_effect { std::uint16_t low, high; std::uint32_t milliseconds; };
 	rumble_effect scaled_rumble(rumble_moment moment, int strength, float intensity = 1.0f);
 	int rumble_priority(rumble_moment moment);
@@ -25,6 +25,7 @@ namespace openrayman::game
 		bool sliding = false; // Fix Rayman's slide (behaviour 38) with his feet on the ground
 		float scale = 1.0f; // Rayman's size: portals shrink him to take him in, grow him to let him out
 		bool grabbing = false; // Fix Rayman hangs from a purple Lum (behaviour 7)
+		float position[3] = {}; // where Rayman is (his global transform), for the swing's rhythm
 	};
 
 	// A slide pulses lightly at this interval instead of buzzing the whole way (user, 2026-11-28:
@@ -32,6 +33,14 @@ namespace openrayman::game
 	inline constexpr int slide_pulse_ticks = 30;
 
 	struct rumble_event { rumble_moment moment; float intensity = 1.0f; };
+
+	// While he swings from a purple Lum, a soft pulse each time he passes the bottom of the arc (his
+	// height stops falling and starts rising), stronger the faster he goes there (user, 2026-12-04:
+	// a soft rumble while swinging, in pulses rather than a constant buzz, like the slide).
+	inline constexpr float swing_full_speed = 12.0f; // units/second at the bottom for a full pulse
+	inline constexpr int swing_pulse_gap = 20; // ticks: a wobble at the bottom doesn't pulse twice
+	struct swing_track { float last_dz = 0; bool started = false; int since = 0; };
+	std::optional<rumble_event> swing_pulse(swing_track& track, const rumble_sample& before, const rumble_sample& after);
 	rumble_sample sample_rumble(interpreter& vm, std::uint32_t rayman, std::uint32_t world);
 	std::optional<rumble_event> detect_rumble(rumble_sample before, rumble_sample after, float landing_speed);
 

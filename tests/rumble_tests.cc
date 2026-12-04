@@ -1,5 +1,7 @@
 #include <openrayman/game/rumble.h>
 #include <doctest/doctest.h>
+#include <cmath>
+#include <vector>
 
 using namespace openrayman::game;
 
@@ -204,4 +206,32 @@ TEST_CASE("Catching a purple Lum tugs once, not while hanging or letting go")
 	const auto tug = scaled_rumble(rumble_moment::grab, 10);
 	CHECK(tug.milliseconds >= 100); // short enough to feel like a tug, long enough to feel at all
 	CHECK(rumble_priority(rumble_moment::grab) > rumble_priority(rumble_moment::landing));
+}
+
+TEST_CASE("The purple Lum swing pulses softly at the bottom of each arc, harder when faster")
+{
+	swing_track track;
+	auto at = [](float x, float z) { rumble_sample s{12, false, 7, 1}; s.grabbing = true; s.position[0] = x; s.position[2] = z; return s; };
+	// Down the arc for 30 ticks, then up: one pulse as it turns, none on the way down or up.
+	std::vector<float> pulses;
+	float x = 0, z = 0;
+	for(int t = 0; t < 60; t++)
+	{
+		const float nx = x + 0.15f, nz = z + (t < 30 ? -0.05f : 0.05f);
+		if(auto p = swing_pulse(track, at(x, z), at(nx, nz))) { CHECK(p->moment == rumble_moment::swing); pulses.push_back(p->intensity); }
+		x = nx; z = nz;
+	}
+	REQUIRE(pulses.size() == 1);
+	CHECK(pulses[0] == doctest::Approx(std::sqrt(0.15f * 0.15f + 0.05f * 0.05f) * 60 / swing_full_speed));
+	// A slow swing still pulses, at the floor; letting go resets the rhythm.
+	swing_track slow;
+	swing_pulse(slow, at(0, 0), at(0.01f, -0.01f));
+	for(int t = 0; t < swing_pulse_gap; t++) swing_pulse(slow, at(0, 0), at(0.01f, -0.01f));
+	auto p = swing_pulse(slow, at(0, 0), at(0.01f, 0.0f));
+	REQUIRE(p);
+	CHECK(p->intensity == doctest::Approx(0.35f));
+	rumble_sample free = at(0, 0); free.grabbing = false;
+	CHECK_FALSE(swing_pulse(slow, at(0, 0), free));
+	CHECK_FALSE(slow.started);
+	CHECK(rumble_priority(rumble_moment::swing) < rumble_priority(rumble_moment::grab));
 }

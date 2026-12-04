@@ -7806,6 +7806,7 @@ TEST_CASE("real data: Bast_22 purple Lum grapple swings for over 2 seconds and l
 
 	int grab_tick = -1, swing_ticks = 0, release_tick = -1;
 	int grab_tugs = 0; // rumble: the catch tugs the pad once
+	game::swing_track swing_rhythm; std::vector<float> swing_pulses; // a soft pulse at each arc's bottom
 	float min_y = 1e6f, max_y = -1e6f, min_z = 1e6f, max_z = -1e6f;
 	float release_z = 0.0f, post_release_max_z = -1e6f;
 	std::size_t max_tether_particles = 0;
@@ -7841,6 +7842,8 @@ TEST_CASE("real data: Bast_22 purple Lum grapple swings for over 2 seconds and l
 		game::step(vm, actors);
 		if(auto pulse = game::detect_rumble(rumble_before, game::sample_rumble(vm, rayman, 0), 0); pulse && pulse->moment == game::rumble_moment::grab)
 			grab_tugs++;
+		if(auto pulse = game::swing_pulse(swing_rhythm, rumble_before, game::sample_rumble(vm, rayman, 0)))
+			swing_pulses.push_back(pulse->intensity);
 
 		const bool hanging = vm.get_variable(rayman, 9).as_int() == 20;
 		const auto pos = game::global_placement(m, rayman);
@@ -7899,5 +7902,8 @@ TEST_CASE("real data: Bast_22 purple Lum grapple swings for over 2 seconds and l
 	CHECK(release_tick >= grab_tick + 134); // let go when Jump was pressed, not before
 	CHECK(post_release_max_z > release_z + 2.0f); // launched upward after letting go
 	CHECK(grab_tugs == 1);
+	// One bottom of the arc in this swing (it lets go on the far side), at speed: a full soft pulse.
+	REQUIRE(swing_pulses.size() == 1);
+	CHECK(swing_pulses[0] > 0.9f);
 	CHECK(vm.missing.empty());
 }

@@ -31,6 +31,7 @@ namespace openrayman::game
 			// grab: a firm tug as the fist's beam catches a purple Lum and Rayman swings from it
 			// (user, 2026-12-03: wanted rumble for grappling; the swing itself plays no sound).
 			preset{{30000, 24000, 160}, 2},
+			preset{{24000, 14000, 120}, 0}, // swing: a soft pulse at each arc's bottom; anything else wins
 		};
 
 		struct cue { std::string_view level; int node; std::uint32_t event; rumble_moment moment; };
@@ -193,7 +194,32 @@ namespace openrayman::game
 		// Behaviour 7 of the Fix model is the purple Lum hang (card #217): the grapple shot puts him in it
 		// as it catches the Lum, and he leaves it when he lets go.
 		const bool grabbing = behaviours && m.contains(list + 4) && m.u8(list + 4) > 7 && current == behaviours + 7 * 0xC;
-		return {health, death_behaviour || direct_return, vm.get_variable(world, 46).as_int(), vm.get_variable(world, 5).as_int(), sliding, scale, grabbing};
+		rumble_sample sample{health, death_behaviour || direct_return, vm.get_variable(world, 46).as_int(), vm.get_variable(world, 5).as_int(), sliding, scale, grabbing};
+		// The transform's position follows its type word (docs/FORMATS.md: transform 0x58 bytes).
+		if(const auto t = word(rayman ? rayman + 0x24 : 0); t && m.contains(t + 4, 12))
+			for(int axis = 0; axis < 3; axis++)
+				sample.position[axis] = m.f32(t + 4 + 4 * axis);
+		return sample;
+	}
+
+	std::optional<rumble_event> swing_pulse(swing_track& track, const rumble_sample& before, const rumble_sample& after)
+	{
+		if(!before.grabbing || !after.grabbing)
+		{
+			track = {};
+			return std::nullopt;
+		}
+		float moved = 0;
+		for(int axis = 0; axis < 3; axis++)
+			moved += (after.position[axis] - before.position[axis]) * (after.position[axis] - before.position[axis]);
+		const float dz = after.position[2] - before.position[2], speed = std::sqrt(moved) * 60.0f;
+		const bool bottom = track.started && track.last_dz < 0 && dz >= 0 && track.since >= swing_pulse_gap;
+		track.last_dz = dz;
+		track.started = true;
+		track.since++;
+		if(!bottom) return std::nullopt;
+		track.since = 0;
+		return rumble_event{rumble_moment::swing, std::clamp(speed / swing_full_speed, 0.35f, 1.0f)};
 	}
 
 	std::optional<rumble_event> detect_rumble(rumble_sample before, rumble_sample after, float landing_speed)
