@@ -2137,7 +2137,10 @@ namespace
 				const float ax = xx * ca + yx * sa, ay = xy * ca + yy * sa, az = xz * ca + yz * sa;
 				yx = yx * ca - xx * sa; yy = yy * ca - xy * sa; yz = yz * ca - xz * sa;
 				const float size = 0.07f;
-				world.m = { { { ax * size, yx * size, zx * size, at[0] }, { ay * size, yy * size, zy * size, at[1] }, { az * size, yz * size, zz * size, at[2] } } };
+				// The arc travels from its far end (17.4 up its axis) to its origin, where it bursts: turn it
+				// round (180 degrees about its X) with the far end on the cage, so it strikes outward.
+				const float reach = 17.4f * size;
+				world.m = { { { ax * size, -yx * size, -zx * size, at[0] + zx * reach }, { ay * size, -yy * size, -zy * size, at[1] + zy * reach }, { az * size, -yz * size, -zz * size, at[2] + zz * reach } } };
 			}
 			actor_set::entry arc = *source;
 			arc.animation = arc_animation;
