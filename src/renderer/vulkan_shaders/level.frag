@@ -286,6 +286,17 @@ void main()
 		float flicker = 1.0 + 0.06 * sin(t * 7.3) * sin(t * 3.1) + 0.03 * sin(t * 13.7);
 		color = mix(color, vec3(1.0, 0.82, 0.42) * 1.15 * flicker, warm);
 	}
+	if(u_well.x > 6.5 && u_well.x < 7.5 && abs(v_local_position.z - 0.01) < 0.015)
+	{
+		// Ours (docs/IMPROVEMENTS.md): a tower laser's glow on the floor, one flat quad (local x 0..0.92
+		// along the beam, y -0.37..0.35 across, z 0.01; the beam's own planes lie elsewhere), fades
+		// out towards its ends and sides instead of ending in a hard-edged strip.
+		float along = clamp(v_local_position.x / 0.92, 0.0, 1.0);
+		float across = clamp((v_local_position.y + 0.37) / 0.72, 0.0, 1.0);
+		float fade = smoothstep(0.0, 0.25, along) * smoothstep(0.0, 0.25, 1.0 - along)
+			* smoothstep(0.0, 0.4, across) * smoothstep(0.0, 0.4, 1.0 - across);
+		color *= fade * 0.8;
+	}
 	if(u_sky_haze > 0.0)
 	{
 		// Z is up: fade over the lowest 12 degrees, independent of camera pitch.

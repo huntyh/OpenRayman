@@ -638,7 +638,9 @@ namespace openrayman
 					// 5: the morbid green liquid (Bast_20/22, Morb_00), which we make slosh (m_liquid).
 					: *star_name == "textures_morbide\\mor_likidnzwtxy_anu.tga" ? 5
 					// 6: the pirates' lanterns (Bast_20/22...), whose yellow holes we make glow (m_lanterns_glow).
-					: *star_name == "textures_piratebastion\\pirates_lampe01.tga" ? 6 : 0;
+					: *star_name == "textures_piratebastion\\pirates_lampe01.tga" ? 6
+					// 7: the Fix tower lasers' beam texture, whose flat glow on the floor we soften (m_soft_beams).
+					: *star_name == "effets_speciaux\\faisc2_tourelle_txy_adnzw.tga" || *star_name == "effets_speciaux\\faisc2_tourelle_bleu_txy_ad.tga" ? 7 : 0;
 				gpu_texture texture{ m_white, blend::none };
 				int animation = -1;
 				std::array<float, 2> scroll{};
@@ -1045,6 +1047,7 @@ namespace openrayman
 		m_falls_reversed = hall && option("OPENRAYMAN_FALLS");
 		m_liquid = option("OPENRAYMAN_LIQUID"); // the morbid green liquid sloshes
 		m_lanterns_glow = option("OPENRAYMAN_LANTERNS"); // the pirates' lanterns glow
+		m_soft_beams = option("OPENRAYMAN_SOFT_BEAMS"); // the tower lasers' glow on the floor is soft
 		// Rooms of green liquid get a green mist: Bast_22's sector 1 (also the machine's) and Bast_20's
 		// tunnel, sector 20 (user, 2026-12-04).
 		struct misty { std::string_view level; std::size_t sector; };
@@ -1469,6 +1472,8 @@ namespace openrayman
 					m_device.set_level_well({2.0f, 0.0f, 0.0f, 0.0f});
 					m_device.set_level_lake({1.0f, float(std::fmod(m_time, 6283.1853))});
 				}
+				else if(m_soft_beams && b.well == 7)
+					m_device.set_level_well({7.0f, 0.0f, 0.0f, 0.0f}); // the lasers' floor glow fades out (shader)
 				else if(m_lanterns_glow && b.well == 6)
 				{
 					// The lanterns' holes glow and flicker (shader, u_well.x 6; u_lake.y is the clock).

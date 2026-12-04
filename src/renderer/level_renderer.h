@@ -263,6 +263,7 @@ namespace openrayman
 		float m_star_texels = 0;    // its texture tiles per world unit, measured at load
 		bool m_liquid = false;     // the morbid green liquid sloshes and drifts (OPENRAYMAN_LIQUID=0 off)
 		bool m_loose_keys = false; // near-black key backgrounds keyed (set_loose_color_keys)
+		bool m_soft_beams = false; // the tower lasers' floor glow fades at its ends and sides (OPENRAYMAN_SOFT_BEAMS=0 off)
 		bool m_lanterns_glow = false; // the pirates' lanterns' holes glow and they get a halo (OPENRAYMAN_LANTERNS=0 off)
 		std::vector<glm::vec3> m_lanterns; // each lantern's body centre, measured at load
 		std::optional<std::size_t> m_mist_sector; // a sector whose fog we turn into green mist (OPENRAYMAN_MIST=0 off)

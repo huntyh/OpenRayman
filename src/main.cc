@@ -2389,6 +2389,23 @@ namespace
 			{
 				// Bad animation data: leave this actor out rather than stop the level.
 			}
+			// Visual improvements: a laser's glow on the floor (the Fix tower laser's second generated actor,
+			// animation 259: one flat quad of the beam's texture, local x 0..0.92 along the beam) is a
+			// hard-edged strip (user, 2026-12-04). The shader fades its ends and sides (well kind 7);
+			// here a second copy 2.5 times as wide and faint spreads the light round it.
+			if(a.options.visual_improvements && actor.animation && *actor.animation == 259)
+			{
+				const std::size_t drawn = parts.size();
+				for(std::size_t q = first_part; q < drawn; q++)
+				{
+					posed_part wide = parts[q];
+					openrayman::affine spread;
+					spread.m = { { { 1, 0, 0, 0 }, { 0, 2.5f, 0, 0 }, { 0, 0, 1, 0 } } };
+					wide.world = parts[q].world * spread;
+					wide.alpha = parts[q].alpha * 0.35f;
+					parts.push_back(wide);
+				}
+			}
 			actor.world = tick_world;
 			trace_actor(i, "submitted", frame, parts.size() - first_part);
 			if(a.vm && a.scripts && i < a.super_object_at.size() && a.vm->screen_objects().contains(a.super_object_at[i]))
