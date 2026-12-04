@@ -1025,9 +1025,15 @@ namespace openrayman
 		m_well_depth = 1.0f;
 		m_falls_reversed = hall && option("OPENRAYMAN_FALLS");
 		m_liquid = option("OPENRAYMAN_LIQUID"); // the morbid green liquid sloshes
-		// Bast_22's sector 1, the room of green liquid (and the machine), gets a green mist.
-		const bool bast_22 = level.size() == 7 && std::equal(level.begin(), level.end(), "bast_22", [](char x, char y) { return std::tolower(static_cast<unsigned char>(x)) == y; });
-		m_mist_sector = bast_22 && option("OPENRAYMAN_MIST") ? std::optional<std::size_t>(1) : std::nullopt;
+		// Rooms of green liquid get a green mist: Bast_22's sector 1 (also the machine's) and Bast_20's
+		// tunnel, sector 20 (user, 2026-12-04).
+		struct misty { std::string_view level; std::size_t sector; };
+		constexpr misty misty_rooms[] = { {"bast_22", 1}, {"bast_20", 20} };
+		m_mist_sector.reset();
+		if(option("OPENRAYMAN_MIST"))
+			for(const auto& room : misty_rooms)
+				if(std::ranges::equal(level, room.level, [](char x, char y) { return std::tolower(static_cast<unsigned char>(x)) == y; }))
+					m_mist_sector = room.sector;
 		m_star_flat = m_well && option("OPENRAYMAN_STAR_FLOOR");
 		// Learn_10's well: its stars twinkle (the Hall's lake has its own twinkling overlay).
 		m_twinkle = m_well && !hall && option("OPENRAYMAN_TWINKLE");
