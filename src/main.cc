@@ -2094,8 +2094,10 @@ namespace
 		if(source == a.actors.actors.end() || arc_animation >= a.bank.animations.size()) return;
 		// Three arcs on their own timers: one from the base (big), two off the shell (small, pointing
 		// outward), since the cage hurts Rayman and should look it (user, 2026-12-04).
-		struct slot { double cycle_length; std::uint32_t seed; bool shell; };
-		constexpr slot slots[] = { {2.8, 0x9E37u, false}, {1.9, 0x51EDu, true}, {2.3, 0xC0DEu, true} };
+		// Played fast, so each is a short zap like lightning rather than a crawl (user, 2026-12-04): the
+		// shell arcs at 3.5 times (about 0.2 s), the base arc at twice (about 0.4 s).
+		struct slot { double cycle_length; std::uint32_t seed; bool shell; double speed; };
+		constexpr slot slots[] = { {2.8, 0x9E37u, false, 2.0}, {1.9, 0x51EDu, true, 3.5}, {2.3, 0xC0DEu, true, 3.5} };
 		for(const auto& sl : slots)
 		{
 			const double t = a.animation_time;
@@ -2103,7 +2105,7 @@ namespace
 			std::uint32_t h = cycle * 2654435761u + sl.seed;
 			h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16;
 			const double into = t - (cycle * sl.cycle_length + (h % 1000) / 1000.0 * (sl.cycle_length - 0.9));
-			if(into < 0 || into * rate >= frames) continue;
+			if(into < 0 || into * rate * sl.speed >= frames) continue;
 			const float angle = float((h >> 10) % 360) * 3.14159265f / 180.0f;
 			openrayman::affine world;
 			if(!sl.shell)
@@ -2147,7 +2149,7 @@ namespace
 			arc.blend = 0;
 			arc.world = world;
 			const std::size_t first = parts.size();
-			try { pose_actor(arc, a.bank, into * rate, parts); }
+			try { pose_actor(arc, a.bank, into * rate * sl.speed, parts); }
 			catch(const std::exception&) { parts.resize(first); }
 		}
 		screen_parts.resize(parts.size(), false);
