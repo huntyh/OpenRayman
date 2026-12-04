@@ -1018,18 +1018,18 @@ candidate for each correction.
 | 12 | 12 | `eCond_CollidePersoAllZDDWithPerso` | Confirmed |
 | 13 | 13 | `eCond_CollidePersoZDDWithAnyPerso` | Confirmed |
 | 14 | 14 | `eCond_CollideModuleZDDWithAnyPerso` | Confirmed |
-| 15 | 15 | `eCond_CollidePersoZDENoWithPersoZDENo` | Likely |
-| 16 | 16 | `eCond_CollideModuleZDENoWithPersoZDENo` | Likely |
-| 17 | 17 | `eCond_CollidePersoZDENoWithModuleZDENo` | Likely |
-| 18 | 18 | `eCond_CollideModuleZDENoWithModuleZDENo` | Likely |
-| 19 | 19 | `eCond_CollidePersoZDENoWithPersoTypeZDE` | Likely |
-| 20 | 20 | `eCond_CollideModuleZDENoWithPersoTypeZDE` | Likely |
-| 21 | 21 | `eCond_CollidePersoTypeZDEWithPersoTypeZDE` | Likely |
-| 22 | 22 | `eCond_CollidePersoAllZDEWithPersoAllZDE` | Likely |
-| 23 | 23 | `eCond_CollidePersoTypeZDEWithPersoAllZDE` | Likely |
-| 24 | 24 | `eCond_CollidePersoAllZDEWithPersoTypeZDE` | Likely |
-| 25 | 25 | `eCond_CollidePersoZDENoWithTypeZDE` | Likely |
-| 26 | 26 | `eCond_CollideModuleZDENoWithTypeZDE` | Likely |
+| 15 | 15 | `eCond_CollidePersoZDENoWithPersoZDENo` | Confirmed |
+| 16 | 16 | `eCond_CollideModuleZDENoWithPersoZDENo` | Confirmed |
+| 17 | 17 | `eCond_CollidePersoZDENoWithModuleZDENo` | Confirmed |
+| 18 | 18 | `eCond_CollideModuleZDENoWithModuleZDENo` | Confirmed |
+| 19 | 19 | `eCond_CollidePersoZDENoWithPersoTypeZDE` | Confirmed |
+| 20 | 20 | `eCond_CollideModuleZDENoWithPersoTypeZDE` | Confirmed |
+| 21 | 21 | `eCond_CollidePersoTypeZDEWithPersoTypeZDE` | Confirmed |
+| 22 | 22 | `eCond_CollidePersoAllZDEWithPersoAllZDE` | Confirmed |
+| 23 | 23 | `eCond_CollidePersoTypeZDEWithPersoAllZDE` | Confirmed |
+| 24 | 24 | `eCond_CollidePersoAllZDEWithPersoTypeZDE` | Confirmed |
+| 25 | 25 | `eCond_CollidePersoZDENoWithTypeZDE` | Confirmed |
+| 26 | 26 | `eCond_CollideModuleZDENoWithTypeZDE` | Confirmed |
 | 27 | 27 | `eCond_CollideWithGround` | Confirmed |
 | 28 | 28 | `eCond_CollideWithWall` | Confirmed |
 | 29 | 29 | `eCond_CollideWithNothing` | Confirmed |
@@ -1056,29 +1056,31 @@ candidate for each correction.
 | 50 | 51 | `eCond_IsValidWayPoint` | Likely |
 | 51 | 52 | `eCond_IsValidGMT` | Likely |
 | 52 | 53 | `eCond_IsValidVMT` | Likely |
-| 53 | 54 | `eCond_IsValidAction` | Likely |
+| 53 | 55 | `eCond_IsValidText` | Likely |
 | 54 | 58 | `eCond_SeePerso` | Confirmed |
 | 55 | 59 | `eCond_IsActivable` | Confirmed |
 | 56 | 60 | `eCond_IsAlreadyHandled` | Confirmed |
-| 58 | 62 | `eCond_IsPersoLightOn` | Likely |
-| 59 | 63 | `eCond_IsPersoLightPulseOn` | Likely |
-| 60 | 64 | `eCond_IsPersoLightGyroPhareOn` | Likely |
+| 58 | 62 | `eCond_IsPersoLightOn` | Confirmed |
+| 59 | 63 | `eCond_IsPersoLightPulseOn` | Confirmed |
+| 60 | 64 | `eCond_IsPersoLightGyroPhareOn` | Confirmed |
 | 61 | 73 | `eCond_IsZDMCollideWithObstacle` | Confirmed |
 | 62 | 74 | `eCond_IsZDMCollideWithWall` | Confirmed |
 | 63 | 75 | `eCond_IsZDMCollideWithGround` | Confirmed |
 | 64 | 76 | `eCond_IsZDMCollideWithCeiling` | Confirmed |
-| 65 | 77 | `eCond_CmtIdentifierContainsMask` | Likely |
-| 66 | 78 | `eCond_HitByCollider` | Likely |
-| 67 | 79 | `eCond_IsTypeOfGMTCollide` | Likely |
-| 68 | 80 | `eCond_IsInComport` | Likely |
-| 69 | 81 | `eCond_IsInReflexComport` | Likely |
-| 70 | 82 | `eCond_IsInAction` | Likely |
-| 71 | 83 | `eCond_ChangeActionEnable` | Likely |
+| 65 | 77 | `eCond_CmtIdentifierContainsMask` | Confirmed |
+| 66 | 78 | `eCond_HitByCollider` | Confirmed |
+| 67 | 79 | `eCond_IsTypeOfGMTCollide` | Confirmed |
+| 68 | 80 | `eCond_IsInComport` | Confirmed |
+| 69 | 81 | `eCond_IsInReflexComport` | Confirmed |
+| 70 | 82 | `eCond_IsInAction` | Confirmed |
+| 71 | 83 | `eCond_ChangeActionEnable` | Confirmed |
+| 72 | 84 | `eCond_EngineReinitRequested` | Likely |
+| 73 | 85 | `eCond_IsThereMechEvent` | Likely |
 | 74 | 86 | `eCond_CollisionWP` | Confirmed |
 | 75 | 87 | `eCond_IsCustomBitSet` | Confirmed |
-| 76 | 88 | `eCond_IsPersoActive` | Likely |
-| 77 | 89 | `eCond_CheckActionEnd` | Likely |
-| 78 | 90 | `eCond_IsCurrentStateCustomBitSet` | Likely |
+| 76 | 88 | `eCond_IsPersoActive` | Confirmed |
+| 77 | 89 | `eCond_CheckActionEnd` | Confirmed |
+| 78 | 90 | `eCond_IsCurrentStateCustomBitSet` | Confirmed |
 | 79 | 91 | `eCond_IsGiBlock` | Confirmed |
 | 80 | 92 | `eCond_IsMechanicBlock` | Confirmed |
 | 81 | 93 | `eCond_IsMechanicAnimation` | Confirmed |
@@ -1112,11 +1114,11 @@ candidate for each correction.
 | 110 | 123 | `eCond_PersoHasTheCapability` | Confirmed |
 | 111 | 124 | `eCond_PersoHasOneOfTheCapabilities` | Confirmed |
 | 112 | 125 | `eCond_PersoHasTheCapabilityNumber` | Confirmed |
-| 114 | 127 | `eCond_NEstPasEnCollisionAvecMap` | Likely |
-| 115 | 128 | `eCond_NEstPasEnCollisionAvecProjectile` | Likely |
-| 116 | 129 | `eCond_NEstPasEnCollisionAvecSecondCharact` | Likely |
-| 117 | 130 | `eCond_NEstPasEnCollisionAvecMainCharact` | Likely |
-| 118 | 131 | `eCond_NEstPasEnCollisionAvecAutresSecteurs` | Likely |
+| 114 | 127 | `eCond_NEstPasEnCollisionAvecMap` | Confirmed |
+| 115 | 128 | `eCond_NEstPasEnCollisionAvecProjectile` | Confirmed |
+| 116 | 129 | `eCond_NEstPasEnCollisionAvecSecondCharact` | Confirmed |
+| 117 | 130 | `eCond_NEstPasEnCollisionAvecMainCharact` | Confirmed |
+| 118 | 131 | `eCond_NEstPasEnCollisionAvecAutresSecteurs` | Confirmed |
 | 119 | 132 | `eCond_IsInFamily` | Confirmed |
 | 120 | 133 | `eCond_IsInModel` | Confirmed |
 | 128 | 153 | `eCond_Cam_IsActive` | Confirmed |
@@ -1140,6 +1142,18 @@ candidate for each correction.
 | 146 | 171 | `eCond_Cam_IsFlagForcedPosition` | Confirmed |
 | 147 | 172 | `eCond_Cam_IsFlagForcedTarget` | Confirmed |
 | 148 | 173 | `eCond_Cam_IsFlagForcedAxis` | Confirmed |
+
+The card #211 condition review (2026-12-04, the office box's Qwen with spot checks against the
+decompilation) confirmed 30 of the 34 likely conditions by the fields each case reads: the
+character, collision set, light and mind records have the same offsets in both games (collision
+set +0x14, light +0x1C, collider priority +0x65 read and cleared, light bytes +2/+3, intelligence
++4 and reflex +8). The twelve ZDE conditions (15-26) are pinned by their arguments: which operand
+takes a module or character zone, and how many type masks there are and on which side. Rayman 3's
+own ZDE body is still a stub in the reference, so those are the first to recheck if it appears.
+PC 53 is the only `!= -1` test among the validity cases, like Rayman 3's `eCond_IsValidText`, not
+`eCond_IsValidAction`; the PC has five validity cases against Rayman 3's eight, and PC 50-52 share
+one null test, so they stay likely. PC 72 (engine mode isn't 9, no argument) and PC 73 (a 16-bit
+mechanics event read into an integer variable) match Rayman 3's 84 and 85 in shape.
 
 ### Operator aliases
 

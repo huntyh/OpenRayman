@@ -8429,18 +8429,18 @@ namespace openrayman::game
 	// 12: eCond_CollidePersoAllZDDWithPerso
 	// 13: eCond_CollidePersoZDDWithAnyPerso
 	// 14: eCond_CollideModuleZDDWithAnyPerso
-	// 15: eCond_CollidePersoZDENoWithPersoZDENo (likely)
-	// 16: eCond_CollideModuleZDENoWithPersoZDENo (likely)
-	// 17: eCond_CollidePersoZDENoWithModuleZDENo (likely)
-	// 18: eCond_CollideModuleZDENoWithModuleZDENo (likely)
-	// 19: eCond_CollidePersoZDENoWithPersoTypeZDE (likely)
-	// 20: eCond_CollideModuleZDENoWithPersoTypeZDE (likely)
-	// 21: eCond_CollidePersoTypeZDEWithPersoTypeZDE (likely)
-	// 22: eCond_CollidePersoAllZDEWithPersoAllZDE (likely)
-	// 23: eCond_CollidePersoTypeZDEWithPersoAllZDE (likely)
-	// 24: eCond_CollidePersoAllZDEWithPersoTypeZDE (likely)
-	// 25: eCond_CollidePersoZDENoWithTypeZDE (likely)
-	// 26: eCond_CollideModuleZDENoWithTypeZDE (likely)
+	// 15: eCond_CollidePersoZDENoWithPersoZDENo
+	// 16: eCond_CollideModuleZDENoWithPersoZDENo
+	// 17: eCond_CollidePersoZDENoWithModuleZDENo
+	// 18: eCond_CollideModuleZDENoWithModuleZDENo
+	// 19: eCond_CollidePersoZDENoWithPersoTypeZDE
+	// 20: eCond_CollideModuleZDENoWithPersoTypeZDE
+	// 21: eCond_CollidePersoTypeZDEWithPersoTypeZDE
+	// 22: eCond_CollidePersoAllZDEWithPersoAllZDE
+	// 23: eCond_CollidePersoTypeZDEWithPersoAllZDE
+	// 24: eCond_CollidePersoAllZDEWithPersoTypeZDE
+	// 25: eCond_CollidePersoZDENoWithTypeZDE
+	// 26: eCond_CollideModuleZDENoWithTypeZDE
 	// 27: eCond_CollideWithGround
 	// 28: eCond_CollideWithWall
 	// 29: eCond_CollideWithNothing
@@ -8467,29 +8467,31 @@ namespace openrayman::game
 	// 50: eCond_IsValidWayPoint (likely)
 	// 51: eCond_IsValidGMT (likely)
 	// 52: eCond_IsValidVMT (likely)
-	// 53: eCond_IsValidAction (likely)
+	// 53: eCond_IsValidText (likely; Rayman 3 index 55)
 	// 54: eCond_SeePerso
 	// 55: eCond_IsActivable
 	// 56: eCond_IsAlreadyHandled
-	// 58: eCond_IsPersoLightOn (likely)
-	// 59: eCond_IsPersoLightPulseOn (likely)
-	// 60: eCond_IsPersoLightGyroPhareOn (likely)
+	// 58: eCond_IsPersoLightOn
+	// 59: eCond_IsPersoLightPulseOn
+	// 60: eCond_IsPersoLightGyroPhareOn
 	// 61: eCond_IsZDMCollideWithObstacle
 	// 62: eCond_IsZDMCollideWithWall
 	// 63: eCond_IsZDMCollideWithGround
 	// 64: eCond_IsZDMCollideWithCeiling
-	// 65: eCond_CmtIdentifierContainsMask (likely)
-	// 66: eCond_HitByCollider (likely)
-	// 67: eCond_IsTypeOfGMTCollide (likely)
-	// 68: eCond_IsInComport (likely)
-	// 69: eCond_IsInReflexComport (likely)
-	// 70: eCond_IsInAction (likely)
-	// 71: eCond_ChangeActionEnable (likely)
+	// 65: eCond_CmtIdentifierContainsMask
+	// 66: eCond_HitByCollider
+	// 67: eCond_IsTypeOfGMTCollide
+	// 68: eCond_IsInComport
+	// 69: eCond_IsInReflexComport
+	// 70: eCond_IsInAction
+	// 71: eCond_ChangeActionEnable
+	// 72: eCond_EngineReinitRequested (likely)
+	// 73: eCond_IsThereMechEvent (likely)
 	// 74: eCond_CollisionWP
 	// 75: eCond_IsCustomBitSet
-	// 76: eCond_IsPersoActive (likely)
-	// 77: eCond_CheckActionEnd (likely)
-	// 78: eCond_IsCurrentStateCustomBitSet (likely)
+	// 76: eCond_IsPersoActive
+	// 77: eCond_CheckActionEnd
+	// 78: eCond_IsCurrentStateCustomBitSet
 	// 79: eCond_IsGiBlock
 	// 80: eCond_IsMechanicBlock
 	// 81: eCond_IsMechanicAnimation
@@ -8523,11 +8525,11 @@ namespace openrayman::game
 	// 110: eCond_PersoHasTheCapability
 	// 111: eCond_PersoHasOneOfTheCapabilities
 	// 112: eCond_PersoHasTheCapabilityNumber
-	// 114: eCond_NEstPasEnCollisionAvecMap (likely)
-	// 115: eCond_NEstPasEnCollisionAvecProjectile (likely)
-	// 116: eCond_NEstPasEnCollisionAvecSecondCharact (likely)
-	// 117: eCond_NEstPasEnCollisionAvecMainCharact (likely)
-	// 118: eCond_NEstPasEnCollisionAvecAutresSecteurs (likely)
+	// 114: eCond_NEstPasEnCollisionAvecMap
+	// 115: eCond_NEstPasEnCollisionAvecProjectile
+	// 116: eCond_NEstPasEnCollisionAvecSecondCharact
+	// 117: eCond_NEstPasEnCollisionAvecMainCharact
+	// 118: eCond_NEstPasEnCollisionAvecAutresSecteurs
 	// 119: eCond_IsInFamily
 	// 120: eCond_IsInModel
 	// 128: eCond_Cam_IsActive
