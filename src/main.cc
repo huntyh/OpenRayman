@@ -2084,7 +2084,7 @@ namespace
 	// Visual improvements (card #220): Ly's cage in Bast_22 shows one still bolt (node 30, state 2).
 	// Now and then, node 22's machine arc (animation 329, 23 frames at 30/s) flickers over it, shrunk
 	// to the cage (0.3), turned and placed a little differently each time. Gone with the bolt once Ly is freed.
-	void draw_cage_arc(const app& a, const openrayman::affine& bolt, std::optional<std::size_t> sector,
+	void draw_cage_arc(const app& a, const openrayman::affine& bolt, const posed_part& shell, std::optional<std::size_t> sector,
 		std::vector<posed_part>& parts, std::vector<bool>& screen_parts, std::vector<std::optional<std::uint8_t>>& colour_sets,
 		std::vector<bool>& no_lights, std::vector<std::optional<std::size_t>>& sectors)
 	{
@@ -2105,28 +2105,44 @@ namespace
 			const double into = t - (cycle * sl.cycle_length + (h % 1000) / 1000.0 * (sl.cycle_length - 0.9));
 			if(into < 0 || into * rate >= frames) continue;
 			const float angle = float((h >> 10) % 360) * 3.14159265f / 180.0f;
-			openrayman::affine local;
+			openrayman::affine world;
 			if(!sl.shell)
 			{
-				// Somewhere within a unit of the bolt's axis, so they don't all spring from one spot.
-				const float size = 0.3f, c = std::cos(angle) * size, s = std::sin(angle) * size;
-				const float dx = float(int((h >> 19) % 200) - 100) / 100.0f, dy = float(int((h >> 3) % 200) - 100) / 100.0f;
-				local.m = { { { c, -s, 0, dx }, { s, c, 0, dy }, { 0, 0, size, -1.5f } } };
+				// Up from the base, under the bolt's axis.
+				const float size = 0.2f, c = std::cos(angle) * size, s = std::sin(angle) * size;
+				openrayman::affine local;
+				local.m = { { { c, -s, 0, 0 }, { s, c, 0, 0 }, { 0, 0, size, -1.5f } } };
+				world = bolt * local;
 			}
 			else
 			{
-				// On the shell, 2 units out at some height, the arc's length axis pointing outward and up.
-				const float size = 0.15f, r = 2.0f, z = float((h >> 20) % 300) / 100.0f - 0.5f;
-				const float ox = std::cos(angle), oy = std::sin(angle);
-				const float zx = ox * 0.8f, zy = oy * 0.8f, zz = 0.6f; // arc axis (unit)
-				const float xx = -oy, xy = ox, xz = 0;                  // sideways
-				const float yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
-				local.m = { { { xx * size, yx * size, zx * size, ox * r }, { xy * size, yy * size, zy * size, oy * r }, { xz * size, yz * size, zz * size, z } } };
+				// From a corner of the bolt's own mesh as drawn (so on the cage), striking away from its
+				// centre (user, 2026-12-04: smaller, from the cage, outward).
+				if(shell.mesh >= a.actors.meshes.size()) continue;
+				const auto& corners = a.actors.meshes[shell.mesh].vertices;
+				if(corners.empty()) continue;
+				const openrayman::vec3 at = shell.world.apply(corners[(h >> 4) % corners.size()]);
+				const openrayman::vec3 centre = shell.world.apply({0, 0, 0});
+				float zx = at[0] - centre[0], zy = at[1] - centre[1], zz = at[2] - centre[2];
+				const float length = std::sqrt(zx * zx + zy * zy + zz * zz);
+				if(length < 1e-3f) continue;
+				zx /= length; zy /= length; zz /= length;
+				// Any axis across the strike, turned by the random angle about it.
+				float xx = -zy, xy = zx, xz = 0;
+				if(std::abs(zz) > 0.9f) { xx = 1; xy = 0; xz = 0; }
+				const float xl = std::sqrt(xx * xx + xy * xy + xz * xz);
+				xx /= xl; xy /= xl; xz /= xl;
+				float yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+				const float ca = std::cos(angle), sa = std::sin(angle);
+				const float ax = xx * ca + yx * sa, ay = xy * ca + yy * sa, az = xz * ca + yz * sa;
+				yx = yx * ca - xx * sa; yy = yy * ca - xy * sa; yz = yz * ca - xz * sa;
+				const float size = 0.07f;
+				world.m = { { { ax * size, yx * size, zx * size, at[0] }, { ay * size, yy * size, zy * size, at[1] }, { az * size, yz * size, zz * size, at[2] } } };
 			}
 			actor_set::entry arc = *source;
 			arc.animation = arc_animation;
 			arc.blend = 0;
-			arc.world = bolt * local;
+			arc.world = world;
 			const std::size_t first = parts.size();
 			try { pose_actor(arc, a.bank, into * rate, parts); }
 			catch(const std::exception&) { parts.resize(first); }
@@ -2160,7 +2176,8 @@ namespace
 		std::vector<bool> part_no_lights;
 		std::vector<std::optional<std::size_t>> part_sector;
 		// Visual improvements: arcs on Ly's cage in Bast_22 (card #220), placed where its bolt is drawn.
-		std::optional<std::pair<openrayman::affine, std::optional<std::size_t>>> cage_bolt;
+		struct cage_bolt_drawn { openrayman::affine world; std::optional<std::size_t> sector; posed_part part; };
+		std::optional<cage_bolt_drawn> cage_bolt;
 		const bool cage_arcs = a.vm && a.scripts && a.game && a.options.visual_improvements &&
 			std::ranges::equal(a.game->game_dsb().levels[a.level_index], std::string_view("Bast_22"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
 		for(std::size_t i = 0; i < a.actors.actors.size(); i++)
@@ -2331,10 +2348,10 @@ namespace
 			}
 			part_sector.resize(parts.size(), sector);
 			if(cage_arcs && actor.node == 30 && parts.size() > first_part)
-				cage_bolt.emplace(drawn_actor_world(a, i, smooth_alpha), sector);
+				cage_bolt = cage_bolt_drawn{drawn_actor_world(a, i, smooth_alpha), sector, parts[first_part]};
 		}
 		if(cage_bolt)
-			draw_cage_arc(a, cage_bolt->first, cage_bolt->second, parts, screen_parts, part_colour_set, part_no_lights, part_sector);
+			draw_cage_arc(a, cage_bolt->world, cage_bolt->part, cage_bolt->sector, parts, screen_parts, part_colour_set, part_no_lights, part_sector);
 		std::vector<level_renderer::part> out;
 		out.reserve(parts.size());
 		for(std::size_t n = 0; n < parts.size(); n++)
