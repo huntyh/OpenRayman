@@ -2234,6 +2234,19 @@ namespace
 		std::optional<cage_bolt_drawn> cage_bolt;
 		const bool cage_arcs = a.vm && a.scripts && a.game && a.options.visual_improvements &&
 			std::ranges::equal(a.game->game_dsb().levels[a.level_index], std::string_view("Bast_22"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+		// Visual improvements: torch flames the level places above their wooden holders (the original
+		// draws them floating there; user, 2026-12-04). How far each hovers over its holder's top,
+		// measured from the exported scenery: Bast_20's nodes 22 and 23 (its torches 21, 72 and 74
+		// already sit on theirs).
+		struct floating_flame { std::string_view level; std::size_t node; float gap; };
+		constexpr floating_flame floating_flames[] = { {"Bast_20", 22, 0.6f}, {"Bast_20", 23, 0.51f} };
+		auto flame_gap = [&](std::size_t node) {
+			if(!a.game || !a.options.visual_improvements) return 0.0f;
+			for(const auto& f : floating_flames)
+				if(f.node == node && std::ranges::equal(a.game->game_dsb().levels[a.level_index], f.level, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }))
+					return f.gap;
+			return 0.0f;
+		};
 		for(std::size_t i = 0; i < a.actors.actors.size(); i++)
 		{
 			actor_set::entry& actor = a.actors.actors[i];
@@ -2353,6 +2366,7 @@ namespace
 			std::size_t first_part = parts.size();
 			const openrayman::affine tick_world = actor.world;
 			actor.world = drawn_actor_world(a, i, smooth_alpha);
+			actor.world.m[2][3] -= flame_gap(actor.node);
 			try
 			{
 				if(a.vm && a.scripts && i < a.super_object_at.size())
