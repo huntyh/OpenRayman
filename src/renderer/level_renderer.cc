@@ -624,7 +624,9 @@ namespace openrayman
 				const int well = !star_name ? 0 : *star_name == "textures_foret\\foret_fondetoiles_txy.tga" ? 1
 					: *star_name == "textures_background\\stars_txy_aaa.tga" ? 2
 					: *star_name == "textures_temple_eau\\eau_morf_anu_nzwtxy.tga" ? 3
-					: *star_name == "textures_temple_eau\\eau_bouillon_anu_nzwtxy.tga" ? 4 : 0;
+					: *star_name == "textures_temple_eau\\eau_bouillon_anu_nzwtxy.tga" ? 4
+					// 5: the morbid green liquid (Bast_20/22, Morb_00), which we make slosh (m_liquid).
+					: *star_name == "textures_morbide\\mor_likidnzwtxy_anu.tga" ? 5 : 0;
 				gpu_texture texture{ m_white, blend::none };
 				int animation = -1;
 				std::array<float, 2> scroll{};
@@ -1022,6 +1024,10 @@ namespace openrayman
 		m_well = (level == "Learn_10" || hall) && option("OPENRAYMAN_WELL");
 		m_well_depth = 1.0f;
 		m_falls_reversed = hall && option("OPENRAYMAN_FALLS");
+		m_liquid = option("OPENRAYMAN_LIQUID"); // the morbid green liquid sloshes
+		// Bast_22's sector 1, the room of green liquid (and the machine), gets a green mist.
+		const bool bast_22 = level.size() == 7 && std::equal(level.begin(), level.end(), "bast_22", [](char x, char y) { return std::tolower(static_cast<unsigned char>(x)) == y; });
+		m_mist_sector = bast_22 && option("OPENRAYMAN_MIST") ? std::optional<std::size_t>(1) : std::nullopt;
 		m_star_flat = m_well && option("OPENRAYMAN_STAR_FLOOR");
 		// Learn_10's well: its stars twinkle (the Hall's lake has its own twinkling overlay).
 		m_twinkle = m_well && !hall && option("OPENRAYMAN_TWINKLE");
@@ -1200,6 +1206,16 @@ namespace openrayman
 			if(!fog)
 			{
 				set_fog({0, 0, 0, 0});
+				return;
+			}
+			if(m_mist_sector && sector == m_mist_sector && !fog_override)
+			{
+				// Ours: Bast_22's room of green liquid is misty. Its dark blue fog leans to a murky green,
+				// starts closer, and hazes a little even up close (user, 2026-12-04).
+				const glm::vec3 green(0.10f, 0.30f, 0.14f), own(fog->color[0], fog->color[1], fog->color[2]);
+				const glm::vec3 mist = glm::mix(own, green, 0.75f);
+				m_device.set_level_fog_color({mist.r, mist.g, mist.b, 1});
+				set_fog({fog->near * 0.4f, fog->far * 0.75f, std::max(fog->fog_near_blend, 0.12f), fog->fog_far_blend});
 				return;
 			}
 			m_device.set_level_fog_color({fog->color[0], fog->color[1], fog->color[2], 1});
@@ -1420,6 +1436,12 @@ namespace openrayman
 					// The Hall of Doors' star overlay: it ripples in place and twinkles (no depth, no flow).
 					m_device.set_level_well({2.0f, 0.0f, 0.0f, 0.0f});
 					m_device.set_level_lake({1.0f, float(std::fmod(m_time, 6283.1853))});
+				}
+				else if(m_liquid && b.well == 5)
+				{
+					// The green liquid drifts slowly one way while its ripples slosh (shader, u_well.x 5).
+					m_device.set_level_well({5.0f, 0.0f, float(std::fmod(m_time * 0.006, 1000.0)), float(std::fmod(m_time * 0.004, 1000.0))});
+					m_device.set_level_lake({0.0f, float(std::fmod(m_time, 6283.1853))});
 				}
 				else if(m_well && b.well == 1)
 				{

@@ -256,6 +256,8 @@ namespace openrayman
 		bool m_star_flat = false;   // the Hall's star field as flat planes below its bowl (OPENRAYMAN_STAR_FLOOR=0 off)
 		float m_star_floor = 1e30f; // the star field's lowest height, measured at load
 		float m_star_texels = 0;    // its texture tiles per world unit, measured at load
+		bool m_liquid = false;     // the morbid green liquid sloshes and drifts (OPENRAYMAN_LIQUID=0 off)
+		std::optional<std::size_t> m_mist_sector; // a sector whose fog we turn into green mist (OPENRAYMAN_MIST=0 off)
 		bool m_lake = false;       // the Hall of Doors star lake ripples (OPENRAYMAN_LAKE=0 off)
 		float m_well_depth = 1.0f; // OPENRAYMAN_WELL_DEPTH scales how deep the star layers lie
 		// Depth disabled, tested without writes, or tested with writes.
