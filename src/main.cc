@@ -2092,27 +2092,45 @@ namespace
 		constexpr double frames = 23, rate = 30;
 		const auto source = std::ranges::find(a.actors.actors, std::size_t(22), &actor_set::entry::node);
 		if(source == a.actors.actors.end() || arc_animation >= a.bank.animations.size()) return;
-		// Cycles of 2.8 s; each one's arc starts at its own moment in the first 1.8 s.
-		constexpr double cycle_length = 2.8;
-		const double t = a.animation_time;
-		const auto cycle = std::uint32_t(std::max(0.0, t) / cycle_length);
-		std::uint32_t h = cycle * 2654435761u + 0x9E37u;
-		h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16;
-		const double into = t - (cycle * cycle_length + (h % 1000) / 1000.0 * 1.8);
-		if(into < 0 || into * rate >= frames) return;
-		const float angle = float((h >> 10) % 360) * 3.14159265f / 180.0f, size = 0.3f;
-		// Somewhere within a unit of the bolt's axis, so they don't all spring from one spot.
-		const float dx = float(int((h >> 19) % 200) - 100) / 100.0f, dy = float(int((h >> 3) % 200) - 100) / 100.0f;
-		openrayman::affine local;
-		const float c = std::cos(angle) * size, s = std::sin(angle) * size;
-		local.m = { { { c, -s, 0, dx }, { s, c, 0, dy }, { 0, 0, size, -1.5f } } };
-		actor_set::entry arc = *source;
-		arc.animation = arc_animation;
-		arc.blend = 0;
-		arc.world = bolt * local;
-		const std::size_t first = parts.size();
-		try { pose_actor(arc, a.bank, into * rate, parts); }
-		catch(const std::exception&) { parts.resize(first); }
+		// Three arcs on their own timers: one from the base (big), two off the shell (small, pointing
+		// outward), since the cage hurts Rayman and should look it (user, 2026-12-04).
+		struct slot { double cycle_length; std::uint32_t seed; bool shell; };
+		constexpr slot slots[] = { {2.8, 0x9E37u, false}, {1.9, 0x51EDu, true}, {2.3, 0xC0DEu, true} };
+		for(const auto& sl : slots)
+		{
+			const double t = a.animation_time;
+			const auto cycle = std::uint32_t(std::max(0.0, t) / sl.cycle_length);
+			std::uint32_t h = cycle * 2654435761u + sl.seed;
+			h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16;
+			const double into = t - (cycle * sl.cycle_length + (h % 1000) / 1000.0 * (sl.cycle_length - 0.9));
+			if(into < 0 || into * rate >= frames) continue;
+			const float angle = float((h >> 10) % 360) * 3.14159265f / 180.0f;
+			openrayman::affine local;
+			if(!sl.shell)
+			{
+				// Somewhere within a unit of the bolt's axis, so they don't all spring from one spot.
+				const float size = 0.3f, c = std::cos(angle) * size, s = std::sin(angle) * size;
+				const float dx = float(int((h >> 19) % 200) - 100) / 100.0f, dy = float(int((h >> 3) % 200) - 100) / 100.0f;
+				local.m = { { { c, -s, 0, dx }, { s, c, 0, dy }, { 0, 0, size, -1.5f } } };
+			}
+			else
+			{
+				// On the shell, 2 units out at some height, the arc's length axis pointing outward and up.
+				const float size = 0.15f, r = 2.0f, z = float((h >> 20) % 300) / 100.0f - 0.5f;
+				const float ox = std::cos(angle), oy = std::sin(angle);
+				const float zx = ox * 0.8f, zy = oy * 0.8f, zz = 0.6f; // arc axis (unit)
+				const float xx = -oy, xy = ox, xz = 0;                  // sideways
+				const float yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+				local.m = { { { xx * size, yx * size, zx * size, ox * r }, { xy * size, yy * size, zy * size, oy * r }, { xz * size, yz * size, zz * size, z } } };
+			}
+			actor_set::entry arc = *source;
+			arc.animation = arc_animation;
+			arc.blend = 0;
+			arc.world = bolt * local;
+			const std::size_t first = parts.size();
+			try { pose_actor(arc, a.bank, into * rate, parts); }
+			catch(const std::exception&) { parts.resize(first); }
+		}
 		screen_parts.resize(parts.size(), false);
 		colour_sets.resize(parts.size(), std::nullopt);
 		no_lights.resize(parts.size(), true);
