@@ -7805,6 +7805,7 @@ TEST_CASE("real data: Bast_22 purple Lum grapple swings for over 2 seconds and l
 	game::input keys(m, read_input_actions(files));
 
 	int grab_tick = -1, swing_ticks = 0, release_tick = -1;
+	int grab_tugs = 0; // rumble: the catch tugs the pad once
 	float min_y = 1e6f, max_y = -1e6f, min_z = 1e6f, max_z = -1e6f;
 	float release_z = 0.0f, post_release_max_z = -1e6f;
 	std::size_t max_tether_particles = 0;
@@ -7836,7 +7837,10 @@ TEST_CASE("real data: Bast_22 purple Lum grapple swings for over 2 seconds and l
 		keys.set_key(0xC8, tick >= 435 && tick < 475);  // Up
 		keys.set_key(0x39, tick >= 455 && tick < 460);  // Space (Shoot)
 		keys.step();
+		const auto rumble_before = game::sample_rumble(vm, rayman, 0);
 		game::step(vm, actors);
+		if(auto pulse = game::detect_rumble(rumble_before, game::sample_rumble(vm, rayman, 0), 0); pulse && pulse->moment == game::rumble_moment::grab)
+			grab_tugs++;
 
 		const bool hanging = vm.get_variable(rayman, 9).as_int() == 20;
 		const auto pos = game::global_placement(m, rayman);
@@ -7894,5 +7898,6 @@ TEST_CASE("real data: Bast_22 purple Lum grapple swings for over 2 seconds and l
 	CHECK(delta_ms <= 370); // 20 ticks at 16.67 ms/tick = ~333 ms (would be ~667 ms at 2x speed)
 	CHECK(release_tick >= grab_tick + 134); // let go when Jump was pressed, not before
 	CHECK(post_release_max_z > release_z + 2.0f); // launched upward after letting go
+	CHECK(grab_tugs == 1);
 	CHECK(vm.missing.empty());
 }

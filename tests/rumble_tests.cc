@@ -187,3 +187,21 @@ TEST_CASE("Explosions rumble from terrexpl.wav's own event, softer when farther"
 	CHECK(near.low > scaled_rumble(rumble_moment::bounce, 5).low);
 	CHECK(scaled_rumble(rumble_moment::explosion, 5).low < scaled_rumble(rumble_moment::death, 5).low);
 }
+
+TEST_CASE("Catching a purple Lum tugs once, not while hanging or letting go")
+{
+	rumble_sample free{12, false, 7, 1}, hanging = free;
+	hanging.grabbing = true;
+	auto grab = detect_rumble(free, hanging, 0);
+	REQUIRE(grab);
+	CHECK(grab->moment == rumble_moment::grab);
+	CHECK_FALSE(detect_rumble(hanging, hanging, 0));
+	CHECK_FALSE(detect_rumble(hanging, free, 0));
+	// A hit as he grabs still reads as the hit.
+	rumble_sample hurt = hanging;
+	hurt.health = 10;
+	CHECK(detect_rumble(free, hurt, 0)->moment == rumble_moment::hit);
+	const auto tug = scaled_rumble(rumble_moment::grab, 10);
+	CHECK(tug.milliseconds >= 100); // short enough to feel like a tug, long enough to feel at all
+	CHECK(rumble_priority(rumble_moment::grab) > rumble_priority(rumble_moment::landing));
+}

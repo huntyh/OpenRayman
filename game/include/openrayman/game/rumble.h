@@ -8,7 +8,7 @@ namespace openrayman::game
 {
 	class interpreter;
 
-	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, bounce, thud, explosion };
+	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, bounce, thud, explosion, grab };
 	struct rumble_effect { std::uint16_t low, high; std::uint32_t milliseconds; };
 	rumble_effect scaled_rumble(rumble_moment moment, int strength, float intensity = 1.0f);
 	int rumble_priority(rumble_moment moment);
@@ -24,6 +24,7 @@ namespace openrayman::game
 		int cages_freed_total = 0, cages_freed_chapter = 0;
 		bool sliding = false; // Fix Rayman's slide (behaviour 38) with his feet on the ground
 		float scale = 1.0f; // Rayman's size: portals shrink him to take him in, grow him to let him out
+		bool grabbing = false; // Fix Rayman hangs from a purple Lum (behaviour 7)
 	};
 
 	// A slide pulses lightly at this interval instead of buzzing the whole way (user, 2026-11-28:

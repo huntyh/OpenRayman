@@ -28,6 +28,9 @@ namespace openrayman::game
 			preset{{26000, 16000, 120}, 2}, // bounce: a small kick (user, 2026-12-01); outranks the landing pulse
 			preset{{34000, 22000, 180}, 3}, // thud: a small drop's landing in a cutscene (user, 2026-12-01)
 			preset{{52000, 42000, 320}, 3}, // explosion: a solid punch (terrexpl.wav is 1.1 s; the start is the blast)
+			// grab: a firm tug as the fist's beam catches a purple Lum and Rayman swings from it
+			// (user, 2026-12-03: wanted rumble for grappling; the swing itself plays no sound).
+			preset{{30000, 24000, 160}, 2},
 		};
 
 		struct cue { std::string_view level; int node; std::uint32_t event; rumble_moment moment; };
@@ -187,7 +190,10 @@ namespace openrayman::game
 				scale = std::max(scale, std::sqrt(x * x + y * y + z * z));
 			}
 		}
-		return {health, death_behaviour || direct_return, vm.get_variable(world, 46).as_int(), vm.get_variable(world, 5).as_int(), sliding, scale};
+		// Behaviour 7 of the Fix model is the purple Lum hang (card #217): the grapple shot puts him in it
+		// as it catches the Lum, and he leaves it when he lets go.
+		const bool grabbing = behaviours && m.contains(list + 4) && m.u8(list + 4) > 7 && current == behaviours + 7 * 0xC;
+		return {health, death_behaviour || direct_return, vm.get_variable(world, 46).as_int(), vm.get_variable(world, 5).as_int(), sliding, scale, grabbing};
 	}
 
 	std::optional<rumble_event> detect_rumble(rumble_sample before, rumble_sample after, float landing_speed)
@@ -211,6 +217,8 @@ namespace openrayman::game
 			return rumble_event{rumble_moment::portal};
 		if(before.scale < full && after.scale >= full)
 			return rumble_event{rumble_moment::portal};
+		if(!before.grabbing && after.grabbing)
+			return rumble_event{rumble_moment::grab};
 		if(const float intensity = landing_intensity(landing_speed); intensity > 0)
 			return rumble_event{rumble_moment::landing, intensity};
 		return std::nullopt;
