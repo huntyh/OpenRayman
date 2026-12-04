@@ -4231,6 +4231,27 @@ namespace openrayman::game
 			return c.args;
 		}
 
+		// Our fix (card 222): the pirate laser doors (Bast_20 node 8, Bast_22 node 41) push Rayman
+		// with procedure_233(100, 0, function_163() * function_33(var0)): their -Y axis times the
+		// side of the beam he is on (function 5, his offset in the door's axes). That points at the
+		// beam, so he is thrown through it to the far side; the same rule's other branch has the
+		// "* -20" and pushes away. Recognised by the argument's nodes (operator *, function 163,
+		// function 33), so the push is turned round. OPENRAYMAN_DOOR_PUSH=0 keeps the game's.
+		bool laser_door_push(live_memory& m, std::uint32_t node)
+		{
+			static const bool enabled = [] {
+				const char* e = std::getenv("OPENRAYMAN_DOOR_PUSH");
+				return !(e && std::strcmp(e, "0") == 0);
+			}();
+			if(!enabled || !node || !m.contains(node, 32))
+				return false;
+			auto is = [&](std::uint32_t at, std::uint8_t type, std::uint32_t param) {
+				return m.u8(at + 7) == type && m.u32(at) == param;
+			};
+			constexpr std::uint8_t op = 2, function = 3;
+			return (is(node, op, 2) || is(node, op, 18)) && is(node + 8, function, 163) && is(node + 16, function, 33);
+		}
+
 		// 232..234 (0x469B30): an event for another actor, in its collision set (+0x14), when its
 		// priority (the first argument) is at least the waiting one's (+0x65), which it replaces.
 		// 232 sets the byte at +0x64, 233 a vector at +0x44 + 0xC x slot, 234 a number at +0x5C + 4 x
@@ -4247,7 +4268,13 @@ namespace openrayman::game
 			next_arg(c, priority);
 			if(c.index != 232)
 				next_arg(c, slot);
+			const bool door_push = c.index == 233 && laser_door_push(m, c.args);
 			next_arg(c, v);
+			if(door_push)
+			{
+				vec3 d = vec_of(v);
+				v = value_of(vec3{ -d[0], -d[1], -d[2] });
+			}
 			std::uint8_t p = std::uint8_t(priority.as_int());
 			if(!set || !m.contains(set, 0x68) || p < m.u8(set + 0x65))
 				return c.args;

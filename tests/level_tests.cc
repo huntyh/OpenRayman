@@ -7907,3 +7907,65 @@ TEST_CASE("real data: Bast_22 purple Lum grapple swings for over 2 seconds and l
 	CHECK(swing_pulses[0] > 0.9f);
 	CHECK(vm.missing.empty());
 }
+
+TEST_CASE("real data: Bast_20 laser door throws Rayman back off its beam, not through it (card 222)")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_20");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	game::install_exe_reads(vm, *dir);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor)
+			actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	const bool first_visit = game::start_as_new_game("Bast_20");
+	for(auto bit : game::start_story_bits("Bast_20", first_visit)) vm.set_story_bit(actors, bit);
+	if(first_visit)
+		game::apply_first_visit_hand_over(m, vm, tree, "Bast_20", rayman, header.placements.size() > 1 ? header.placements[1].super_object.address() : 0);
+
+	// The door (node 8) stands at y -61.94; Rayman is put 0.74 in front of it, on the +y side,
+	// once the level's opening scene is over. Its script sends the hit with a push along its
+	// own axis towards the beam; ours turns it round, so he ends up farther from the beam.
+	const float start_y = -61.2f;
+	bool hit = false;
+	for(int tick = 0; tick < 2140; ++tick)
+	{
+		if(tick == 2000)
+		{
+			const float at[3] = { 69.68f, start_y, -3.83f };
+			const float axes[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+			game::write_transform(m, rayman, at, axes);
+		}
+		vm.update_activation(actors);
+		game::step(vm, actors);
+		// No visibility pass here: clear the fresh-wake bit as ortool run does, so the door thinks.
+		for(auto so : actors)
+			if(vm.active(so))
+				if(std::uint32_t standard = m.u32(vm.actor_of(so) + 4))
+					m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) & ~0x800u);
+		if(tick > 2000 && vm.get_variable(rayman, 78).as_int() == 1)
+			hit = true;
+	}
+	const auto pos = game::global_placement(m, rayman);
+	REQUIRE(pos);
+	CHECK(hit);
+	CHECK(pos->m[1][3] > start_y + 0.2f);
+}

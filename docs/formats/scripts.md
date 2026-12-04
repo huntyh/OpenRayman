@@ -2115,6 +2115,20 @@ apply that walk's exclusions. Both conditions reuse our existing sphere/sphere,
 sphere/box and box/box overlap helpers. Node 8's contact reflex uses condition 19 with zone
 1 and mask 1, then sends Rayman collision events through procedures 232..234.
 
+The pirate laser doors (Bast_20 node 8, Bast_22 node 41, card 222) test Rayman with
+`var0 := actor 114: function_5(me)`: function 5 is the running actor's offset from the argument
+actor, in the argument's axes, Y component (`0x47B8D0` -> `0x482C50`: self minus other, then the
+other's inverse matrix), so var0 is Rayman's signed distance from the door's plane. Within 1
+unit (and 5 of the door) they send event 2 with `procedure_233(100, 0, function_163() *
+function_33(var0))`; function 163 is the door's -Y axis and 33 the sign, so the push points at the
+plane whichever side Rayman is on. Rayman's hit reaction (behaviour 39, then 18) faces `-var69`
+and slides along `var69`, so he slides into the beam. While his var78 says he is being hit, the
+rule's other branch sets his mechanic stream instead: procedures 275 (priority, dynamics +0x160),
+277 (factor, +0x164), 276 (speed, +0x184, here the door's -Y × -20 × the side, away from the
+plane) and 260 (dynamics flag 0x800). Our mechanics don't apply streams yet. We turn the
+event's push round (docs/IMPROVEMENTS.md). Where this came from: own analysis of the scripts
+(`ortool brain`), function 5 checked in the exe, the hit traced in an F10 recording.
+
 ### Animated part handlers in the PC scripts
 
 The GOG survey counts call sites once per AI model per level. It covers all 70
