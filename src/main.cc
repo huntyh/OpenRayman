@@ -2081,6 +2081,44 @@ namespace
 		return a.actors.actors[i].world;
 	}
 
+	// Visual improvements (card #220): Ly's cage in Bast_22 shows one still bolt (node 30, state 2).
+	// Now and then, node 22's machine arc (animation 329, 23 frames at 30/s) flickers over it, shrunk
+	// to the cage (0.3), turned and placed a little differently each time. Gone with the bolt once Ly is freed.
+	void draw_cage_arc(const app& a, const openrayman::affine& bolt, std::optional<std::size_t> sector,
+		std::vector<posed_part>& parts, std::vector<bool>& screen_parts, std::vector<std::optional<std::uint8_t>>& colour_sets,
+		std::vector<bool>& no_lights, std::vector<std::optional<std::size_t>>& sectors)
+	{
+		constexpr std::uint16_t arc_animation = 329;
+		constexpr double frames = 23, rate = 30;
+		const auto source = std::ranges::find(a.actors.actors, std::size_t(22), &actor_set::entry::node);
+		if(source == a.actors.actors.end() || arc_animation >= a.bank.animations.size()) return;
+		// Cycles of 2.8 s; each one's arc starts at its own moment in the first 1.8 s.
+		constexpr double cycle_length = 2.8;
+		const double t = a.animation_time;
+		const auto cycle = std::uint32_t(std::max(0.0, t) / cycle_length);
+		std::uint32_t h = cycle * 2654435761u + 0x9E37u;
+		h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16;
+		const double into = t - (cycle * cycle_length + (h % 1000) / 1000.0 * 1.8);
+		if(into < 0 || into * rate >= frames) return;
+		const float angle = float((h >> 10) % 360) * 3.14159265f / 180.0f, size = 0.3f;
+		// Somewhere within a unit of the bolt's axis, so they don't all spring from one spot.
+		const float dx = float(int((h >> 19) % 200) - 100) / 100.0f, dy = float(int((h >> 3) % 200) - 100) / 100.0f;
+		openrayman::affine local;
+		const float c = std::cos(angle) * size, s = std::sin(angle) * size;
+		local.m = { { { c, -s, 0, dx }, { s, c, 0, dy }, { 0, 0, size, -1.5f } } };
+		actor_set::entry arc = *source;
+		arc.animation = arc_animation;
+		arc.blend = 0;
+		arc.world = bolt * local;
+		const std::size_t first = parts.size();
+		try { pose_actor(arc, a.bank, into * rate, parts); }
+		catch(const std::exception&) { parts.resize(first); }
+		screen_parts.resize(parts.size(), false);
+		colour_sets.resize(parts.size(), std::nullopt);
+		no_lights.resize(parts.size(), true);
+		sectors.resize(parts.size(), sector);
+	}
+
 	void update_actors(app& a)
 	{
 		const float smooth_alpha = smooth_motion_alpha(a);
@@ -2103,6 +2141,10 @@ namespace
 		std::vector<std::optional<std::uint8_t>> part_colour_set;
 		std::vector<bool> part_no_lights;
 		std::vector<std::optional<std::size_t>> part_sector;
+		// Visual improvements: arcs on Ly's cage in Bast_22 (card #220), placed where its bolt is drawn.
+		std::optional<std::pair<openrayman::affine, std::optional<std::size_t>>> cage_bolt;
+		const bool cage_arcs = a.vm && a.scripts && a.game && a.options.visual_improvements &&
+			std::ranges::equal(a.game->game_dsb().levels[a.level_index], std::string_view("Bast_22"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
 		for(std::size_t i = 0; i < a.actors.actors.size(); i++)
 		{
 			actor_set::entry& actor = a.actors.actors[i];
@@ -2270,7 +2312,11 @@ namespace
 					sector = std::size_t(found - a.sound_sector_super_objects.begin());
 			}
 			part_sector.resize(parts.size(), sector);
+			if(cage_arcs && actor.node == 30 && parts.size() > first_part)
+				cage_bolt.emplace(drawn_actor_world(a, i, smooth_alpha), sector);
 		}
+		if(cage_bolt)
+			draw_cage_arc(a, cage_bolt->first, cage_bolt->second, parts, screen_parts, part_colour_set, part_no_lights, part_sector);
 		std::vector<level_renderer::part> out;
 		out.reserve(parts.size());
 		for(std::size_t n = 0; n < parts.size(); n++)
