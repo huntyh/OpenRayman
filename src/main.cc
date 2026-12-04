@@ -2111,7 +2111,7 @@ namespace
 			if(!sl.shell)
 			{
 				// Up from the base, under the bolt's axis.
-				const float size = 0.2f, c = std::cos(angle) * size, s = std::sin(angle) * size;
+				const float size = 0.13f, c = std::cos(angle) * size, s = std::sin(angle) * size;
 				openrayman::affine local;
 				local.m = { { { c, -s, 0, 0 }, { s, c, 0, 0 }, { 0, 0, size, -1.5f } } };
 				world = bolt * local;
@@ -2138,7 +2138,7 @@ namespace
 				const float ca = std::cos(angle), sa = std::sin(angle);
 				const float ax = xx * ca + yx * sa, ay = xy * ca + yy * sa, az = xz * ca + yz * sa;
 				yx = yx * ca - xx * sa; yy = yy * ca - xy * sa; yz = yz * ca - xz * sa;
-				const float size = 0.07f;
+				const float size = 0.045f;
 				// The arc travels from its far end (17.4 up its axis) to its origin, where it bursts: turn it
 				// round (180 degrees about its X) with the far end on the cage, so it strikes outward.
 				const float reach = 17.4f * size;
