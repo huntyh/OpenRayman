@@ -148,6 +148,8 @@ namespace openrayman
 		float luminosity() const { return m_luminosity; }
 		// Select the optional, draw-only far scenery recipe for this level (empty for all others).
 		void set_visual_improvements(const std::string& level, bool enabled);
+		// The pirates' lanterns' body centres, when their glow is on (Visual improvements); else none.
+		std::span<const glm::vec3> lanterns() const { return m_lanterns_glow ? std::span<const glm::vec3>(m_lanterns) : std::span<const glm::vec3>(); }
 
 	private:
 		// Drawn in this order: solid surfaces first, then see-through ones over them.
@@ -257,6 +259,8 @@ namespace openrayman
 		float m_star_floor = 1e30f; // the star field's lowest height, measured at load
 		float m_star_texels = 0;    // its texture tiles per world unit, measured at load
 		bool m_liquid = false;     // the morbid green liquid sloshes and drifts (OPENRAYMAN_LIQUID=0 off)
+		bool m_lanterns_glow = false; // the pirates' lanterns' holes glow and they get a halo (OPENRAYMAN_LANTERNS=0 off)
+		std::vector<glm::vec3> m_lanterns; // each lantern's body centre, measured at load
 		std::optional<std::size_t> m_mist_sector; // a sector whose fog we turn into green mist (OPENRAYMAN_MIST=0 off)
 		bool m_lake = false;       // the Hall of Doors star lake ripples (OPENRAYMAN_LAKE=0 off)
 		float m_well_depth = 1.0f; // OPENRAYMAN_WELL_DEPTH scales how deep the star layers lie

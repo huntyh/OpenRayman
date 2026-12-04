@@ -275,6 +275,7 @@ namespace openrayman
 				m_device.destroy_texture(texture.id);
 		}
 		m_textures.clear();
+		m_lanterns.clear();
 		m_angular_skies.clear();
 		m_lightning_textures.clear();
 		m_batches.clear();
@@ -613,6 +614,10 @@ namespace openrayman
 				cull_centre = glm::vec4(c[0], c[1], c[2], 1.0f);
 			}
 			std::size_t ordinal = 0;
+			// A lantern's body (its lampe01 faces), for the glow drawn on its centre (lanterns()).
+			glm::vec3 lantern_min(1e30f), lantern_max(-1e30f);
+			struct record_lantern { glm::vec3& min; glm::vec3& max; std::vector<glm::vec3>& out;
+				~record_lantern() { if(min.x <= max.x) out.push_back((min + max) * 0.5f); } } lantern{lantern_min, lantern_max, m_lanterns};
 			for(const triangle_element& element : object.elements)
 			{
 				++ordinal;
@@ -626,7 +631,9 @@ namespace openrayman
 					: *star_name == "textures_temple_eau\\eau_morf_anu_nzwtxy.tga" ? 3
 					: *star_name == "textures_temple_eau\\eau_bouillon_anu_nzwtxy.tga" ? 4
 					// 5: the morbid green liquid (Bast_20/22, Morb_00), which we make slosh (m_liquid).
-					: *star_name == "textures_morbide\\mor_likidnzwtxy_anu.tga" ? 5 : 0;
+					: *star_name == "textures_morbide\\mor_likidnzwtxy_anu.tga" ? 5
+					// 6: the pirates' lanterns (Bast_20/22...), whose yellow holes we make glow (m_lanterns_glow).
+					: *star_name == "textures_piratebastion\\pirates_lampe01.tga" ? 6 : 0;
 				gpu_texture texture{ m_white, blend::none };
 				int animation = -1;
 				std::array<float, 2> scroll{};
@@ -669,6 +676,13 @@ namespace openrayman
 						uvs[k] = glm::vec2(uv[0], 1.0f - uv[1]);
 					}
 					glm::vec4 bounds = uv_bounds(uvs);
+					if(well == 6)
+						for(int k = 0; k < 3; k++)
+						{
+							vec3 p = world.apply(object.vertices[element.triangles[t][k]]);
+							lantern_min = glm::min(lantern_min, glm::vec3(p[0], p[1], p[2]));
+							lantern_max = glm::max(lantern_max, glm::vec3(p[0], p[1], p[2]));
+						}
 					if(well == 4)
 						for(int k = 0; k < 3; k++)
 						{
@@ -1025,6 +1039,7 @@ namespace openrayman
 		m_well_depth = 1.0f;
 		m_falls_reversed = hall && option("OPENRAYMAN_FALLS");
 		m_liquid = option("OPENRAYMAN_LIQUID"); // the morbid green liquid sloshes
+		m_lanterns_glow = option("OPENRAYMAN_LANTERNS"); // the pirates' lanterns glow
 		// Rooms of green liquid get a green mist: Bast_22's sector 1 (also the machine's) and Bast_20's
 		// tunnel, sector 20 (user, 2026-12-04).
 		struct misty { std::string_view level; std::size_t sector; };
@@ -1442,6 +1457,12 @@ namespace openrayman
 					// The Hall of Doors' star overlay: it ripples in place and twinkles (no depth, no flow).
 					m_device.set_level_well({2.0f, 0.0f, 0.0f, 0.0f});
 					m_device.set_level_lake({1.0f, float(std::fmod(m_time, 6283.1853))});
+				}
+				else if(m_lanterns_glow && b.well == 6)
+				{
+					// The lanterns' holes glow and flicker (shader, u_well.x 6; u_lake.y is the clock).
+					m_device.set_level_well({6.0f, 0.0f, 0.0f, 0.0f});
+					m_device.set_level_lake({0.0f, float(std::fmod(m_time, 6283.1853))});
 				}
 				else if(m_liquid && b.well == 5)
 				{

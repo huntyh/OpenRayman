@@ -2158,21 +2158,19 @@ namespace
 		sectors.resize(parts.size(), sector);
 	}
 
-	// Visual improvements: the hanging lantern in Bast_22's room of green liquid glows (user, 2026-12-04).
-	// The level lights the scenery round it with small yellow and orange lights (lights 29 and 5), but
-	// the lantern itself (pirates_lampe01, its body centred at 182.88,-12.52,-39.4 by the exported
-	// scenery) is just a lit mesh: a soft halo of the yellow Lum's glow sprite sits on its centre,
-	// so the lantern hides the middle and the glow spills out evenly round it, breathing and
-	// flickering a little, while Rayman is in the room.
+	// Visual improvements: the pirates' lanterns glow (user, 2026-12-04). The levels light the scenery
+	// round them with small yellow and orange lights, but a lantern itself is just a lit mesh. The
+	// renderer finds each one by its lampe01 faces (level_renderer::lanterns) and makes its holes glow;
+	// here a soft halo of the yellow Lum's glow sprite sits on its centre, so the lantern hides the
+	// middle and the glow spills out evenly round it, breathing and flickering, each lantern on its own
+	// rhythm, while Rayman is within 40 units.
 	void draw_lamp_glow(const app& a, std::vector<posed_part>& parts, std::vector<bool>& screen_parts,
 		std::vector<std::optional<std::uint8_t>>& colour_sets, std::vector<bool>& no_lights, std::vector<std::optional<std::size_t>>& sectors)
 	{
-		constexpr float lamp[3] = {182.88f, -12.52f, -39.4f};
+		const auto lanterns = a.level ? a.level->lanterns() : std::span<const glm::vec3>();
+		if(lanterns.empty()) return;
 		const auto rayman = a.vm ? openrayman::game::global_placement(*a.live, a.vm->main_actor()) : std::nullopt;
 		if(!rayman) return;
-		float d2 = 0;
-		for(int axis = 0; axis < 3; axis++) d2 += (rayman->m[axis][3] - lamp[axis]) * (rayman->m[axis][3] - lamp[axis]);
-		if(d2 > 40.0f * 40.0f) return;
 		// The yellow Lum's additive glow (Fix): a mesh made of that one sprite.
 		std::optional<std::size_t> glow;
 		const openrayman::sprite* found = nullptr;
@@ -2186,21 +2184,23 @@ namespace
 					break;
 				}
 		if(!glow) return;
-		const auto& mesh = a.actors.meshes[*glow];
-		const auto& sprite = *found;
-		const auto& centre = mesh.vertices[sprite.vertex];
-		const double t = a.animation_time;
-		// About 3 units across at rest (the lantern, 1.6 wide, hides its middle), breathing slowly with
-		// a faint flicker on top.
-		const float breath = 1.0f + 0.06f * float(std::sin(t * 1.7)) + 0.03f * float(std::sin(t * 9.3) * std::sin(t * 5.1));
-		const float scale = 1.5f / sprite.half_size[0] * breath;
-		openrayman::affine world;
-		world.m = { { { scale, 0, 0, lamp[0] - centre[0] * scale }, { 0, scale, 0, lamp[1] - centre[1] * scale }, { 0, 0, scale, lamp[2] - centre[2] * scale } } };
-		posed_part halo;
-		halo.mesh = *glow;
-		halo.world = world;
-		halo.alpha = 0.75f;
-		parts.push_back(halo);
+		const auto& centre = a.actors.meshes[*glow].vertices[found->vertex];
+		for(std::size_t n = 0; n < lanterns.size(); n++)
+		{
+			const glm::vec3 lamp = lanterns[n];
+			const glm::vec3 to(rayman->m[0][3] - lamp.x, rayman->m[1][3] - lamp.y, rayman->m[2][3] - lamp.z);
+			if(glm::dot(to, to) > 40.0f * 40.0f) continue;
+			const double t = a.animation_time + double(n) * 1.37;
+			// About 3 units across at rest (a lantern, 1.6 wide, hides its middle), breathing slowly with
+			// a faint flicker on top.
+			const float breath = 1.0f + 0.06f * float(std::sin(t * 1.7)) + 0.03f * float(std::sin(t * 9.3) * std::sin(t * 5.1));
+			const float scale = 1.5f / found->half_size[0] * breath;
+			posed_part halo;
+			halo.mesh = *glow;
+			halo.world.m = { { { scale, 0, 0, lamp.x - centre[0] * scale }, { 0, scale, 0, lamp.y - centre[1] * scale }, { 0, 0, scale, lamp.z - centre[2] * scale } } };
+			halo.alpha = 0.75f;
+			parts.push_back(halo);
+		}
 		screen_parts.resize(parts.size(), false);
 		colour_sets.resize(parts.size(), std::nullopt);
 		no_lights.resize(parts.size(), true);
@@ -2404,7 +2404,7 @@ namespace
 			if(cage_arcs && actor.node == 30 && parts.size() > first_part)
 				cage_bolt = cage_bolt_drawn{drawn_actor_world(a, i, smooth_alpha), sector, parts[first_part]};
 		}
-		if(cage_arcs)
+		if(a.vm && a.scripts)
 			draw_lamp_glow(a, parts, screen_parts, part_colour_set, part_no_lights, part_sector);
 		if(cage_bolt)
 			draw_cage_arc(a, cage_bolt->world, cage_bolt->part, cage_bolt->sector, parts, screen_parts, part_colour_set, part_no_lights, part_sector);

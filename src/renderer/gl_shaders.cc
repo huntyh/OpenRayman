@@ -460,6 +460,18 @@ namespace openrayman
 				if(!u_alpha_to_coverage && alpha < u_alpha_cut)
 					discard;
 				vec3 color = texel.rgb * v_light.rgb;
+				if(u_well.x > 5.5)
+				{
+					// Ours (docs/IMPROVEMENTS.md): the pirates' lanterns' yellow holes glow, each flickering
+					// on its own (as in vulkan_shaders/level.frag).
+					float lum = dot(texel.rgb, vec3(0.3, 0.59, 0.11));
+					float warm = smoothstep(0.4, 0.65, lum) * smoothstep(0.1, 0.3, min(texel.r, texel.g) - texel.b);
+					vec2 cell = floor(uv * 4.0);
+					float phase = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+					float t = u_lake.y;
+					float flicker = 1.0 + 0.10 * sin(t * 7.0 + phase) * sin(t * 3.1 + phase * 1.7) + 0.05 * sin(t * 13.0 + phase * 2.3);
+					color = mix(color, vec3(1.0, 0.8, 0.35) * (0.45 + 0.85 * lum) * flicker, warm); // a flame's colour, shaded by the texture
+				}
 				if(u_sky_haze > 0.0)
 				{
 					// Z is up: fade over the lowest 12 degrees, independent of camera pitch.
