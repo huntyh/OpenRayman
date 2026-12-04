@@ -151,6 +151,8 @@ namespace openrayman
 		// Before load: key the near-black background of black-keyed textures no pixel of which is
 		// exactly black (Visual improvements; takes effect at the next load).
 		void set_loose_color_keys(bool enabled) { m_loose_keys = enabled; }
+		// Laser beams this frame (their two ends), lit as line lights when Visual improvements are on.
+		void set_beam_lights(std::vector<std::pair<glm::vec3, glm::vec3>> beams) { m_beams = std::move(beams); }
 		// The pirates' lanterns' body centres, when their glow is on (Visual improvements); else none.
 		std::span<const glm::vec3> lanterns() const { return m_lanterns_glow ? std::span<const glm::vec3>(m_lanterns) : std::span<const glm::vec3>(); }
 
@@ -263,6 +265,7 @@ namespace openrayman
 		float m_star_texels = 0;    // its texture tiles per world unit, measured at load
 		bool m_liquid = false;     // the morbid green liquid sloshes and drifts (OPENRAYMAN_LIQUID=0 off)
 		bool m_loose_keys = false; // near-black key backgrounds keyed (set_loose_color_keys)
+		std::vector<std::pair<glm::vec3, glm::vec3>> m_beams; // set_beam_lights
 		bool m_soft_beams = false; // the tower lasers' floor glow fades at its ends and sides (OPENRAYMAN_SOFT_BEAMS=0 off)
 		bool m_lanterns_glow = false; // the pirates' lanterns' holes glow and they get a halo (OPENRAYMAN_LANTERNS=0 off)
 		std::vector<glm::vec3> m_lanterns; // each lantern's body centre, measured at load

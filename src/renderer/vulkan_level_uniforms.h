@@ -66,6 +66,11 @@ namespace openrayman
 		alignas(16) glm::vec4 mist{};     // near, far, cover at near and at far, as fog
 		alignas(16) glm::vec4 mist_min{}; // the box's low corner, fade margin
 		alignas(16) glm::vec4 mist_max{}; // its high corner, enabled
+		// Ours: laser beams as line lights (docs/IMPROVEMENTS.md).
+		alignas(16) glm::vec4 beam_info{};  // count, falloff radius, reach, strength
+		alignas(16) glm::vec4 beam_color{};
+		alignas(16) std::array<glm::vec4, 8> beam_a{};
+		alignas(16) std::array<glm::vec4, 8> beam_b{};
 	};
 	static_assert(offsetof(level_draw_uniforms, model) == 0);
 	static_assert(offsetof(level_draw_uniforms, fog_model) == 64);
@@ -95,9 +100,12 @@ namespace openrayman
 	static_assert(offsetof(level_draw_uniforms, twinkle) == 816);
 	static_assert(offsetof(level_draw_uniforms, mist_color) == 848);
 	static_assert(offsetof(level_draw_uniforms, mist_max) == 896);
+	static_assert(offsetof(level_draw_uniforms, beam_info) == 912);
+	static_assert(offsetof(level_draw_uniforms, beam_a) == 944);
+	static_assert(offsetof(level_draw_uniforms, beam_b) == 1072);
 	static_assert(offsetof(level_draw_uniforms, additive) == 820);
 	static_assert(offsetof(level_draw_uniforms, light_alpha) == 824);
 	static_assert(offsetof(level_draw_uniforms, sharpen) == 828);
 	static_assert(offsetof(level_draw_uniforms, part_alpha) == 832);
-	static_assert(sizeof(level_draw_uniforms) == 912);
+	static_assert(sizeof(level_draw_uniforms) == 1200);
 }

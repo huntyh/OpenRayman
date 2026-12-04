@@ -49,4 +49,8 @@ layout(std140, set = 1, binding = 1) uniform LevelDraw
     layout(offset = 864) vec4 u_mist;
     layout(offset = 880) vec4 u_mist_min;
     layout(offset = 896) vec4 u_mist_max;
+    layout(offset = 912) vec4 u_beam_info;
+    layout(offset = 928) vec4 u_beam_color;
+    layout(offset = 944) vec4 u_beam_a[8];
+    layout(offset = 1072) vec4 u_beam_b[8];
 };

@@ -2,6 +2,7 @@
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #pragma once
 
+#include <array>
 #include <renderer/render_handles.h>
 #include <renderer/shader_parameters.h>
 #include <SDL3/SDL_video.h>
@@ -84,6 +85,8 @@ namespace openrayman
 		virtual void set_level_edge_clamp(float value) const = 0;
 		virtual void set_level_falls(const glm::vec4& value) const = 0;
 		// Ours: colour, fog (near, far, cover near/far), box low corner + fade margin, high corner + enabled.
+		// Ours: up to 8 laser beams as line lights: count/radius/reach/strength, colour, each beam's two ends.
+		virtual void set_level_beams(const glm::vec4& info, const glm::vec4& color, const std::array<glm::vec4, 8>& a, const std::array<glm::vec4, 8>& b) const = 0;
 		virtual void set_level_mist(const glm::vec4& color, const glm::vec4& fog, const glm::vec4& low, const glm::vec4& high) const = 0;
 		virtual void set_level_fog(const glm::vec4& value) const = 0;
 		virtual void set_level_fog_color(const glm::vec4& value) const = 0;

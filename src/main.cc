@@ -2240,6 +2240,7 @@ namespace
 		// already sit on theirs).
 		struct floating_flame { std::string_view level; std::size_t node; float gap; };
 		constexpr floating_flame floating_flames[] = { {"Bast_20", 22, 0.6f}, {"Bast_20", 23, 0.51f} };
+		std::vector<std::pair<glm::vec3, glm::vec3>> beams; // the tower lasers' beams this frame (line lights)
 		auto flame_gap = [&](std::size_t node) {
 			if(!a.game || !a.options.visual_improvements) return 0.0f;
 			for(const auto& f : floating_flames)
@@ -2389,23 +2390,15 @@ namespace
 			{
 				// Bad animation data: leave this actor out rather than stop the level.
 			}
-			// Visual improvements: a laser's glow on the floor (the Fix tower laser's second generated actor,
-			// animation 259: one flat quad of the beam's texture, local x 0..0.92 along the beam) is a
-			// hard-edged strip (user, 2026-12-04). The shader fades its ends and sides (well kind 7);
-			// here a second copy 2.5 times as wide and faint spreads the light round it.
-			if(a.options.visual_improvements && actor.animation && *actor.animation == 259)
-			{
-				const std::size_t drawn = parts.size();
-				for(std::size_t q = first_part; q < drawn; q++)
+			// Visual improvements: the Fix tower laser's beam (generated actor, animation 260: local x
+			// 0..0.92 along its centre line) lights the floor and walls round it as a line light (user,
+			// 2026-12-04); its flat glow on the floor (animation 259) stays, faded at its edges (shader).
+			if(a.options.visual_improvements && actor.animation && *actor.animation == 260)
+				for(std::size_t q = first_part; q < parts.size(); q++)
 				{
-					posed_part wide = parts[q];
-					openrayman::affine spread;
-					spread.m = { { { 1, 0, 0, 0 }, { 0, 2.5f, 0, 0 }, { 0, 0, 1, 0 } } };
-					wide.world = parts[q].world * spread;
-					wide.alpha = parts[q].alpha * 0.35f;
-					parts.push_back(wide);
+					const auto from = parts[q].world.apply({0, 0, 0}), to = parts[q].world.apply({0.92f, 0, 0});
+					beams.emplace_back(glm::vec3(from[0], from[1], from[2]), glm::vec3(to[0], to[1], to[2]));
 				}
-			}
 			actor.world = tick_world;
 			trace_actor(i, "submitted", frame, parts.size() - first_part);
 			if(a.vm && a.scripts && i < a.super_object_at.size() && a.vm->screen_objects().contains(a.super_object_at[i]))
@@ -2435,6 +2428,7 @@ namespace
 			if(cage_arcs && actor.node == 30 && parts.size() > first_part)
 				cage_bolt = cage_bolt_drawn{drawn_actor_world(a, i, smooth_alpha), sector, parts[first_part]};
 		}
+		a.level->set_beam_lights(std::move(beams));
 		if(a.vm && a.scripts)
 			draw_lamp_glow(a, parts, screen_parts, part_colour_set, part_no_lights, part_sector);
 		if(cage_bolt)

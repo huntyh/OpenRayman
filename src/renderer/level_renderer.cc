@@ -1200,6 +1200,21 @@ namespace openrayman
 			else
 				m_device.set_level_mist({}, {}, {0, 0, 0, 1}, {});
 		}
+		// Ours: the lasers' beams light the floor and walls round them (user, 2026-12-04), up to 8 at a
+		// time, the nearest to the camera first.
+		{
+			std::array<glm::vec4, 8> a{}, b{};
+			std::vector<std::pair<glm::vec3, glm::vec3>> beams = m_soft_beams && m_lighting ? m_beams : std::vector<std::pair<glm::vec3, glm::vec3>>();
+			const glm::vec3 eye = glm::vec3(glm::inverse(view)[3]);
+			std::ranges::sort(beams, {}, [&](const auto& beam) { return glm::distance(eye, (beam.first + beam.second) * 0.5f); });
+			const std::size_t count = std::min<std::size_t>(beams.size(), 8);
+			for(std::size_t i = 0; i < count; i++)
+			{
+				a[i] = glm::vec4(beams[i].first, 0.0f);
+				b[i] = glm::vec4(beams[i].second, 0.0f);
+			}
+			m_device.set_level_beams({float(count), 1.6f, 6.0f, 2.5f}, {0.3f, 0.6f, 1.0f, 1.0f}, a, b);
+		}
 		glm::mat4 view_projection = projection * view;
 		const glm::mat4 fog_identity(1.0f);
 		m_device.set_level_fog_model(fog_identity);

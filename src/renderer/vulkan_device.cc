@@ -2196,6 +2196,13 @@ namespace openrayman
 	void vulkan_device::set_level_camera_forward(const glm::vec3& value) const { m->level_view.camera_forward = glm::vec4(value, 0.0f); }
 	void vulkan_device::set_level_edge_clamp(float value) const { m->level_draw.edge_clamp = value; }
 	void vulkan_device::set_level_falls(const glm::vec4& value) const { m->level_draw.falls = value; }
+	void vulkan_device::set_level_beams(const glm::vec4& info, const glm::vec4& color, const std::array<glm::vec4, 8>& a, const std::array<glm::vec4, 8>& b) const
+	{
+		m->level_draw.beam_info = info;
+		m->level_draw.beam_color = color;
+		m->level_draw.beam_a = a;
+		m->level_draw.beam_b = b;
+	}
 	void vulkan_device::set_level_mist(const glm::vec4& color, const glm::vec4& fog, const glm::vec4& low, const glm::vec4& high) const
 	{
 		m->level_draw.mist_color = color;

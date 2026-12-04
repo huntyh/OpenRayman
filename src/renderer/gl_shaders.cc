@@ -191,6 +191,7 @@ namespace openrayman
 			uniform vec4 u_well; // star depth: enabled, depth scale, slow drift u, v; zero for all other surfaces
 			uniform vec2 u_lake; // the star lake's ripples: enabled, seconds
 			uniform float u_twinkle; // the star layers' stars twinkle (Learn_10's well)
+			uniform vec4 u_beam_info, u_beam_color, u_beam_a[8], u_beam_b[8]; // ours: laser beams as line lights
 			uniform vec4 u_mist_color, u_mist, u_mist_min, u_mist_max; // ours: green mist over a box, fading round it
 			uniform vec4 u_falls; // the Hall's river below the waterfall: enabled, the fall's foot (x, y), seconds
 			uniform vec2 u_star_floor; // Hall of Doors: the star field's lowest height, texture tiles per world unit (0: follow the mesh)
@@ -480,9 +481,29 @@ namespace openrayman
 					// out towards its ends and sides instead of ending in a hard-edged strip.
 					float along = clamp(v_local_position.x / 0.92, 0.0, 1.0);
 					float across = clamp((v_local_position.y + 0.37) / 0.72, 0.0, 1.0);
-					float fade = smoothstep(0.0, 0.25, along) * smoothstep(0.0, 0.25, 1.0 - along)
-						* smoothstep(0.0, 0.4, across) * smoothstep(0.0, 0.4, 1.0 - across);
+					float fade = smoothstep(0.0, 0.35, along) * smoothstep(0.0, 0.35, 1.0 - along)
+						* smoothstep(0.0, 0.5, across) * smoothstep(0.0, 0.5, 1.0 - across);
 					color *= fade * 0.8;
+				}
+				if(u_beam_info.x > 0.5 && u_additive < 0.5)
+				{
+					// Ours: laser beams light what is near them (floor, walls, Rayman): each a line light with a
+					// soft falloff (radius u_beam_info.y, gone by .z), stronger on surfaces that face it.
+					vec3 bn = cross(dFdx(v_world_position), dFdy(v_world_position));
+					bn = dot(bn, bn) > 1e-12 ? normalize(bn) : vec3(0.0, 0.0, 1.0);
+					float glow = 0.0;
+					for(int i = 0; i < 8; i++)
+					{
+						if(float(i) >= u_beam_info.x) break;
+						vec3 a = u_beam_a[i].xyz, ab = u_beam_b[i].xyz - a;
+						float h = clamp(dot(v_world_position - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+						vec3 to = a + ab * h - v_world_position;
+						float d = length(to);
+						if(d >= u_beam_info.z) continue;
+						float falloff = exp(-d * d / (2.0 * u_beam_info.y * u_beam_info.y)) * (1.0 - smoothstep(u_beam_info.z * 0.6, u_beam_info.z, d));
+						glow += falloff * (d > 1e-4 ? 0.35 + 0.65 * abs(dot(bn, to / d)) : 1.0);
+					}
+					color += (texel.rgb + 0.04) * u_beam_color.rgb * u_beam_info.w * min(glow, 1.0);
 				}
 				if(u_sky_haze > 0.0)
 				{
@@ -601,6 +622,10 @@ namespace openrayman
 		m_level_uniforms.camera_forward = glGetUniformLocation(program, "u_camera_forward");
 		m_level_uniforms.edge_clamp = glGetUniformLocation(program, "u_edge_clamp");
 		m_level_uniforms.falls = glGetUniformLocation(program, "u_falls");
+		m_level_uniforms.beam_info = glGetUniformLocation(program, "u_beam_info");
+		m_level_uniforms.beam_color = glGetUniformLocation(program, "u_beam_color");
+		m_level_uniforms.beam_a = glGetUniformLocation(program, "u_beam_a");
+		m_level_uniforms.beam_b = glGetUniformLocation(program, "u_beam_b");
 		m_level_uniforms.mist_color = glGetUniformLocation(program, "u_mist_color");
 		m_level_uniforms.mist = glGetUniformLocation(program, "u_mist");
 		m_level_uniforms.mist_min = glGetUniformLocation(program, "u_mist_min");
@@ -669,6 +694,15 @@ namespace openrayman
 	{
 		assert(m_bound_shader == shader_id::level);
 		submission::Uniform1f(m_level_uniforms.edge_clamp, value);
+	}
+
+	void gl_device::set_level_beams(const glm::vec4& info, const glm::vec4& color, const std::array<glm::vec4, 8>& a, const std::array<glm::vec4, 8>& b) const
+	{
+		assert(m_bound_shader == shader_id::level);
+		submission::Uniform4fv(m_level_uniforms.beam_info, 1, glm::value_ptr(info));
+		submission::Uniform4fv(m_level_uniforms.beam_color, 1, glm::value_ptr(color));
+		submission::Uniform4fv(m_level_uniforms.beam_a, 8, glm::value_ptr(a[0]));
+		submission::Uniform4fv(m_level_uniforms.beam_b, 8, glm::value_ptr(b[0]));
 	}
 
 	void gl_device::set_level_mist(const glm::vec4& color, const glm::vec4& fog, const glm::vec4& low, const glm::vec4& high) const

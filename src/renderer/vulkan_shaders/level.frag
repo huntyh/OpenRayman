@@ -293,9 +293,29 @@ void main()
 		// out towards its ends and sides instead of ending in a hard-edged strip.
 		float along = clamp(v_local_position.x / 0.92, 0.0, 1.0);
 		float across = clamp((v_local_position.y + 0.37) / 0.72, 0.0, 1.0);
-		float fade = smoothstep(0.0, 0.25, along) * smoothstep(0.0, 0.25, 1.0 - along)
-			* smoothstep(0.0, 0.4, across) * smoothstep(0.0, 0.4, 1.0 - across);
+		float fade = smoothstep(0.0, 0.35, along) * smoothstep(0.0, 0.35, 1.0 - along)
+			* smoothstep(0.0, 0.5, across) * smoothstep(0.0, 0.5, 1.0 - across);
 		color *= fade * 0.8;
+	}
+	if(u_beam_info.x > 0.5 && u_additive < 0.5)
+	{
+		// Ours: laser beams light what is near them (floor, walls, Rayman): each a line light with a
+		// soft falloff (radius u_beam_info.y, gone by .z), stronger on surfaces that face it.
+		vec3 bn = cross(dFdx(v_world_position), dFdy(v_world_position));
+		bn = dot(bn, bn) > 1e-12 ? normalize(bn) : vec3(0.0, 0.0, 1.0);
+		float glow = 0.0;
+		for(int i = 0; i < 8; i++)
+		{
+			if(float(i) >= u_beam_info.x) break;
+			vec3 a = u_beam_a[i].xyz, ab = u_beam_b[i].xyz - a;
+			float h = clamp(dot(v_world_position - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+			vec3 to = a + ab * h - v_world_position;
+			float d = length(to);
+			if(d >= u_beam_info.z) continue;
+			float falloff = exp(-d * d / (2.0 * u_beam_info.y * u_beam_info.y)) * (1.0 - smoothstep(u_beam_info.z * 0.6, u_beam_info.z, d));
+			glow += falloff * (d > 1e-4 ? 0.35 + 0.65 * abs(dot(bn, to / d)) : 1.0);
+		}
+		color += (texel.rgb + 0.04) * u_beam_color.rgb * u_beam_info.w * min(glow, 1.0);
 	}
 	if(u_sky_haze > 0.0)
 	{
