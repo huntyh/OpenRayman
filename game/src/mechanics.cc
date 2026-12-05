@@ -1954,6 +1954,7 @@ namespace openrayman::game
 		// Resolve the body sphere against walls before searching for support under the result.
 		vec wall_normal{};
 		world_collision::wall_hit wall_contact{};
+		bool approach_grip = false;
 		const vec asked = move();
 		vec swept_speed = vmul(asked, 1 / dt);
 		bool swept = false;
@@ -2016,6 +2017,12 @@ namespace openrayman::game
 
 			// The larger radius is for the report only. Select the nearest real contact,
 			// including its triangle normal and the owner of a moving surface.
+			// When the body sphere did not penetrate during the step and the move separates from
+			// the face, the exe's swept sphere never hits it (0x499440 / 0x437520).
+			const bool penetrated_wall = correction != vec{};
+			const auto moving_away_xy = [&](const vec& n) {
+				return !penetrated_wall && asked[0] * n[0] + asked[1] * n[1] > 0;
+			};
 			float nearest = holding ? 0.0f : radius + wall_touch;
 			for(const auto* geometry : geometries)
 			{
@@ -2023,6 +2030,7 @@ namespace openrayman::game
 				const auto touch = query_wall(*geometry, centre, target[2], radius + wall_touch, &hit);
 				const float length = std::hypot(touch[0], touch[1]);
 				if(length <= 1e-6f) continue;
+				if(!holding && moving_away_xy(hit.normal) && vdot(asked, hit.normal) > 0) continue;
 				// The hold query ranks its clearance by the size of the horizontal correction.
 				const float distance = holding ? -length : vlen(vsub(centre, hit.point));
 				if(distance >= nearest) continue;
@@ -2041,17 +2049,27 @@ namespace openrayman::game
 			if(wall_normal == vec{})
 			{
 				// Rayman's scripts read slot 2 before selecting the wall-hold resolver.
-				// Let its grip sphere find a nearby climbable face on the approach as well.
+				// Let its grip sphere find a nearby climbable face on the approach as well,
+				// but not while moving horizontally away from it.
 				if(!wall_grip && !climbing && !(flags & 0x40) && vm && super_object == vm->main_actor())
 				{
 					const vec grip_centre = vadd(target, vmul(axes[2], grip_height));
 					const auto holdable = [&](const world_collision::segment_hit& s) {
-						return std::abs(s.normal[2]) < floor_normal && vdot(s.normal, axes[1]) >= vine_facing;
+						return std::abs(s.normal[2]) < floor_normal && vdot(s.normal, axes[1]) >= vine_facing
+							&& !moving_away_xy(s.normal);
 					};
 					if(auto grip = world.sphere_touch(grip_centre, radius + grip_reach, climbable_wall, holdable))
+					{
 						wall_grip = world_collision::wall_hit{ grip->point, grip->normal, grip->material };
+						wall_contact = *wall_grip;
+						const vec& n = wall_grip->normal;
+						if(float horizontal = std::hypot(n[0], n[1]); horizontal > 0)
+							wall_normal = { n[0] / horizontal, n[1] / horizontal, 0 };
+						// An approach grip at +0.45 is not a body collision; don't slide velocity off it.
+						approach_grip = true;
+					}
 				}
-				if(wall_grip)
+				else if(wall_grip)
 				{
 					wall_contact = *wall_grip;
 					const vec& n = wall_grip->normal;
@@ -2307,7 +2325,44 @@ namespace openrayman::game
 		// what went into the wall is taken off instead. Vertically the floor's answer counts.
 		vec speed;
 		vec along = held_move ? *held_move : asked;
-		if(on_wall)
+		if(!held_move && on_wall && !approach_grip)
+		{
+			// 0x437E60 (0x438980..0x438C50): 3D wall slide (slide = 1, bounce = 0). On a steep
+			// wall with flag 0x100, preserve the requested vertical move while remaining tangent
+			// to the wall (an overhanging face turns upward speed into outward horizontal speed).
+			vec n = wall_normal;
+			if(const float h = std::hypot(wall_contact.normal[0], wall_contact.normal[1]);
+				h > 1e-6f && (wall_contact.normal[0] * wall_normal[0] + wall_contact.normal[1] * wall_normal[1]) > 0.999f * h)
+				n = wall_contact.normal;
+			if(float into = vdot(along, n); into < 0)
+			{
+				vec slide = vsub(along, vmul(n, into));
+				const float steep = m.f32(b + 0x18);
+				if((flags & 0x100) && std::abs(n[2]) <= steep && slide[2] != 0.0f)
+				{
+					const float ratio = along[2] / slide[2];
+					if(ratio > 1.0f)
+					{
+						// Unnormalized tangent basis of 0x438AB6..0x438B3B:
+						// t_h = (0,0,1) x n, t_u = n x t_h (t_u.z = n.x^2 + n.y^2).
+						const vec t_h = { -n[1], n[0], 0.0f };
+						const vec t_u = { -n[0] * n[2], -n[1] * n[2], n[0] * n[0] + n[1] * n[1] };
+						if(t_u[2] > 1e-6f)
+						{
+							const float a = vdot(t_h, slide);
+							const float c = vdot(n, slide);
+							const float k = along[2] / t_u[2];
+							for(std::size_t i = 0; i < 3; ++i)
+								slide[i] = a * t_h[i] + k * t_u[i] + c * n[i];
+						}
+					}
+					else if(ratio > -1.0f)
+						slide = vmul(slide, ratio);
+				}
+				along = slide;
+			}
+		}
+		else if(held_move && on_wall)
 			if(float into = along[0] * wall_normal[0] + along[1] * wall_normal[1]; into < 0)
 				for(int i = 0; i < 2; i++)
 					along[std::size_t(i)] -= wall_normal[std::size_t(i)] * into;

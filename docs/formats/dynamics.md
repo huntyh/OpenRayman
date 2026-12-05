@@ -121,7 +121,8 @@ inspection of the installed executable and capstone at 0x436A30, 2026-11-08.
   the height; flag 0x80 uses +0x1C/+0x20 as the contact response, 0x100 keeps a move's vertical part
   against suitable walls (0x437E60). Ours: while 0x400000 is set, the floor isn't searched and
   walls only push from the height up, so the ledge's face doesn't hold Rayman back (without it he
-  ended on the very edge, user report); 0x80 and 0x100 aren't used yet. State procedures install
+  ended on the very edge, user report); flag 0x100's wall-slide vertical preservation is now
+  implemented (see card 223 below), 0x80 is only used for ground contact inertia. State procedures install
   the requested state's mechanics immediately, before subsequent script calls (0x472345).
 
 The floor search starts below the actor's origin and accepts upward triangles up to 60 degrees
@@ -749,3 +750,48 @@ matches it to a degree.
 
 Where this came from: own reading of 0x431AD0 (the test before its sub-step loop), 0x437BB0 and
 0x417A80; confirmed against the r2record camera log.
+
+## Overhanging-wall slide and flag 0x100 (card 223, 2026-12-05)
+
+In the collision response `0x437E60` (`0x438980..0x438C50`, used by the flag `0x2` resolver
+`0x431960 -> 0x439660` when flag `0x20` is clear, including Rayman's hit state `0x786`), a move
+directed into a wall (`d · n < 0`) is slid in 3D onto the contact plane:
+`s = slide * (d - (d · n) * n) + bounce * (d - 2 * (d · n) * n)` (for climbable vines `slide = 1`,
+`bounce = 0`). When base flag `0x100` is set, the wall is steep (`|n.z| <= base + 0x18`), and
+`s.z != 0`, `0x438A03..0x438C50` preserves the requested vertical displacement `d.z`:
+
+- Let `ratio = d.z / s.z`. If `ratio <= -1.0` (`0x49C778`), nothing changes.
+- If `-1.0 < ratio <= 1.0` (`0x49C780`), `s` is scaled by `ratio`.
+- If `ratio > 1.0` (e.g. rising into an overhanging face with `n.z < 0`, where the 3D slide loses
+  part of `d.z`), the exe builds the unnormalized tangent basis `t_h = (0, 0, 1) × n = (-n.y, n.x, 0)`
+  and `t_u = n × t_h = (-n.x*n.z, -n.y*n.z, n.x² + n.y²)` (`0x438AB6..0x438B3B`) and replaces `s`
+  with `(t_h · s) * t_h + (d.z / t_u.z) * t_u + (n · s) * n`. This keeps `s` tangent to the wall
+  while restoring full `d.z`, turning upward velocity into extra outward horizontal speed along an
+  overhang.
+
+In `Learn_31`, the vine wall overhangs with `n ≈ (0.497, 0.833, -0.244)`. When a piranha bites
+Rayman while climbing, `var87 = (1.784, 2.989, 0)` and `vz = 3.589` produce `n · v = -0.442 < 0`
+into the overhang on tick 1 (`speed = (0.461, 0.775, 3.589)` in `r2live`), and after `macro 40`
+reflects `var87` to `(-1.525, -2.555, 1.595)` on tick 2, inertia plus `vz = 3.089` still gives
+`n · v = -0.367 < 0`, so `0x437E60` again slides outward (`speed = (0.393, 0.668, 3.089)`). On tick
+3, `macro 40` zeroes `var87`, gravity slows `vz` to `2.589`, and `n · v` flips positive (`+0.022`),
+so the swept body sphere (`0x499440`, filtered by `0x437520`) separates cleanly and reports no wall
+contact at the 80 ms re-grab check (`macro 29`, `condition_62(0x40)`).
+
+Separately, the real game's `t 102536` tick-2 displacement jump (`(+0.187, +0.283, +0.047)` in
+`wall_hit_still.txt`; `(+0.112, +0.181, -0.055)` in `wall_hit.txt`) comes from `procedure_171`
+(`0x46AB20 -> 0x4329B0`) deferring the upright axes to the end matrix (`0x43E870`) on tick 1:
+`0x499440` sees start-outside / end-inside on tick 1 (no push-out), then both-inside on tick 2 and
+pushes out along the 3D contact normal (off the upper vine face `n ≈ (0.546, 0.827, 0.134)` at
+`z ≈ 27.4`, or off the lower overhanging face at `z ≈ 25.2`).
+
+OpenRayman previously projected wall velocity only in 2D XY (ignoring `n.z` and flag `0x100`), and
+its extra-radius contact probes (`+0.05` `wall_touch` and `+0.45` airborne `grip_reach`) reported
+slot-2 wall contacts and applied wall-slide even when the body sphere did not penetrate and Rayman
+was moving horizontally away from the wall. `move_actor` now applies `0x437E60`'s 3D slide with
+flag `0x100` on real wall contacts, ignores non-penetrating wall probes when moving away from the
+face, and does not slide velocity off an airborne approach grip.
+
+Where this came from: own reading of the local Ghidra decompilation and capstone disassembly of
+`Rayman2.exe` (`0x437E60`, `0x438980..0x438C50`, `0x437520`, `0x499440`, `0x469600`, `0x480BD0`,
+`0x480E00`), checked against `H:\r2export\live\wall_hit_still.txt` and `wall_hit.txt`.

@@ -7113,8 +7113,14 @@ TEST_CASE("real data: Bast_20 enables the lower web and Rayman climbs the whole 
 	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
 	vm.set_animations(&bank); game::install_level_events(m, bank);
 	std::vector<std::uint32_t> actors;
-	for(const auto& node : tree.nodes())
+	for(std::size_t i = 0; i < tree.nodes().size(); ++i)
+	{
+		// Skip the shaft's falling barrel spawners/barrels (36, 37, 38, 42) so this test exercises
+		// the web climb itself; before card 223, hits on the web failed to knock Rayman off.
+		if(i == 36 || i == 37 || i == 38 || i == 42) continue;
+		const auto& node = tree.nodes()[i];
 		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	}
 	vm.set_actors(actors);
 	for(const auto& entry : read_actors(files.memory, tree, bank).actors)
 		game::set_global_placement(m, tree.node(entry.node).at.address(), entry.world);
@@ -7132,6 +7138,8 @@ TEST_CASE("real data: Bast_20 enables the lower web and Rayman climbs the whole 
 		{
 			REQUIRE((m.u32(web + 0x30) & 1) == 0); // controller 113 ran procedure 311
 			REQUIRE(probe_web());
+			for(std::size_t n : { 36u, 37u, 38u, 42u })
+				vm.remove(tree.node(n).at.address());
 			game::write_transform(m, rayman, {60, -38.5f, -79.4f}, {1, 0, 0, 0, 1, 0, 0, 0, 1});
 			vm.camera_motion().tracked_target = 0;
 		}
@@ -8057,4 +8065,97 @@ TEST_CASE("real data: Bast_20 stairs cutscene camera keeps Rayman in view (card 
 	}
 	CHECK(cutscene_ticks > 40);
 	CHECK(worst < 15.0f);
+}
+
+TEST_CASE("real data: Learn_31 piranha bite knocks Rayman off the overhanging vine (card 223)")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	auto files = load_level_files(*data, "Learn_31");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	const std::uint32_t rayman = tree.node(75).at.address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	game::install_exe_reads(vm, *dir);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor)
+			actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	for(auto bit : game::start_story_bits("Learn_31", false))
+		vm.set_story_bit(actors, bit);
+	game::apply_revisit_state(vm, tree, "Learn_31");
+	game::input keys(m, read_input_actions(files));
+
+	// Hanging still on the overhanging vine (n ~= (0.497, 0.833, -0.244)) where the piranha
+	// (node 18) bites him around tick 501. In the real game (r2live, wall_hit_still.txt):
+	// tick 1 speed (0.461, 0.775, 3.589), tick 2 (0.393, 0.668, 3.089) from 0x437E60's 3D wall
+	// slide with flag 0x100 preserving vz; then he separates cleanly into behaviour 2 (falling)
+	// without re-grabbing the vine.
+	const std::uint32_t base = m.u32(m.u32(vm.actor_of(rayman) + 8));
+	bool climbed = false, fell = false, regrabbed = false;
+	int hit_tick = -1;
+	vec3 speed_hit{}, speed_next{};
+	for(int tick = 0; tick < 575; ++tick)
+	{
+		if(tick == 300)
+		{
+			vm.camera_motion().tracked_target = 0;
+			const float at[3] = { -145.541f, 468.919f, 27.404f };
+			const float yaw = 239.2f * 0.01745329f;
+			const float fx = std::cos(yaw), fy = std::sin(yaw);
+			const float axes[9] = { -fy, fx, 0, -fx, -fy, 0, 0, 0, 1 };
+			game::write_transform(m, rayman, at, axes);
+		}
+		keys.step();
+		vm.update_activation(actors);
+		game::step(vm, actors);
+		for(auto so : actors)
+			if(vm.active(so))
+				if(std::uint32_t standard = m.u32(vm.actor_of(so) + 4))
+					m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) & ~0x800u);
+		if(tick < 300) continue;
+		const int mode = vm.get_variable(rayman, 9).as_int();
+		if(hit_tick < 0)
+		{
+			if(mode == 22) climbed = true;
+			if(climbed && mode == 11)
+			{
+				hit_tick = tick;
+				speed_hit = { m.f32(base + 0x3C), m.f32(base + 0x40), m.f32(base + 0x44) };
+			}
+		}
+		else
+		{
+			if(tick == hit_tick + 1)
+				speed_next = { m.f32(base + 0x3C), m.f32(base + 0x40), m.f32(base + 0x44) };
+			if(mode == 13) fell = true;
+			if(tick <= hit_tick + 60 && mode == 22) regrabbed = true;
+		}
+	}
+	const auto end_pose = game::global_placement(m, rayman);
+	REQUIRE(end_pose);
+	REQUIRE(climbed);
+	REQUIRE(hit_tick >= 0);
+	CHECK(speed_hit[0] == doctest::Approx(0.461f).epsilon(0.05));
+	CHECK(speed_hit[1] == doctest::Approx(0.775f).epsilon(0.05));
+	CHECK(speed_hit[2] == doctest::Approx(3.589f).epsilon(0.05));
+	CHECK(speed_next[0] == doctest::Approx(0.393f).epsilon(0.05));
+	CHECK(speed_next[1] == doctest::Approx(0.668f).epsilon(0.05));
+	CHECK(speed_next[2] == doctest::Approx(3.089f).epsilon(0.05));
+	CHECK(fell);
+	CHECK_FALSE(regrabbed);
+	CHECK(end_pose->m[2][3] < 20.0f);
 }
