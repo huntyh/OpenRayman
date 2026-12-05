@@ -38,45 +38,12 @@ namespace openrayman
 	};
 
 	inline constexpr char forest_clouds[] = "textures_foret/foret_sky_txy.gf";
-	inline constexpr char beach_clouds[] = "textures_beach/beach_sky2_txy.gf";
-	// Plum_00 also uses the tile on the red ceiling of a lit shaft (sector 44).
-	inline constexpr std::size_t plum_00_skies[] = { 30, 31, 48 };
 	inline constexpr angular_sky_recipe angular_sky_recipes[] = {
 		// The menu's clouds rise from the bottom of the screen, as in the game (user, 2026-11-24).
 		{ "Menu", forest_clouds, 10, 1.0f, sky_mapping::spherical, {}, true },
-		{ "Astro_10", beach_clouds, 6, 1.0f, sky_mapping::spherical },
-		{ "Astro_10", "textures_cinematique_rhop/vortex_sky2nzw_txy.gf", 8, 1.0f, sky_mapping::spherical },
-		{ "Ball", forest_clouds, 8, 0.33f, sky_mapping::spherical },
-		{ "Bast_09", beach_clouds, 6, 1.0f, sky_mapping::spherical },
-		{ "Bast_10", beach_clouds, 6, 1.0f, sky_mapping::spherical },
-		{ "Batam_10", beach_clouds, 6, 0.6f, sky_mapping::spherical },
-		{ "Batam_20", beach_clouds, 6, 0.6f, sky_mapping::spherical },
-		{ "Boat01", beach_clouds, 8, 0.33f, sky_mapping::spherical },
-		{ "Boat02", beach_clouds, 8, 0.2f, sky_mapping::spherical },
-		// Earth_20 uses the tile in small interior openings. Ly_20's cloud layer is valley fog.
-		{ "Earth_20", beach_clouds, 0, 1.0f, sky_mapping::mesh_uv },
-		{ "Ly_20", "textures_background/nuages_txy_aaa.gf", 0, 1.0f, sky_mapping::mesh_uv },
-		// Not Jail_10 or Jail_20: their lightning cards are drawn to match the storm clouds as authored,
-		// the remapped clouds no longer lined up with them, and both have their own backdrop pass (user, 2026-11-24).
-		{ "Learn_10", forest_clouds, 8, 1.0f, sky_mapping::spherical },
-		{ "Learn_30", beach_clouds, 8, 1.0f, sky_mapping::spherical },
-		{ "Learn_31", beach_clouds, 6, 1.0f, sky_mapping::spherical },
-		{ "Learn_40", forest_clouds, 8, 0.33f, sky_mapping::spherical },
-		{ "Learn_60", forest_clouds, 8, 0.6f, sky_mapping::spherical },
-		{ "Mapmonde", beach_clouds, 8, 0.6f, sky_mapping::spherical },
-		{ "Mine_10", beach_clouds, 8, 1.0f, sky_mapping::spherical },
-		{ "Nave_10", beach_clouds, 6, 1.0f, sky_mapping::spherical },
-		{ "Plum_00", forest_clouds, 8, 1.0f, sky_mapping::spherical, plum_00_skies },
-		{ "Plum_10", forest_clouds, 8, 1.0f, sky_mapping::spherical },
-		{ "Rhop_10", beach_clouds, 8, 0.2f, sky_mapping::spherical },
-		{ "Rodeo_10", beach_clouds, 6, 1.0f, sky_mapping::spherical },
-		{ "Rodeo_60", beach_clouds, 6, 1.0f, sky_mapping::spherical },
-		{ "Rodeo_60", forest_clouds, 8, 1.0f, sky_mapping::spherical },
-		{ "Vulca_20", beach_clouds, 6, 1.0f, sky_mapping::spherical },
-		{ "Water_10", beach_clouds, 8, 1.0f, sky_mapping::spherical },
-		{ "Whale_00", beach_clouds, 6, 1.0f, sky_mapping::spherical },
-		{ "Whale_05", beach_clouds, 6, 1.0f, sky_mapping::spherical },
-		{ "Whale_10", beach_clouds, 6, 1.0f, sky_mapping::spherical },
-		{ "ile_10", forest_clouds, 8, 0.6f, sky_mapping::spherical },
+		// The levels keep their authored skies (user, 2026-12-05): in the game their clouds pan
+		// from left to right across the sky mesh; the spherical mapping (card 174, 995c557) made
+		// them swirl about the viewer like the menu's and changed how the levels look. The
+		// per-level entries and the survey are in that commit and docs/formats/geometry.md.
 	};
 }

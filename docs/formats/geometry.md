@@ -246,6 +246,10 @@ GOG level, inspected with `ortool scene`, `mesh`, and `peek`, and the decoded te
 
 ### PC sky and backdrop survey (card 174)
 
+Since 2026-12-05 only the menu uses the spherical cloud mapping: in the levels the game pans the
+clouds left to right across the sky mesh, and the remapping made them swirl about the viewer, so
+the levels went back to their authored skies (user). The survey below still describes the data.
+
 The installed GOG `Game.dsb` lists 70 levels. Seven use textured sector skies
 (`sector +0x80`, see [lighting.md](lighting.md#sky)). Other levels put distant
 clouds directly on static meshes. A level can use several rows of this table.
