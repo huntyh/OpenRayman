@@ -60,8 +60,10 @@
 #include <bit>
 #include <cctype>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -152,6 +154,66 @@ namespace hang_watch
 
 namespace
 {
+	void save_small_picture(SDL_Surface* full, const fs::path& path, bool shrink);
+
+	// Shift+F10's pictures: the main thread only reads the frame back from the GPU; shrinking it
+	// and writing the file happen here, on a worker, so the game doesn't stall 15 times a second.
+	// If the disk falls behind, pictures are dropped rather than piling up.
+	class picture_saver
+	{
+	public:
+		void add(SDL_Surface* full, fs::path path, bool shrink)
+		{
+			{
+				std::lock_guard guard(m_lock);
+				if(m_queue.size() >= 8)
+				{
+					SDL_DestroySurface(full);
+					return;
+				}
+				m_queue.push_back({ full, std::move(path), shrink });
+			}
+			if(!m_worker.joinable())
+				m_worker = std::thread([this] { run(); });
+			m_wake.notify_one();
+		}
+		~picture_saver()
+		{
+			{
+				std::lock_guard guard(m_lock);
+				m_stopping = true;
+			}
+			m_wake.notify_one();
+			if(m_worker.joinable())
+				m_worker.join();
+		}
+
+	private:
+		void run()
+		{
+			for(;;)
+			{
+				job_t job;
+				{
+					std::unique_lock guard(m_lock);
+					m_wake.wait(guard, [&] { return m_stopping || !m_queue.empty(); });
+					if(m_queue.empty())
+						return; // stopping, and everything queued is written
+					job = std::move(m_queue.front());
+					m_queue.pop_front();
+				}
+				save_small_picture(job.full, job.path, job.shrink);
+				SDL_DestroySurface(job.full);
+			}
+		}
+		std::mutex m_lock;
+		std::condition_variable m_wake;
+		struct job_t { SDL_Surface* full = nullptr; fs::path path; bool shrink = false; };
+		std::deque<job_t> m_queue;
+		bool m_stopping = false;
+		std::thread m_worker;
+	};
+
 	struct texture_ref
 	{
 		const cnt_archive* archive;
@@ -427,6 +489,7 @@ namespace
 			std::unique_ptr<openrayman::game_trace> rayman;
 			bool pictures = false;
 			long last_picture = -1;
+			std::unique_ptr<picture_saver> saver; // made on the first picture, outlives the recording's files
 			bool active() const { return frames.is_open(); }
 		} recording;
 		std::vector<std::pair<std::size_t, std::size_t>> start_states; // --actor-state <node>:<state>
@@ -3506,6 +3569,21 @@ namespace
 			bytes[i] = 255;
 	}
 
+	// A quarter-size copy of a frame read back for Shift+F10 (on the picture worker); a frame the
+	// GPU already shrank is only made opaque and written.
+	void save_small_picture(SDL_Surface* full, const fs::path& path, bool shrink)
+	{
+		SDL_Surface* small = shrink ? SDL_CreateSurface(full->w / 4, full->h / 4, SDL_PIXELFORMAT_RGBA32) : full;
+		if(!small)
+			return;
+		if(shrink)
+			SDL_BlitSurfaceScaled(full, nullptr, small, nullptr, SDL_SCALEMODE_LINEAR);
+		make_capture_opaque(*small);
+		SDL_SaveBMP(small, path.string().c_str());
+		if(shrink)
+			SDL_DestroySurface(small);
+	}
+
 	void toggle_recording(app& a, bool pictures);
 
 	bool draw(app& a)
@@ -3829,16 +3907,13 @@ namespace
 		{
 			// A quarter-size picture every 4 ticks, named by tick, to line up with frames.txt.
 			a.recording.last_picture = a.tick;
-			SDL_Surface* full = a.device->read_rgba8(size);
-			SDL_Surface* small = SDL_CreateSurface(w / 4, h / 4, SDL_PIXELFORMAT_RGBA32);
-			if(full && small)
+			// Vulkan shrinks it on the GPU; OpenGL returns the full frame, shrunk on the worker.
+			if(SDL_Surface* full = a.device->read_rgba8(size, 4))
 			{
-				SDL_BlitSurfaceScaled(full, nullptr, small, nullptr, SDL_SCALEMODE_LINEAR);
-				make_capture_opaque(*small);
-				SDL_SaveBMP(small, (a.recording.folder / std::format("tick{}.bmp", a.tick)).string().c_str());
+				if(!a.recording.saver)
+					a.recording.saver = std::make_unique<picture_saver>();
+				a.recording.saver->add(full, a.recording.folder / std::format("tick{}.bmp", a.tick), full->w > w / 4);
 			}
-			SDL_DestroySurface(full);
-			SDL_DestroySurface(small);
 		}
 		if(a.recording.active())
 		{

@@ -49,7 +49,9 @@ namespace openrayman
 		virtual void resolve_scene() = 0;
 		virtual void clear_frame(float red, float green, float blue) = 0;
 		virtual void clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue) = 0;
-		virtual SDL_Surface* read_rgba8(drawable_extent size) const = 0;
+		// shrink > 1 asks for a smaller picture (size / shrink). A backend may return the full size
+		// instead; Vulkan scales on the GPU so the read stays small (Shift+F10's pictures).
+		virtual SDL_Surface* read_rgba8(drawable_extent size, int shrink = 1) const = 0;
 		virtual void present() const = 0;
 		virtual texture_handle create_texture(rgba8_image base, texture_sampler sampler = {},
 			std::span<const rgba8_image> mips = {}) const = 0;

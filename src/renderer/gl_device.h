@@ -84,7 +84,7 @@ namespace openrayman
 		// Rectangle coordinates start at the bottom left of the drawable.
 		void clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue) override;
 		// Returns a top-down RGBA8 surface owned by the caller, or null on allocation failure.
-		SDL_Surface* read_rgba8(drawable_extent size) const override;
+		SDL_Surface* read_rgba8(drawable_extent size, int shrink = 1) const override;
 		void present() const override;
 
 		// Trilinear sampling generates mipmaps if no explicit levels follow the base image.

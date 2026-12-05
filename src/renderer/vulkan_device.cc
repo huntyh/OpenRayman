@@ -63,7 +63,7 @@ namespace openrayman
 		X(CmdPipelineBarrier) X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdClearAttachments) \
 		X(CmdSetViewport) X(CmdSetScissor) X(CmdBindPipeline) X(CmdBindDescriptorSets) \
 		X(CmdPushConstants) X(CmdBindVertexBuffers) X(CmdBindIndexBuffer) X(CmdDrawIndexed) X(CmdDraw) X(CmdCopyBufferToImage) \
-		X(CmdCopyImageToBuffer) X(CmdCopyImage) \
+		X(CmdCopyImageToBuffer) X(CmdCopyImage) X(CmdBlitImage) \
 		X(CreateQueryPool) X(DestroyQueryPool) X(GetQueryPoolResults) X(CmdResetQueryPool) X(CmdWriteTimestamp)
 		template<class T>
 		T vk_info(VkStructureType type)
@@ -1866,13 +1866,32 @@ namespace openrayman
 			m->clear({{left, top}, {std::uint32_t(right - left), std::uint32_t(bottom - top)}}, red, green, blue);
 	}
 
-	SDL_Surface* vulkan_device::read_rgba8(drawable_extent size) const
+	SDL_Surface* vulkan_device::read_rgba8(drawable_extent size, int shrink) const
 	{
 		// The copy reads the whole image, so the buffer and the surface take the image's size whatever
 		// the caller passed (main.cc passes begin_frame's, which is the same).
 		size.width = decltype(size.width)(m->extent.width);
 		size.height = decltype(size.height)(m->extent.height);
+		// A smaller picture is blitted (linear filter) into a small image first, so only it crosses
+		// to the CPU: reading a whole frame out of host-visible memory took ~60 ms a picture.
+		VkExtent2D small{m->extent.width / std::uint32_t(std::max(shrink, 1)), m->extent.height / std::uint32_t(std::max(shrink, 1))};
+		bool blit = shrink > 1 && small.width >= 1 && small.height >= 1;
+		if(blit)
+		{
+			VkFormatProperties properties{};
+			m->vk.GetPhysicalDeviceFormatProperties(m->physical, m->target_format, &properties);
+			constexpr VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
+				VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+			blit = (properties.optimalTilingFeatures & needed) == needed;
+		}
+		const VkExtent2D full = m->extent;
+		if(blit)
+		{
+			size.width = decltype(size.width)(small.width);
+			size.height = decltype(size.height)(small.height);
+		}
 		auto staging = m->make_buffer(VkDeviceSize(size.width) * size.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+		state::image shrunk{};
 		SDL_Surface* pixels = nullptr;
 		try
 		{
@@ -1884,8 +1903,28 @@ namespace openrayman
 				colour_stage, transfer, colour_access, VK_ACCESS_TRANSFER_READ_BIT);
 			VkBufferImageCopy copy{};
 			copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-			copy.imageExtent = {m->extent.width, m->extent.height, 1};
-			m->vk.CmdCopyImageToBuffer(command, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.handle, 1, &copy);
+			if(blit)
+			{
+				shrunk = m->make_image(m->target_format, small, 1,
+					VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+				m->transition(command, shrunk.handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+					transfer, transfer, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
+				VkImageBlit region{};
+				region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+				region.srcOffsets[1] = {std::int32_t(full.width), std::int32_t(full.height), 1};
+				region.dstOffsets[1] = {std::int32_t(small.width), std::int32_t(small.height), 1};
+				m->vk.CmdBlitImage(command, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shrunk.handle,
+					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, VK_FILTER_LINEAR);
+				m->transition(command, shrunk.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+					transfer, transfer, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+				copy.imageExtent = {small.width, small.height, 1};
+				m->vk.CmdCopyImageToBuffer(command, shrunk.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.handle, 1, &copy);
+			}
+			else
+			{
+				copy.imageExtent = {m->extent.width, m->extent.height, 1};
+				m->vk.CmdCopyImageToBuffer(command, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.handle, 1, &copy);
+			}
 			auto host = vk_info<VkBufferMemoryBarrier>(VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER);
 			host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 			host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -1925,9 +1964,11 @@ namespace openrayman
 		catch(...)
 		{
 			m->release(staging);
+			m->release(shrunk);
 			throw;
 		}
 		m->release(staging);
+		m->release(shrunk);
 		return pixels;
 	}
 

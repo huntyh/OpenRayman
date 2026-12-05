@@ -436,7 +436,7 @@ namespace openrayman
 		glDisable(GL_SCISSOR_TEST);
 	}
 
-	SDL_Surface* gl_device::read_rgba8(drawable_extent size) const
+	SDL_Surface* gl_device::read_rgba8(drawable_extent size, int) const
 	{
 		auto* surface = SDL_CreateSurface(size.width, size.height, SDL_PIXELFORMAT_RGBA32);
 		if(surface)

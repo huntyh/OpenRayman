@@ -30,7 +30,7 @@ namespace openrayman
 		void resolve_scene() override;
 		void clear_frame(float red, float green, float blue) override;
 		void clear_colour_rect(int x, int y, int width, int height, float red, float green, float blue) override;
-		SDL_Surface* read_rgba8(drawable_extent size) const override;
+		SDL_Surface* read_rgba8(drawable_extent size, int shrink = 1) const override;
 		void present() const override;
 		texture_handle create_texture(rgba8_image base, texture_sampler sampler = {},
 			std::span<const rgba8_image> mips = {}) const override;
