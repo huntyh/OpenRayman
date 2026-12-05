@@ -1552,7 +1552,13 @@ namespace openrayman::game
 			const bool idle = still && !(flags & (has_gravity | has_animation_motion | uses_imposed | uses_proposed | 0x20000000))
 				&& (!(endf & 2) || !(flags & (has_inertia | 0x800 | uses_third)))
 				&& !(vm && (vm->supports().contains(super_object) || vm->attachments().contains(super_object)));
-			if(idle && !external_placement && !(endf & 0x1000))
+			// 0x417A80: an actor whose collision set (actor +0x14) has bit 0x10 at +0x42 runs the
+			// tick even while still. Rayman does: a cutscene that moves him with procedures 157/160
+			// (speed zeroed, Bast_20's stairs run) still gets his report written each tick, so the
+			// camera's tracked points follow him (card 215; before, they froze where he started).
+			const std::uint32_t collision_set = m.contains(actor + 0x14, 4) ? m.u32(actor + 0x14) : 0;
+			const bool always_ticks = collision_set && m.contains(collision_set + 0x42, 1) && (m.u8(collision_set + 0x42) & 0x10);
+			if(idle && !external_placement && !(endf & 0x1000) && !always_ticks)
 				return;
 		}
 		auto actor_triangles = vm && (flags & collides) && !basic_sweep_enabled(m, b, flags) ? actor_collision_triangles(*vm, super_object) : std::vector<collision_triangle>{};

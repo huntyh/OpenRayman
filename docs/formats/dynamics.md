@@ -734,3 +734,18 @@ back towards the door (0.03). Ours: stopped at 2.08. Our mechanics keep +0x190 b
 
 Where this came from: own reading of 0x431AD0, 0x43E810, 0x437A80, 0x46C710 and 0x46CA40 in the exe,
 confirmed by the r2live log above.
+
+## Actors that tick while still (card 215, 2026-12-05)
+
+0x431AD0 skips an idle actor's tick (0x437BB0: no speed, no gravity, script or animation motion,
+no inertia or stream in a medium block, no support), except after an outside placement (end 0x80),
+with end 0x1000, or when 0x417A80 says so: bit 0x10 of the byte at +0x42 of the actor's collision set
+(actor +0x14). Rayman has it, so his tick always runs and writes the report the camera's tracked
+points come from (+0x114 speed, +0x14C position). Bast_20's stairs cutscene moves him with script
+procedures that zero his speed; when we skipped his tick there, the camera's tracked point froze
+where the run began and the camera ended up looking 75 degrees down at the floor. The real game
+(r2record `H:2export\liveast20_run`) keeps aiming at him, 29..37 degrees down; ours now
+matches it to a degree.
+
+Where this came from: own reading of 0x431AD0 (the test before its sub-step loop), 0x437BB0 and
+0x417A80; confirmed against the r2record camera log.

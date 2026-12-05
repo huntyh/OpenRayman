@@ -7966,7 +7966,7 @@ TEST_CASE("real data: Bast_20 laser door's mechanic stream shoves Rayman back 2 
 					m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) & ~0x800u);
 		if(tick > 2000 && vm.get_variable(rayman, 78).as_int() == 1)
 			hit = true;
-		if(auto now = game::global_placement(m, rayman))
+		if(auto now = game::global_placement(m, rayman); now && tick >= 2000)
 			farthest = std::max(farthest, now->m[1][3]);
 	}
 	const auto pos = game::global_placement(m, rayman);
@@ -7976,4 +7976,85 @@ TEST_CASE("real data: Bast_20 laser door's mechanic stream shoves Rayman back 2 
 	CHECK(farthest - door_y > 2.0f);  // pushed out of the door's 2-unit reach
 	CHECK(farthest - door_y < 2.6f);  // and no farther: the stream doesn't linger
 	CHECK(pos->m[1][3] > start_y + 0.5f);
+}
+
+TEST_CASE("real data: Bast_20 stairs cutscene camera keeps Rayman in view (card 215)")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_20");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	game::install_exe_reads(vm, *dir);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), m));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor)
+			actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	const bool first_visit = game::start_as_new_game("Bast_20");
+	for(auto bit : game::start_story_bits("Bast_20", first_visit)) vm.set_story_bit(actors, bit);
+	if(first_visit)
+		game::apply_first_visit_hand_over(m, vm, tree, "Bast_20", rayman, header.placements.size() > 1 ? header.placements[1].super_object.address() : 0);
+	game::input keys(m, read_input_actions(files));
+
+	// Rayman walks from past the laser door into the stairs trigger (y -65); the cutscene runs him
+	// down the stairs while the camera settles at (69.78, -64.25, 0.88). The real game (r2record,
+	// 2026-12-05) keeps aiming at him, 29..37 degrees down. Ours used to freeze its tracked point
+	// where he started (his mechanics skipped their tick while scripts moved him), so it ended up
+	// looking 75 degrees down at the floor.
+	float worst = 0;
+	int cutscene_ticks = 0;
+	for(int tick = 0; tick < 2080; ++tick)
+	{
+		if(tick == 2000)
+		{
+			const float at[3] = { 69.68f, -63.6f, -3.83f };
+			const float axes[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }; // facing -Y, down the corridor
+			game::write_transform(m, rayman, at, axes);
+		}
+		keys.set_key(0xC8, tick >= 2005); // Up
+		keys.step();
+		vm.update_activation(actors);
+		game::step(vm, actors);
+		for(auto so : actors)
+			if(vm.active(so))
+				if(std::uint32_t standard = m.u32(vm.actor_of(so) + 4))
+					m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) & ~0x800u);
+		const std::uint32_t camera = vm.camera_motion().super_object;
+		const auto eye = camera ? game::global_placement(m, camera) : std::nullopt;
+		const auto him = game::global_placement(m, rayman);
+		if(tick < 2030 || !eye || !him)
+			continue;
+		cutscene_ticks++;
+		// The view looks along the camera's -Y axis (the game's camera convention).
+		float view[3] = { -eye->m[0][1], -eye->m[1][1], -eye->m[2][1] }, to[3];
+		float length = 0, view_length = 0, dot = 0;
+		for(int k = 0; k < 3; k++)
+		{
+			to[k] = him->m[k][3] - eye->m[k][3];
+			length += to[k] * to[k];
+			view_length += view[k] * view[k];
+		}
+		for(int k = 0; k < 3; k++)
+			dot += to[k] * view[k];
+		const float angle = std::acos(std::clamp(dot / std::sqrt(length * view_length), -1.0f, 1.0f)) * 57.2958f;
+		worst = std::max(worst, angle);
+	}
+	CHECK(cutscene_ticks > 40);
+	CHECK(worst < 15.0f);
 }
