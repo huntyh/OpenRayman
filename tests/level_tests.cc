@@ -7908,7 +7908,7 @@ TEST_CASE("real data: Bast_22 purple Lum grapple swings for over 2 seconds and l
 	CHECK(vm.missing.empty());
 }
 
-TEST_CASE("real data: Bast_20 laser door throws Rayman back off its beam, not through it (card 222)")
+TEST_CASE("real data: Bast_20 laser door's mechanic stream shoves Rayman back 2 units from its beam (card 222)")
 {
 	auto dir = real_game_dir();
 	if(!dir) return;
@@ -7942,10 +7942,13 @@ TEST_CASE("real data: Bast_20 laser door throws Rayman back off its beam, not th
 		game::apply_first_visit_hand_over(m, vm, tree, "Bast_20", rayman, header.placements.size() > 1 ? header.placements[1].super_object.address() : 0);
 
 	// The door (node 8) stands at y -61.94; Rayman is put 0.74 in front of it, on the +y side,
-	// once the level's opening scene is over. Its script sends the hit with a push along its
-	// own axis towards the beam; ours turns it round, so he ends up farther from the beam.
+	// once the level's opening scene is over. After the hit, while his var78 is set, the door
+	// renews a 20 units/s mechanic stream each tick he is within 2 of its plane; the exe uses
+	// the stream up every tick. The real game (r2live, 2026-12-05): hit at 0.86 from the door,
+	// 4 ticks of stream, stopped at 2.2, then a 0.03 slide back towards the door.
 	const float start_y = -61.2f;
 	bool hit = false;
+	float farthest = start_y;
 	for(int tick = 0; tick < 2140; ++tick)
 	{
 		if(tick == 2000)
@@ -7963,9 +7966,14 @@ TEST_CASE("real data: Bast_20 laser door throws Rayman back off its beam, not th
 					m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) & ~0x800u);
 		if(tick > 2000 && vm.get_variable(rayman, 78).as_int() == 1)
 			hit = true;
+		if(auto now = game::global_placement(m, rayman))
+			farthest = std::max(farthest, now->m[1][3]);
 	}
 	const auto pos = game::global_placement(m, rayman);
 	REQUIRE(pos);
 	CHECK(hit);
-	CHECK(pos->m[1][3] > start_y + 0.2f);
+	const float door_y = -61.94f;
+	CHECK(farthest - door_y > 2.0f);  // pushed out of the door's 2-unit reach
+	CHECK(farthest - door_y < 2.6f);  // and no farther: the stream doesn't linger
+	CHECK(pos->m[1][3] > start_y + 0.5f);
 }

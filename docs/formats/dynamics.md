@@ -713,3 +713,24 @@ normalized radial vector separately in `sweep_hit::outward` for the `0x43FF20` e
 and prefers a face hit over an edge hit at the same fraction. The respawned barrel now clears the
 wall and settles on the chute floor at `(145.50, -37.64, 3.62)`, matching the initial barrel's
 resting height (`3.62`). No executable code or game assets were copied.
+
+## Mechanic streams (card 222, 2026-12-05)
+
+An outside push a script lays on an actor: dynamics flag 0x800 (+8, procedure 260), priority +0x160
+(procedure 275), factor +0x164 (277, 1.0 by default, 0x435AC0) and a world speed +0x184 (276 sets, 278
+adds). In each sub-step of 0x431AD0, priority 0.0 adds speed × factor × dt × +0x174 to the target
+position (+0xD4) before inertia; priority 1.0 adds speed × factor × dt after the pivot step (0x43E870 /
+0x43E900), before the speed limit (0x43E810 -> 0x437A80; constants 0x49C6F4 = 0, 0x49C6EC = 1). The
+speed the scripts read back (0x436A30: (+0xD4 - +0x7C) / dt) includes it. At the end of the tick a
+medium or complex block (end flag 2) clears +0x184..+0x18C, and +0x190..+0x198 too, so a stream lasts
+only while a script renews it every tick; the flag stays on. A state's mechanics rewrite the flag
+(0x435B80 copies mechanics bit 0x2000 to 0x800).
+
+The pirate laser doors (Bast_20 node 8, Bast_22 node 41) use one: while Rayman's var78 says he is being
+hit and he is within 2 of the door's plane, they renew priority 1, factor 1, speed = the door's -Y axis ×
+-20 × his side. The real game (r2live `H:2export\live\laser_door.txt`): hit 0.86 from the door, then
+4 ticks at 20 units/s, stopped at 2.2 with flag 0x800 still set, then the hit state's 1 unit/s slide
+back towards the door (0.03). Ours: stopped at 2.08. Our mechanics keep +0x190 between ticks for now.
+
+Where this came from: own reading of 0x431AD0, 0x43E810, 0x437A80, 0x46C710 and 0x46CA40 in the exe,
+confirmed by the r2live log above.

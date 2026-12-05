@@ -1659,6 +1659,13 @@ namespace openrayman::game
 			return vec{ target[0] - current[0], target[1] - current[1], target[2] - current[2] };
 		};
 
+		auto stream_at = [&](float priority) {
+			return medium_block && (flags & 0x800) && m.f32(b + 0x160) == priority;
+		};
+		auto stream_move = [&](bool scaled) {
+			float k = m.f32(b + 0x164) * dt * (scaled ? m.f32(b + 0x174) : 1.0f);
+			return vmul(read_vec(m, b + 0x184), k);
+		};
 		auto add_speed = [&](std::uint32_t at, std::uint32_t x_bit, std::uint32_t world_axes) {
 			vec v = read_vec(m, b + at);
 			bool local = !(flags & world_axes);
@@ -1680,6 +1687,14 @@ namespace openrayman::game
 		}
 		if(flags & uses_proposed)
 			add_speed(base::proposed, 0x100000, 0x8000);
+		// The mechanic stream (flag 0x800; procedures 275..277 and 260, 0x431AD0 -> 0x43E810 ->
+		// 0x437A80): an outside push of world speed +0x184 x factor +0x164, units per second. Its
+		// priority +0x160 picks when: 0 adds it here, before inertia, also scaled by +0x174; 1
+		// after the pivot step, just before the speed limit. Either way collision still applies.
+		// The pirate laser doors shove a blinking Rayman away from the beam with one (card 222).
+		// A state's mechanics rewrite flag 0x800 (install_mechanics), so a state change ends it.
+		if(stream_at(0.0f))
+			set_move(vadd(move(), stream_move(true)));
 		// Inertia (0x43DF70 -> 0x43DDA0): per axis in the actor's own axes, the move keeps the share
 		// f of last tick's (speed x dt) and takes the rest from the one asked for. The state's
 		// factors (+0x154..) become f = 1 - (1 - k)^4 (0x4370A0; its frame-time correction is for
@@ -1742,6 +1757,8 @@ namespace openrayman::game
 		if(flags & uses_third)
 			add_speed(base::third, 0x800000, 0x10000);
 		target = vadd(target, pivot_move);
+		if(stream_at(1.0f))
+			target = vadd(target, stream_move(false));
 		// The per-axis speed limit (0x43EAC0), in the actor's own axes: the move is turned into them,
 		// each component clipped, and turned back.
 		if(flags & has_limit)
@@ -2328,6 +2345,12 @@ namespace openrayman::game
 		if(medium_block)
 			write_vec(m, b + 0x1B4, vadd(carried, (m.u32(b + base::end_flags) & 2) ? pivot_move : vec{}));
 		write_vec(m, b + base::speed, speed);
+		// 0x431AD0's end: a medium block's stream speed (+0x184) is used up every tick, so a stream
+		// lasts only while a script renews it (the real game's laser door: 4 ticks of 20 units/s,
+		// then Rayman stops 2.2 from the beam with flag 0x800 still on). The exe clears +0x190 there
+		// too; ours keeps that one for now.
+		if(medium_block)
+			write_vec(m, b + 0x184, vec{});
 		write_vec(m, t + 4, target);
 		write_vec(m, b + base::previous_position, target);
 		// 0x431AD0: dynamics also records target position and movement for the camera's tracked

@@ -2125,9 +2125,10 @@ plane whichever side Rayman is on. Rayman's hit reaction (behaviour 39, then 18)
 and slides along `var69`, so he slides into the beam. While his var78 says he is being hit, the
 rule's other branch sets his mechanic stream instead: procedures 275 (priority, dynamics +0x160),
 277 (factor, +0x164), 276 (speed, +0x184, here the door's -Y × -20 × the side, away from the
-plane) and 260 (dynamics flag 0x800). Our mechanics don't apply streams yet. We turn the
-event's push round (docs/IMPROVEMENTS.md). Where this came from: own analysis of the scripts
-(`ortool brain`), function 5 checked in the exe, the hit traced in an F10 recording.
+plane) and 260 (dynamics flag 0x800). That stream is what knocks him back in the real game (4 ticks
+at 20 units/s, to 2.2 from the door; docs/formats/dynamics.md), so the event's push toward the beam
+only adds a short slide back afterwards. Where this came from: own analysis of the scripts
+(`ortool brain`), function 5 checked in the exe, the hit traced in an F10 recording and an r2live log.
 
 ### Animated part handlers in the PC scripts
 
