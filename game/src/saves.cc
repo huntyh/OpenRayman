@@ -57,7 +57,16 @@ namespace openrayman::game
 		executable.resize(n);
 		auto directory = std::filesystem::path(executable).parent_path();
 #else
-		auto directory = std::filesystem::canonical("/proc/self/exe").parent_path();
+		// Read once: Linux lets a rebuild replace the running program, after which /proc/self/exe
+		// names a deleted file ("... (deleted)") and canonical() throws, which stopped the scripts
+		// at the first save (Jail_20's chute end on the BC-250, 2026-12-06).
+		static const std::filesystem::path directory = [] {
+			std::error_code error;
+			std::string link = std::filesystem::read_symlink("/proc/self/exe", error).string();
+			constexpr std::string_view deleted = " (deleted)";
+			if(link.ends_with(deleted)) link.resize(link.size() - deleted.size());
+			return std::filesystem::path(link).parent_path();
+		}();
 #endif
 		if(std::filesystem::exists(directory / "portable.txt")) return directory / "SaveGame";
 #ifdef _WIN32
