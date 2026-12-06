@@ -419,6 +419,17 @@ namespace
 		// The game's camera actor (the placed Fix actor with a camera part). Until the game's camera
 		// runs (milestone 3c) it stands where ours is, for the scripts that work around it.
 		std::uint32_t camera_super_object = 0;
+		// Visual improvements: a cutscene's stand-in kept off screen until the camera cuts to it
+		// (stand_in_hold_tick). Per actors.actors entry: drawn last tick, where it stood last tick.
+		struct stand_in_hold_state
+		{
+			std::vector<char> was_visible;
+			std::vector<std::optional<glm::vec3>> last_place;
+			std::vector<char> held;          // kept hidden this tick
+			std::uint32_t camera_custom = 0; // the camera actor's custom bits last tick
+			long picture_until = -1;         // the picture stays as it is through this tick
+			long kept_off_tick = -100;       // the last tick an actor was kept hidden
+		} stand_in;
 		std::ofstream camera_log; // --camera-log: one row per gameplay tick
 		std::optional<glm::vec3> camera_log_previous;
 		std::vector<std::uint32_t> actor_at;     // per actors.actors entry: its actor in live memory
@@ -1041,6 +1052,7 @@ namespace
 	float smooth_motion_alpha(const app& a);
 	void reset_smooth_motion(app& a);
 	void snapshot_tick_placements(app& a, bool force_snap);
+	void stand_in_hold_tick(app& a);
 	void snap_actor_snapshot(app& a, std::uint32_t super_object);
 
 	// Opens a pad SDL just announced, gives it the first free game pad number, and closes it when
@@ -1819,6 +1831,7 @@ namespace
 			if(!skipping && !a.silent_run)
 			{
 				snapshot_tick_placements(a, false);
+				stand_in_hold_tick(a);
 				if(placed_main && a.vm->main_actor())
 					snap_actor_snapshot(a, a.vm->main_actor());
 			}
@@ -2070,6 +2083,75 @@ namespace
 			}
 	}
 
+	// Visual improvements: cutscene stand-ins appear only with the cut. A cutscene director (Jail_20's
+	// chute end, nodes 3/8) puts its Rayman stand-in where Rayman is and shows it, and only a tick
+	// later tells the camera actor to switch (custom bit); the camera cuts the tick after that. The
+	// original shows the stand-in beside Rayman for a frame or two before the cut (user, 2026-12-06).
+	// An actor that comes on screen somewhere other than where it last stood is kept off for that
+	// tick; if the camera's custom bits change while one is kept off, the picture holds (Rayman
+	// still in it, no stand-in) until the camera cuts, for at most a few ticks.
+	void stand_in_hold_tick(app& a)
+	{
+		auto& s = a.stand_in;
+		const std::size_t n = std::min(a.actors.actors.size(), a.super_object_at.size());
+		s.was_visible.resize(n, 0);
+		s.last_place.resize(n);
+		s.held.assign(n, 0);
+		const bool on = a.vm && a.live && a.scripts && a.playing && a.options.visual_improvements;
+		std::uint32_t camera_custom = 0;
+		if(on && a.camera_super_object)
+			if(const std::uint32_t actor = a.vm->actor_of(a.camera_super_object))
+				if(const std::uint32_t standard = a.live->u32(actor + 4))
+					camera_custom = a.live->u32(standard + 0x24);
+		const bool camera_changed = camera_custom != s.camera_custom;
+		s.camera_custom = camera_custom;
+		const bool cut = on && a.vm->camera_motion().cut_this_tick;
+		const bool was_holding = s.picture_until >= a.tick;
+		if(cut || !on)
+			s.picture_until = -1;
+		const bool holding_picture = s.picture_until >= a.tick;
+		bool appeared = false;
+		for(std::size_t i = 0; i < n; ++i)
+		{
+			const std::uint32_t so = a.super_object_at[i];
+			const bool visible = on && so && !hidden(a, so);
+			std::optional<glm::vec3> place;
+			if(on && so)
+				if(auto placed = openrayman::game::global_placement(*a.live, so))
+					place = glm::vec3(placed->m[0][3], placed->m[1][3], placed->m[2][3]);
+			if(visible && !s.was_visible[i] && !cut && so != a.vm->main_actor() &&
+				place && s.last_place[i] && glm::distance(*place, *s.last_place[i]) > 2.0f)
+			{
+				s.held[i] = 1;
+				appeared = true;
+				SDL_Log("Tick %ld: node %u came on screen away from where it stood; kept off this tick", a.tick, unsigned(a.actors.actors[i].node));
+			}
+			s.was_visible[i] = visible;
+			s.last_place[i] = place;
+		}
+		if(appeared)
+			s.kept_off_tick = a.tick;
+		// Kept off this tick or the last and the camera is being switched now: hold until the cut,
+		// or at most 6 ticks if none comes.
+		if(on && !cut && !holding_picture && camera_changed && s.kept_off_tick >= a.tick - 1)
+		{
+			s.picture_until = a.tick + 6;
+			SDL_Log("Tick %ld: the camera is switching; the picture holds until it cuts", a.tick);
+		}
+		if(cut && was_holding)
+			SDL_Log("Tick %ld: the camera cut; the picture moves on", a.tick);
+	}
+
+	bool stand_in_held(const app& a, std::size_t i)
+	{
+		return i < a.stand_in.held.size() && a.stand_in.held[i];
+	}
+
+	bool picture_held(const app& a)
+	{
+		return a.stand_in.picture_until >= a.tick;
+	}
+
 	void snapshot_tick_placements(app& a, bool force_snap)
 	{
 		if(!a.vm || !a.live)
@@ -2315,9 +2397,9 @@ namespace
 		{
 			actor_set::entry& actor = a.actors.actors[i];
 			// Taken out of the world by its scripts.
-			if(a.vm && a.scripts && i < a.super_object_at.size() && hidden(a, a.super_object_at[i]))
+			if(a.vm && a.scripts && i < a.super_object_at.size() && (hidden(a, a.super_object_at[i]) || stand_in_held(a, i)))
 			{
-				trace_actor(i, "hidden", 0, 0);
+				trace_actor(i, stand_in_held(a, i) ? "held" : "hidden", 0, 0);
 				a.loop_watches.erase(i); // what it showed before is stale once it shows again (card 97)
 				continue;
 			}
@@ -2517,7 +2599,7 @@ namespace
 		for(std::size_t i = 0; i < a.actors.actors.size(); i++)
 		{
 			const actor_set::entry& actor = a.actors.actors[i];
-			if(a.vm && a.scripts && i < a.super_object_at.size() && hidden(a, a.super_object_at[i]))
+			if(a.vm && a.scripts && i < a.super_object_at.size() && (hidden(a, a.super_object_at[i]) || stand_in_held(a, i)))
 				continue;
 			// Actors with nothing to show (set up by scripts later) don't get a shadow yet either.
 			bool visible = std::ranges::any_of(actor.meshes, [](const auto& mesh) { return mesh.has_value(); });
@@ -4961,8 +5043,11 @@ try
 				a.sound_held = hold;
 			}
 		}
-		game::profiler::scope timed(game::profiler::zone::posing);
-		update_actors(a);
+		if(!picture_held(a))
+		{
+			game::profiler::scope timed(game::profiler::zone::posing);
+			update_actors(a);
+		}
 	}
 
 	// Keep the music clock in the title ticking.
@@ -4972,6 +5057,12 @@ try
 		update_title(a);
 	}
 
+	// A cutscene's stand-in waits for the camera's cut (stand_in_hold_tick): the last picture stays.
+	if(picture_held(a) && !a.screenshot)
+	{
+		SDL_Delay(1);
+		return SDL_APP_CONTINUE;
+	}
 	if(!draw(a))
 	{
 		SDL_Delay(16);
