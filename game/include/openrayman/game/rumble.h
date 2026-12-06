@@ -8,7 +8,7 @@ namespace openrayman::game
 {
 	class interpreter;
 
-	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, bounce, thud, explosion, grab, swing };
+	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, bounce, thud, explosion, grab, swing, barrel_catch };
 	struct rumble_effect { std::uint16_t low, high; std::uint32_t milliseconds; };
 	rumble_effect scaled_rumble(rumble_moment moment, int strength, float intensity = 1.0f);
 	int rumble_priority(rumble_moment moment);
@@ -16,6 +16,9 @@ namespace openrayman::game
 	// Learn_10 measured 15.83 for a tap, 19.19 for a held jump and 31.18 for a 12-unit drop.
 	inline constexpr float landing_threshold = 22.0f; // units/second downward
 	float landing_intensity(float downward_speed);
+
+	// Fix Rayman's catch of a thrown-up barrel (state 152 plays it).
+	inline constexpr std::uint16_t catch_animation = 134;
 
 	struct rumble_sample
 	{
@@ -26,6 +29,7 @@ namespace openrayman::game
 		float scale = 1.0f; // Rayman's size: portals shrink him to take him in, grow him to let him out
 		bool grabbing = false; // Fix Rayman hangs from a purple Lum (behaviour 7)
 		float position[3] = {}; // where Rayman is (his global transform), for the swing's rhythm
+		bool catching = false; // Fix Rayman catches what he threw up (state 152, animation 134)
 	};
 
 	// A slide pulses lightly at this interval instead of buzzing the whole way (user, 2026-11-28:

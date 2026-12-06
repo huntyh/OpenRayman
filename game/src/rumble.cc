@@ -32,6 +32,7 @@ namespace openrayman::game
 			// (user, 2026-12-03: wanted rumble for grappling; the swing itself plays no sound).
 			preset{{30000, 24000, 160}, 2},
 			preset{{24000, 14000, 120}, 0}, // swing: a soft pulse at each arc's bottom; anything else wins
+			preset{{20000, 12000, 100}, 1}, // catch: a tiny tap as a thrown-up barrel lands in his hands (user, 2026-12-06)
 		};
 
 		struct cue { std::string_view level; int node; std::uint32_t event; rumble_moment moment; };
@@ -194,7 +195,15 @@ namespace openrayman::game
 		// Behaviour 7 of the Fix model is the purple Lum hang (card #217): the grapple shot puts him in it
 		// as it catches the Lum, and he leaves it when he lets go.
 		const bool grabbing = behaviours && m.contains(list + 4) && m.u8(list + 4) > 7 && current == behaviours + 7 * 0xC;
+		// Catching a thrown-up barrel or keg: Fix Rayman's state 152, the only one playing animation 134
+		// (Fix animations come first in every bank, so the index holds in every level). It starts with
+		// PAFAIR.WAV and his Ry_Tomb2 grunt, tick 26448 of the user's Bast_22 recording (2026-12-06).
+		const auto data = field(actor, 0);
+		const auto state = field(data, 4);
+		const auto animation = field(state, 4);
+		const bool catching = animation && m.contains(animation + 0x18, 2) && m.read<std::uint16_t>(animation + 0x18) == catch_animation;
 		rumble_sample sample{health, death_behaviour || direct_return, vm.get_variable(world, 46).as_int(), vm.get_variable(world, 5).as_int(), sliding, scale, grabbing};
+		sample.catching = catching;
 		// The transform's position follows its type word (docs/FORMATS.md: transform 0x58 bytes).
 		if(const auto t = word(rayman ? rayman + 0x24 : 0); t && m.contains(t + 4, 12))
 			for(int axis = 0; axis < 3; axis++)
@@ -245,6 +254,9 @@ namespace openrayman::game
 			return rumble_event{rumble_moment::portal};
 		if(!before.grabbing && after.grabbing)
 			return rumble_event{rumble_moment::grab};
+		// A tiny tap as the barrel lands back in his hands (user, 2026-12-06).
+		if(!before.catching && after.catching)
+			return rumble_event{rumble_moment::barrel_catch};
 		if(const float intensity = landing_intensity(landing_speed); intensity > 0)
 			return rumble_event{rumble_moment::landing, intensity};
 		return std::nullopt;

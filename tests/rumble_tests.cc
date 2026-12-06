@@ -235,3 +235,17 @@ TEST_CASE("The purple Lum swing pulses softly at the bottom of each arc, harder 
 	CHECK_FALSE(slow.started);
 	CHECK(rumble_priority(rumble_moment::swing) < rumble_priority(rumble_moment::grab));
 }
+
+TEST_CASE("catching a thrown-up barrel taps once")
+{
+	using namespace openrayman::game;
+	rumble_sample holding{}; holding.health = 10;
+	rumble_sample caught = holding; caught.catching = true;
+	auto e = detect_rumble(holding, caught, 0);
+	REQUIRE(e);
+	CHECK(e->moment == rumble_moment::barrel_catch);
+	CHECK_FALSE(detect_rumble(caught, caught, 0)); // only as the catch starts
+	CHECK(rumble_priority(rumble_moment::barrel_catch) < rumble_priority(rumble_moment::hit));
+	const auto tap = scaled_rumble(rumble_moment::barrel_catch, 10, 1);
+	CHECK(tap.milliseconds <= 120);
+}
