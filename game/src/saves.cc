@@ -399,9 +399,28 @@ namespace openrayman::game
 		if(session.saving_ticks) --session.saving_ticks;
 		if(session.confirmation && !session.confirmation_submitted)
 		{
-			if((left && !session.left_down) || (right && !session.right_down)) session.confirmation_choice = !session.confirmation_choice;
-			if(escape && !session.escape_down) session.confirmation_answer = false;
-			else if(enter && !session.enter_down) session.confirmation_answer = session.confirmation_choice;
+			if(session.confirmation_kind == 8)
+			{
+				// Yes, No, Cancel (user, 2026-12-06): one question instead of "save?" then "abandon?".
+				int at = session.confirmation_cancel ? 2 : session.confirmation_choice ? 0 : 1;
+				if(left && !session.left_down) at = (at + 2) % 3;
+				if(right && !session.right_down) at = (at + 1) % 3;
+				session.confirmation_choice = at == 0;
+				session.confirmation_cancel = at == 2;
+				// Esc cancels; before, it answered "don't save" and the game was abandoned unsaved.
+				if((escape && !session.escape_down) || (enter && !session.enter_down && session.confirmation_cancel))
+				{
+					session.confirmation_cancelled = true;
+					session.confirmation_answer = false;
+				}
+				else if(enter && !session.enter_down) session.confirmation_answer = session.confirmation_choice;
+			}
+			else
+			{
+				if((left && !session.left_down) || (right && !session.right_down)) session.confirmation_choice = !session.confirmation_choice;
+				if(escape && !session.escape_down) session.confirmation_answer = false;
+				else if(enter && !session.enter_down) session.confirmation_answer = session.confirmation_choice;
+			}
 		}
 		else if(session.explaining)
 		{
@@ -445,15 +464,18 @@ namespace openrayman::game
 			slots.set(1, 500, 360, "/C:" + tr(ui_key::exists), 255, 13);
 			slots.set(4, 500, 440, "/C:" + tr(ui_key::overwrite_question), 255, 12);
 		} else {
-			auto title = tr(kind == 3 ? ui_key::load_question : kind == 4 ? ui_key::delete_question : kind == 8 ? ui_key::save_abandon_question : kind == 6 && session.confirmation_save ? ui_key::save_question : kind == 5 || kind == 7 ? ui_key::abandon_question : ui_key::quit_question);
+			auto title = tr(kind == 3 ? ui_key::load_question : kind == 4 ? ui_key::delete_question : kind == 8 || kind == 9 ? ui_key::save_abandon_question : kind == 6 && session.confirmation_save ? ui_key::save_question : kind == 5 || kind == 7 ? ui_key::abandon_question : ui_key::quit_question);
 			slots.set(0, 500, 360, "/C:" + title, 255, 13);
 		}
-		slots.set(2, 390, 580, tr(ui_key::yes), 255, 14);
-		slots.set(3, 560, 580, tr(ui_key::no), 255, 14);
-		for(int i = 2; i < 4; ++i) {
-			const bool selected = (i == 2) == session.confirmation_choice;
-			slots.set_field(i, 7, selected ? 3.0f : 1.0f);
-			slots.set_field(i, 1, selected ? 1.0f : 0.0f);
+		const bool three = kind == 8 || kind == 9;
+		slots.set(2, three ? 330 : 390, 580, tr(ui_key::yes), 255, 14);
+		slots.set(3, three ? 480 : 560, 580, tr(ui_key::no), 255, 14);
+		if(three) slots.set(5, 650, 580, tr(ui_key::cancel), 255, 14);
+		for(int i : {2, 3, 5}) {
+			if(i == 5 && !three) continue;
+			const int at = three && session.confirmation_cancel ? 5 : session.confirmation_choice ? 2 : 3;
+			slots.set_field(i, 7, i == at ? 3.0f : 1.0f);
+			slots.set_field(i, 1, i == at ? 1.0f : 0.0f);
 		}
 		return slots;
 	}
@@ -545,6 +567,12 @@ namespace openrayman::game
 					session->confirmation_behaviour = current_behaviour(actor);
 					session->confirmation_answer.reset(); session->confirmation_actor = actor;
 					session->confirmation_kind = vm.paused() ? (session->slot ? 8 : 7) : vm.get_variable(actor, 55).as_int();
+					session->confirmation_cancel = false; session->confirmation_cancelled = false;
+					// The Menu's var40 says a game is in progress (set as one starts) and makes Quit ask
+					// "save before quitting?". After Abandon nothing is loaded any more: plain "Quit?",
+					// and the script then quits without saving (user, 2026-12-06).
+					if(!vm.paused() && !session->slot && vm.get_variable(actor, 40).as_int() != 0)
+						vm.set_variable(actor, 40, value::integer(0));
 					session->confirmation_save = !vm.paused() && vm.get_variable(actor, 40).as_int() != 0;
 					session->confirmation_variable = vm.paused() ? 77 : 41;
 					vm.set_variable(actor, unsigned(session->confirmation_variable), value::integer(0));
@@ -600,6 +628,13 @@ namespace openrayman::game
 			}
 			if(session->confirmation && actor == session->confirmation_actor) {
 				if(session->confirmation_kind == 8 && session->confirmation_answer.has_value()) {
+					if(session->confirmation_cancelled) {
+						// Cancel: answer the pause menu's own question with No (stay in the game).
+						session->confirmation_cancelled = false;
+						session->confirmation_kind = 9;
+						session->confirmation_answer = false;
+						return false;
+					}
 					const bool save = *session->confirmation_answer;
 					session->confirmation_answer.reset();
 					// Menu's save-before-quit script updates the slot's completion first.
@@ -614,14 +649,16 @@ namespace openrayman::game
 								count += (words[(bit - 1) / 32] >> ((bit - 1) % 32)) & 1u;
 						session->completion = std::min(count, 1000u);
 					}
+					// Yes (saved) or No: abandon at once, no second "abandon the game?" (kind 9 answers the
+					// script's question with Yes on the next check).
 					if(!save || save_game(90, session->slot, actor)) {
-						session->confirmation_kind = 7;
-						session->confirmation_choice = false;
+						session->confirmation_kind = 9;
+						session->confirmation_answer = true;
 					} else session->completion = old_completion;
 					return false;
 				}
 				if(!session->confirmation_submitted && condition == 45 && action == confirm_action && session->confirmation_answer.has_value()) {
-					if(session->confirmation_kind == 7 && *session->confirmation_answer) {
+					if((session->confirmation_kind == 7 || session->confirmation_kind == 9) && *session->confirmation_answer) {
 						session->slot = 0; session->settings_slot = 0; session->autosave.reset();
 						session->levels.clear();
 					}

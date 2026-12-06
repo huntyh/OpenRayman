@@ -58,10 +58,13 @@ renderer environment overrides still apply.
 | Cameras riding an animation part | Function 210 (a part's world position) reads the part at the whole frame the animation has reached, so a camera tied to it moves only when a new frame comes: in Jail_20 the camera following Globox down the chute (animation 354, about half a frame per tick) moved on 2 of every 3 or 4 ticks and stuttered | Our fallback poses the part at the in-between frame (elapsed ms x rate, the same frame the renderer draws), so the camera moves every tick. Held last frames stay whole | 3c |
 ## The scripts
 
-Abandoning a loaded game asks whether to save first, then asks for confirmation.
-Escape answers No on either prompt. Confirming abandonment clears the active slot,
-so quitting from the resulting main menu asks only for quit confirmation. The save
-choice stays explicit even when autosave is enabled (user request, 2026-11-18).
+Abandoning a loaded game asks one question, "Save before abandoning?", with Yes (save, then
+abandon), No (abandon without saving) and Cancel (back to the pause menu); Escape is Cancel
+(user, 2026-12-06; before, a second "abandon?" followed and Escape on the first meant "don't
+save"). Without a save slot it asks "Abandon the current game?" (Yes/No). Abandoning clears the
+active slot, and the Menu script's "game in progress" flag (var40) is cleared before its Quit
+question, so quitting from the main menu then asks only "Quit?" (it used to offer to save the
+abandoned game). The save choice stays explicit even when autosave is enabled (user request, 2026-11-18).
 
 In the main menu's script-driven sub-pages, Escape (including right-click, Android Back and
 OpenRayman's Back row) follows the page's Backspace action to its parent. The original menu

@@ -9,7 +9,7 @@ namespace openrayman::game
 	enum class ui_key { sound, display, game, back, music, effects, fullscreen, display_mode,
 		vsync, fps, loading, language, autosave, visual_improvements, cutscene_skip, rumble, rumble_strength, antialiasing, renderer, graphics, options, sound_title, display_title, game_title, graphics_title,
 		windowed, borderless, exclusive, desktop, on, strict, off, no_save, save_error, display_error,
-		yes, no, exists, load_question, delete_question, save_question, save_abandon_question, abandon_question, quit_question,
+		yes, no, cancel, exists, load_question, delete_question, save_question, save_abandon_question, abandon_question, quit_question,
 		overwrite_question, autosave_question, lum_hint, saving_hint, power_hint, continue_hint, saving,
 		name_hint, english_name, french_name, spanish_name, italian_name, german_name, skip_prompt, restart_to_apply,
 		name_title, name_pad_hint, name_letters, name_accents, name_space, name_delete, name_done, count };

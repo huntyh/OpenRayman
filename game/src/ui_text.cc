@@ -42,6 +42,7 @@ namespace openrayman::game
 			{{"Display change failed", "Échec de l'affichage", "Anzeigefehler", "Error de pantalla", "Errore schermo"}},
 			{{"Yes", "Oui", "Ja", "Sí", "Sì"}},
 			{{"No", "Non", "Nein", "No", "No"}},
+			{{"Cancel", "Annuler", "Abbrechen", "Cancelar", "Annulla"}},
 			{{"Already exists.", "Existe déjà.", "Ist schon vorhanden.", "Ya existe.", "Esiste già."}},
 			{{"Load this saved game?", "Charger cette partie?", "Dieses Spiel laden?", "¿Cargar esta partida?", "Caricare questa partita?"}},
 			{{"Delete this saved game?", "Effacer cette partie?", "Dieses Spiel löschen?", "¿Borrar esta partida?", "Eliminare questa partita?"}},

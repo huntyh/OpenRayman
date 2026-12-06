@@ -28,6 +28,8 @@ namespace openrayman::game
 		bool confirmation_save = false, confirmation_submitted = false;
 		std::uint32_t confirmation_behaviour = 0;
 		bool confirmation = false, confirmation_choice = false, escape_down = false;
+		// Kind 8 (save before abandoning) has a third answer: the cursor on Cancel, and Cancel chosen.
+		bool confirmation_cancel = false, confirmation_cancelled = false;
 		std::string confirmation_name;
 		std::optional<bool> confirmation_answer;
 		std::uint32_t confirmation_actor = 0;

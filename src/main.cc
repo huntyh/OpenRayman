@@ -739,7 +739,7 @@ namespace
 			const auto& slot = slots.at(i);
 			if(!slot.used || !slot.alpha || slot.text.empty()) continue;
 			bool values = false;
-			if(a.saves->confirmation || a.saves->question) { if(i != 2 && i != 3) continue; }
+			if(a.saves->confirmation || a.saves->question) { if(i != 2 && i != 3 && !(i == 5 && a.saves->confirmation)) continue; }
 			else if(a.saves->explaining) { if(i != 2) continue; }
 			else if(naming) { if(i < game::menu_name_editor::first_key_slot) continue; }
 			else if(a.options_ui.active) {
@@ -769,7 +769,9 @@ namespace
 		bool changed = false;
 		if(a.saves->confirmation) {
 			if(a.saves->confirmation_submitted) return;
-			bool choice = target.entry == 2; changed = choice != a.saves->confirmation_choice; a.saves->confirmation_choice = choice;
+			bool choice = target.entry == 2, cancel = target.entry == 5;
+			changed = choice != a.saves->confirmation_choice || cancel != a.saves->confirmation_cancel;
+			a.saves->confirmation_choice = choice; a.saves->confirmation_cancel = cancel;
 		}
 		else if(a.saves->question) {
 			bool choice = target.entry == 2; changed = choice != a.saves->choice; a.saves->choice = choice;
@@ -1597,12 +1599,13 @@ namespace
 					feed_pad(a, p);
 				a.input->step();
 				const bool was_choice = a.saves->confirmation ? a.saves->confirmation_choice : a.saves->choice;
+				const bool was_cancel = a.saves->confirmation_cancel;
 				const bool prompt = a.saves->confirmation || a.saves->question || a.saves->explaining;
 				const auto menu = read_menu_input(a);
 				const bool answered = prompt && ((menu.confirm && !a.saves->enter_down) || (menu.back && !a.saves->escape_down));
 				openrayman::game::update_save_ui(*a.saves, openrayman::game::save_root(), menu.left || ((a.saves->confirmation || a.saves->question) && menu.up),
 					menu.right || ((a.saves->confirmation || a.saves->question) && menu.down), menu.confirm, menu.back);
-				if(prompt && was_choice != (a.saves->confirmation ? a.saves->confirmation_choice : a.saves->choice)) a.vm->play_sound(game::menu_move_sound, 0, 119, -1);
+				if(prompt && (was_choice != (a.saves->confirmation ? a.saves->confirmation_choice : a.saves->choice) || was_cancel != a.saves->confirmation_cancel)) a.vm->play_sound(game::menu_move_sound, 0, 119, -1);
 				if(answered && !a.saves->confirmation) a.vm->play_sound(game::menu_confirm_sound, 0, 119, -1);
 			}
 			a.tick++;
@@ -1626,7 +1629,8 @@ namespace
 			// Our Yes/No question: the butterfly (or the pause Lum) perches on the selected answer.
 			if(a.saves->confirmation && a.saves->confirmation_actor)
 			{
-				const auto [x, y] = game::menu_perch(game::confirmation_slots(*a.saves, a.vm->language), a.saves->confirmation_choice ? 2 : 3);
+				const auto [x, y] = game::menu_perch(game::confirmation_slots(*a.saves, a.vm->language),
+					a.saves->confirmation_cancel ? 5 : a.saves->confirmation_choice ? 2 : 3);
 				const bool paused = a.vm->paused();
 				a.vm->set_variable(a.saves->confirmation_actor, paused ? 46u : 53u, game::value::integer(x));
 				a.vm->set_variable(a.saves->confirmation_actor, paused ? 47u : 54u, game::value::integer(y));
