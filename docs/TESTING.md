@@ -151,7 +151,8 @@ Drawn frozen in the first frame of their current animation. Near the start of Th
       `--level Learn_10 --camera 17.0,344.4,13.5,137.8,5.2`
 
 If you find a spot that looks wrong, press **P**: it copies the position as `--level ... --camera ...`
-to the clipboard, ready to paste into a report. **F2** switches the edge fix off and on, to see
+to the clipboard, ready to paste into a report (it also saves a picture and lists both in
+`screenshots/captures.txt` beside the program). **F2** switches the edge fix off and on, to see
 whether a line comes from it.
 
 ## Round 4: animations

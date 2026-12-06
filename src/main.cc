@@ -4653,7 +4653,17 @@ try
 							text += "\n" + a.snapshot->string();
 						}
 						SDL_SetClipboardText(text.c_str());
-						SDL_Log("Camera: %s (copied to the clipboard)", text.c_str());
+						// Also kept in screenshots/captures.txt, for machines where the clipboard is out
+						// of reach (a handheld or Steam's gaming mode): one line each, newest last.
+						if(!error)
+						{
+							std::ofstream list(folder / "captures.txt", std::ios::app);
+							list << std::format("{:%Y-%m-%d %H:%M:%S}  {}", now, where);
+							if(a.snapshot)
+								list << "  " << a.snapshot->filename().string();
+							list << "\n";
+						}
+						SDL_Log("Camera: %s (copied to the clipboard and screenshots/captures.txt)", text.c_str());
 						return SDL_APP_CONTINUE;
 					}
 				}

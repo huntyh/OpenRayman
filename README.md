@@ -172,7 +172,7 @@ In a level:
 | Page Down / Page Up | Next / previous level |
 | Home | First level |
 | R | Back to the start position |
-| P | Copy the current position (as `--level ... --camera ...`) to the clipboard, for bug reports |
+| P | Copy the current position (as `--level ... --camera ...`) to the clipboard and save a picture, for bug reports; both are also listed in `screenshots/captures.txt` beside the program |
 | F3 | Pause or resume the animations |
 | L | Switch between the game's lighting and fog and a plain light |
 | F6 / F7 | Darker / brighter, like the game's luminosity setting |
