@@ -2437,7 +2437,22 @@ namespace
 						frame = (a.live->u32(data + 0xC0) + a.script_clock * 1000.0) * (rate ? rate : (speed ? speed : 30)) / 1000.0;
 						// 0x40E800 holds the last frame for the script pass, including
 						// self-looping states. Extrapolating here wrapped the fish early.
-						if(a.live->u8(data + openrayman::game::data_3d::reached_end))
+						// The tick a pass runs out, the clock (+0xC0) runs on past the end and the next tick
+						// takes it modulo the length (animation_player). When the state will play another
+						// pass (passes left, or it follows itself, and no other state is waiting), that
+						// next frame is known: carry on into the loop instead of holding the last frame,
+						// which with smooth motion stopped Rayman's vine hang for a whole tick at every
+						// loop and showed as a snap (card 214, user 2026-12-06).
+						namespace d3 = openrayman::game::data_3d;
+						const std::uint32_t playing = a.live->u32(data + d3::current_state);
+						const std::uint16_t total = a.bank.animations[*actor.animation].frames;
+						const std::uint32_t waiting = a.live->u32(data + d3::next_state);
+						const bool loops_on = a.live->u8(data + d3::reached_end) && actor.loops && total && playing &&
+							!a.live->u8(data + d3::changed) && (!waiting || waiting == playing) &&
+							(a.live->u8(data + d3::loops) || a.live->u32(playing + openrayman::game::state::after) == playing);
+						if(loops_on && frame >= total)
+							frame = std::fmod(frame, double(total));
+						else if(a.live->u8(data + openrayman::game::data_3d::reached_end))
 						{
 							const double whole = a.live->read<std::uint16_t>(data + openrayman::game::data_3d::frame);
 							// Hold what was drawn rather than step back to the whole frame: the helicopter loop
