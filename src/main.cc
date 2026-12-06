@@ -4142,7 +4142,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	const char* renderer_env = std::getenv("OPENRAYMAN_RENDERER");
 	// --renderer beats OPENRAYMAN_RENDERER, which beats the Options choice (openrayman.cfg).
 	std::string_view renderer = renderer_env ? renderer_env : a->options.renderer == 1 ? "vulkan" : "gl";
-	[[maybe_unused]] bool explicit_level = false;
+	bool explicit_level = false;
 	std::optional<bool> lighting, edge_clamp;
 	std::optional<float> luminosity;
 	for(int n = 1; n < argc; ++n)
@@ -4323,6 +4323,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			}
 		}
 	}
+	// A plain start boots like the game: the main menu. --level (or a --save, which restores into
+	// Learn_10 unless a level is given) picks a level directly.
+	if(!explicit_level && !a->save_slot)
+		a->start_level = "Menu";
 	if(renderer != "gl" && renderer != "vulkan")
 	{
 		SDL_Log("Unknown renderer '%s' (choose gl or vulkan)", std::string(renderer).c_str());

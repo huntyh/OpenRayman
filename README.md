@@ -157,8 +157,8 @@ captures, `--place x,y,z,yaw[@seconds]` puts Rayman at a spot at load or at that
 the window size at start.
 
 On first start without `--game`, a folder picker asks for your Rayman 2 folder and remembers it.
-It opens The Woods of Light (`Learn_10`), or the level given with `--level`, seen from where the
-game's camera starts.
+It opens the main menu, as the game does, or the level given with `--level`. A `--save` without
+`--level` restores into The Woods of Light (`Learn_10`).
 
 In a level:
 

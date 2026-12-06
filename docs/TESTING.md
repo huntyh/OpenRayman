@@ -111,7 +111,8 @@ any player (about 500 MB). Keep exports like this off the C: drive, and never co
 
 ## Levels
 
-The engine opens The Woods of Light (`Learn_10`), seen from where the game's camera starts.
+Start the engine with `--level Learn_10` (without `--level` it opens the main menu) to see The
+Woods of Light from where the game's camera starts.
 
 - [ ] You see the level's scenery with its textures: grass and jungle walls, tree trunks, ferns and
       leaves with see-through edges, the waterfall, soft clouds and mist
