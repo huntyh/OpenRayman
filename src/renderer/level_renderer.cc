@@ -636,7 +636,9 @@ namespace openrayman
 					: *star_name == "textures_temple_eau\\eau_morf_anu_nzwtxy.tga" ? 3
 					: *star_name == "textures_temple_eau\\eau_bouillon_anu_nzwtxy.tga" ? 4
 					// 5: the morbid green liquid (Bast_20/22, Morb_00), which we make slosh (m_liquid).
-					: *star_name == "textures_morbide\\mor_likidnzwtxy_anu.tga" ? 5
+					// Also the swamp water eau_eau (Bast_10/20, Bonux, Learn_10/40, Menu, Water_10, Whale_00/05/10;
+					// user, 2026-12-06).
+					: *star_name == "textures_morbide\\mor_likidnzwtxy_anu.tga" || *star_name == "textures_temple_eau\\eau_eau_txy_aaa.tga" ? 5
 					// 6: the pirates' lanterns (Bast_20/22...), whose yellow holes we make glow (m_lanterns_glow).
 					: *star_name == "textures_piratebastion\\pirates_lampe01.tga" ? 6
 					// 7: the Fix tower lasers' beam texture, whose flat glow on the floor we soften (m_soft_beams).
