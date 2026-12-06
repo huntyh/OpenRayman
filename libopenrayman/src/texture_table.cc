@@ -6,6 +6,7 @@
 #include <openrayman/pointer_stream.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <format>
 
@@ -77,9 +78,20 @@ namespace openrayman
 		// earrings: 5..6 of 255), which the exact key never matches.
 		if(!(info.flags & texture_flag::color_key) || (info.color_key & 0xFFFFFF) != 0)
 			return false;
-		for(std::size_t i = 0; i + 3 < rgba.size(); i += 4)
-			if(rgba[i] == 0 && rgba[i + 1] == 0 && rgba[i + 2] == 0)
-				return false;
+		// A few textures do have exact black, but also leave near-black holes the key never reaches:
+		// the chimney hat (Learn_30) has two near-black triangles between its brim and stem that show
+		// as solid black blotches under the cap (user, 2026-12-06). Named here, as a general rule would
+		// also key the black pupils of eyes (carapace_oeil1) and other deliberate dark parts.
+		static constexpr std::string_view near_black_holes[] = { "machines_cheminee_nz" };
+		const bool named = std::ranges::any_of(near_black_holes, [&](std::string_view part) {
+			std::string lower = info.name;
+			std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+			return lower.find(part) != std::string::npos;
+		});
+		if(!named)
+			for(std::size_t i = 0; i + 3 < rgba.size(); i += 4)
+				if(rgba[i] == 0 && rgba[i + 1] == 0 && rgba[i + 2] == 0)
+					return false;
 		bool keyed = false;
 		for(std::size_t i = 0; i + 3 < rgba.size(); i += 4)
 			if(std::max({rgba[i], rgba[i + 1], rgba[i + 2]}) <= near_black_key)
