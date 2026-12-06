@@ -619,10 +619,36 @@ namespace openrayman
 				cull_centre = glm::vec4(c[0], c[1], c[2], 1.0f);
 			}
 			std::size_t ordinal = 0;
-			// A lantern's body (its lampe01 faces), for the glow drawn on its centre (lanterns()).
-			glm::vec3 lantern_min(1e30f), lantern_max(-1e30f);
-			struct record_lantern { glm::vec3& min; glm::vec3& max; std::vector<glm::vec3>& out;
-				~record_lantern() { if(min.x <= max.x) out.push_back((min + max) * 0.5f); } } lantern{lantern_min, lantern_max, m_lanterns};
+			// A lantern's body (its lampe01 faces), for the glow drawn on its centre (lanterns()). One
+			// object can hold several lanterns (Bast_22's glade: one box over two put the halo on the wall
+			// between them; user, 2026-12-06), so the faces are grouped by touching boxes, a halo each.
+			struct lantern_box { glm::vec3 min, max; };
+			std::vector<lantern_box> lantern_boxes;
+			struct record_lantern
+			{
+				std::vector<lantern_box>& boxes; std::vector<glm::vec3>& out;
+				~record_lantern()
+				{
+					constexpr float touch = 0.5f; // units between faces of one lantern
+					auto touching = [](const lantern_box& p, const lantern_box& q) {
+						return glm::all(glm::lessThanEqual(p.min - touch, q.max)) && glm::all(glm::lessThanEqual(q.min - touch, p.max));
+					};
+					for(bool merged = true; merged;)
+					{
+						merged = false;
+						for(std::size_t i = 0; i < boxes.size() && !merged; i++)
+							for(std::size_t j = i + 1; j < boxes.size(); j++)
+								if(touching(boxes[i], boxes[j]))
+								{
+									boxes[i] = { glm::min(boxes[i].min, boxes[j].min), glm::max(boxes[i].max, boxes[j].max) };
+									boxes.erase(boxes.begin() + std::ptrdiff_t(j));
+									merged = true;
+									break;
+								}
+					}
+					for(const auto& b : boxes) out.push_back((b.min + b.max) * 0.5f);
+				}
+			} lantern{lantern_boxes, m_lanterns};
 			for(const triangle_element& element : object.elements)
 			{
 				++ordinal;
@@ -686,12 +712,16 @@ namespace openrayman
 					}
 					glm::vec4 bounds = uv_bounds(uvs);
 					if(well == 6)
+					{
+						lantern_box face{ glm::vec3(1e30f), glm::vec3(-1e30f) };
 						for(int k = 0; k < 3; k++)
 						{
 							vec3 p = world.apply(object.vertices[element.triangles[t][k]]);
-							lantern_min = glm::min(lantern_min, glm::vec3(p[0], p[1], p[2]));
-							lantern_max = glm::max(lantern_max, glm::vec3(p[0], p[1], p[2]));
+							face.min = glm::min(face.min, glm::vec3(p[0], p[1], p[2]));
+							face.max = glm::max(face.max, glm::vec3(p[0], p[1], p[2]));
 						}
+						lantern_boxes.push_back(face);
+					}
 					if(well == 4)
 						for(int k = 0; k < 3; k++)
 						{
