@@ -30,6 +30,9 @@ namespace openrayman::game
 		bool confirmation = false, confirmation_choice = false, escape_down = false;
 		// Kind 8 (save before abandoning) has a third answer: the cursor on Cancel, and Cancel chosen.
 		bool confirmation_cancel = false, confirmation_cancelled = false;
+		// Ticks until the question closes after its answer went to the script (0: not counting). The
+		// Menu's in-game menu stays in its behaviour on No, so the behaviour test never closed it.
+		int confirmation_close_in = 0;
 		std::string confirmation_name;
 		std::optional<bool> confirmation_answer;
 		std::uint32_t confirmation_actor = 0;

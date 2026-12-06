@@ -397,6 +397,11 @@ namespace openrayman::game
 	void update_save_ui(save_session& session, const std::filesystem::path& folder, bool left, bool right, bool enter, bool escape)
 	{
 		if(session.saving_ticks) --session.saving_ticks;
+		if(session.confirmation_close_in > 0 && --session.confirmation_close_in == 0)
+		{
+			session.confirmation = false;
+			session.confirmation_answer.reset();
+		}
 		if(session.confirmation && !session.confirmation_submitted)
 		{
 			if(session.confirmation_kind == 8)
@@ -587,7 +592,7 @@ namespace openrayman::game
 					// abandons, Cancel answers No, which takes the player back to the Hall.
 					if(!vm.paused() && session->confirmation_kind == 5 && session->slot)
 						session->confirmation_kind = 8;
-					session->confirmation_cancel = false; session->confirmation_cancelled = false;
+					session->confirmation_cancel = false; session->confirmation_cancelled = false; session->confirmation_close_in = 0;
 					// The Menu's var40 says a game is in progress (set as one starts) and makes Quit ask
 					// "save before quitting?". After Abandon nothing is loaded any more: plain "Quit?",
 					// and the script then quits without saving (user, 2026-12-06).
@@ -684,6 +689,10 @@ namespace openrayman::game
 					}
 					vm.set_variable(actor, unsigned(session->confirmation_variable), value::integer(*session->confirmation_answer));
 					session->confirmation_submitted = true;
+					// Close it two ticks on even if the script stays in its behaviour (Cancel in the Hall's
+					// in-game menu left it open, eating every key: user, 2026-12-06). Not at once, so the
+					// Enter that answered isn't read again as a fresh press.
+					if(session->confirmation_kind == 9) session->confirmation_close_in = 2; // the abandon question only
 					return true;
 				}
 				return false;

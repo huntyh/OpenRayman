@@ -809,3 +809,30 @@ TEST_CASE("save before abandoning: Yes, No and Cancel centred at even steps in e
   }
  }
 }
+
+TEST_CASE("real data: Cancel on the in-game menu's abandon question closes it (the Hall's Esc menu)")
+{
+ auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+ auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
+ game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
+ game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
+ auto root=(std::filesystem::temp_directory_path() / "openrayman-tests")/("menu-cancel-"+std::to_string(std::random_device{}()));
+ vm.save_folder=root.string(); auto session=std::make_shared<game::save_session>(); session->slot=1;
+ game::install_save_handlers(vm,files,header,tree,*dir,session);
+ const auto actor=tree.node(6).at.address();
+ vm.set_variable(actor,55,game::value::integer(5)); // the in-game menu's Abandon
+ REQUIRE(vm.on_screen_text(actor,game::value::of(game::value_type::id,0x5043)));
+ REQUIRE(session->confirmation); CHECK(session->confirmation_kind==8);
+ const auto confirm=read_input_actions(files).first.address()+9*input_action_size;
+ // Right twice from No: Cancel, then Enter.
+ game::update_save_ui(*session,root,false,true,false,false); game::update_save_ui(*session,root,false,false,false,false);
+ CHECK(session->confirmation_cancel);
+ game::update_save_ui(*session,root,false,false,true,false);
+ REQUIRE(session->confirmation_answer.has_value());
+ CHECK_FALSE(vm.on_input_condition(actor,45,confirm).value_or(true)); // kind 8 -> 9, nothing handed over yet
+ auto handed=vm.on_input_condition(actor,45,confirm); // the script's next check gets "No"
+ REQUIRE(handed); CHECK(*handed); CHECK(vm.get_variable(actor,41).as_int()==0);
+ for(int i=0;i<3;++i) game::update_save_ui(*session,root,false,false,false,false);
+ CHECK_FALSE(session->confirmation); CHECK(session->slot==1u);
+ std::filesystem::remove_all(root);
+}
