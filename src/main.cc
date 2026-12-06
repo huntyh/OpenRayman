@@ -2393,6 +2393,27 @@ namespace
 					return f.gap;
 			return 0.0f;
 		};
+		// Visual improvements: a piranha between jumps floats just under the water instead of where its
+		// script parks it. Learn_31's (node 18) falls back through the surface and is moved down to
+		// z 3.18, half in the riverbed and in plain view, for about 0.8 s, then rises slowly and jumps
+		// (the original sinks it into the bed the same way; user, 2026-12-06). Drawn no lower than a
+		// little under the surface, with a slow bob; its script position (bites, collision) is unchanged,
+		// and the two meet again as the script lifts it for the next jump.
+		struct floating_fish { std::string_view level; std::size_t node; };
+		static constexpr floating_fish floating_fishes[] = { {"Learn_31", 18} };
+		auto float_height = [&](const actor_set::entry& fish, float z) {
+			if(!a.game || !a.vm || !a.scripts || !a.options.visual_improvements) return z;
+			for(const auto& f : floating_fishes)
+				if(f.node == fish.node && std::ranges::equal(a.game->game_dsb().levels[a.level_index], f.level, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }))
+				{
+					constexpr float below = 1.0f, bob = 0.12f;
+					const auto water = a.vm->world().water_at(fish.world.m[0][3], fish.world.m[1][3], z + 30.0f, z - 1.0f);
+					if(!water || z >= water->height) return z;
+					const float floating = water->height - below + bob * float(std::sin(a.animation_time * 3.14159265));
+					return std::max(z, floating);
+				}
+			return z;
+		};
 		for(std::size_t i = 0; i < a.actors.actors.size(); i++)
 		{
 			actor_set::entry& actor = a.actors.actors[i];
@@ -2528,6 +2549,7 @@ namespace
 			const openrayman::affine tick_world = actor.world;
 			actor.world = drawn_actor_world(a, i, smooth_alpha);
 			actor.world.m[2][3] -= flame_gap(actor.node);
+			actor.world.m[2][3] = float_height(actor, actor.world.m[2][3]);
 			try
 			{
 				if(a.vm && a.scripts && i < a.super_object_at.size())
