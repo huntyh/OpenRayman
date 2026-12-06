@@ -567,6 +567,13 @@ namespace openrayman::game
 					session->confirmation_behaviour = current_behaviour(actor);
 					session->confirmation_answer.reset(); session->confirmation_actor = actor;
 					session->confirmation_kind = vm.paused() ? (session->slot ? 8 : 7) : vm.get_variable(actor, 55).as_int();
+					// Esc in the Hall of Doors (Mapmonde node 5) goes straight to the Menu, whose var55 5 asks
+					// "Abandon the current game?". With a slot that becomes the same single question as the
+					// pause menu's Abandon, autosave or not (user, 2026-12-06): Yes saves (the Hall's progress
+					// and its return portal, actor 3 var67, came with the level change) and abandons, No
+					// abandons, Cancel answers No, which takes the player back to the Hall.
+					if(!vm.paused() && session->confirmation_kind == 5 && session->slot)
+						session->confirmation_kind = 8;
 					session->confirmation_cancel = false; session->confirmation_cancelled = false;
 					// The Menu's var40 says a game is in progress (set as one starts) and makes Quit ask
 					// "save before quitting?". After Abandon nothing is loaded any more: plain "Quit?",
@@ -658,7 +665,7 @@ namespace openrayman::game
 					return false;
 				}
 				if(!session->confirmation_submitted && condition == 45 && action == confirm_action && session->confirmation_answer.has_value()) {
-					if((session->confirmation_kind == 7 || session->confirmation_kind == 9) && *session->confirmation_answer) {
+					if((session->confirmation_kind == 5 || session->confirmation_kind == 7 || session->confirmation_kind == 9) && *session->confirmation_answer) {
 						session->slot = 0; session->settings_slot = 0; session->autosave.reset();
 						session->levels.clear();
 					}

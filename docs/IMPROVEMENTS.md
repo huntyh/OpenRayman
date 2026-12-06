@@ -62,7 +62,7 @@ renderer environment overrides still apply.
 Abandoning a loaded game asks one question, "Save before abandoning?", with Yes (save, then
 abandon), No (abandon without saving) and Cancel (back to the pause menu); Escape is Cancel
 (user, 2026-12-06; before, a second "abandon?" followed and Escape on the first meant "don't
-save"). Without a save slot it asks "Abandon the current game?" (Yes/No). Abandoning clears the
+save"). The same question replaces "Abandon the current game?" in the in-game menu that Esc in the Hall of Doors opens (the Menu level with var55 5), autosave or not; there Cancel leaves you in that menu. Without a save slot it asks "Abandon the current game?" (Yes/No). Abandoning clears the
 active slot, and the Menu script's "game in progress" flag (var40) is cleared before its Quit
 question, so quitting from the main menu then asks only "Quit?" (it used to offer to save the
 abandoned game). The save choice stays explicit even when autosave is enabled (user request, 2026-11-18).
