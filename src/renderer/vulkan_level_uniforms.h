@@ -71,6 +71,7 @@ namespace openrayman
 		alignas(16) glm::vec4 beam_color{};
 		alignas(16) std::array<glm::vec4, 8> beam_a{};
 		alignas(16) std::array<glm::vec4, 8> beam_b{};
+		alignas(16) glm::vec4 falls_second{}; // ours: a second fall's foot (enabled, x, y)
 	};
 	static_assert(offsetof(level_draw_uniforms, model) == 0);
 	static_assert(offsetof(level_draw_uniforms, fog_model) == 64);
@@ -103,9 +104,10 @@ namespace openrayman
 	static_assert(offsetof(level_draw_uniforms, beam_info) == 912);
 	static_assert(offsetof(level_draw_uniforms, beam_a) == 944);
 	static_assert(offsetof(level_draw_uniforms, beam_b) == 1072);
+	static_assert(offsetof(level_draw_uniforms, falls_second) == 1200);
 	static_assert(offsetof(level_draw_uniforms, additive) == 820);
 	static_assert(offsetof(level_draw_uniforms, light_alpha) == 824);
 	static_assert(offsetof(level_draw_uniforms, sharpen) == 828);
 	static_assert(offsetof(level_draw_uniforms, part_alpha) == 832);
-	static_assert(sizeof(level_draw_uniforms) == 1200);
+	static_assert(sizeof(level_draw_uniforms) == 1216);
 }

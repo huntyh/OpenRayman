@@ -53,4 +53,5 @@ layout(std140, set = 1, binding = 1) uniform LevelDraw
     layout(offset = 928) vec4 u_beam_color;
     layout(offset = 944) vec4 u_beam_a[8];
     layout(offset = 1072) vec4 u_beam_b[8];
+    layout(offset = 1200) vec4 u_falls_second;
 };

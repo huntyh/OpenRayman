@@ -86,6 +86,8 @@ namespace openrayman
 		virtual void set_level_camera_forward(const glm::vec3& value) const = 0;
 		virtual void set_level_edge_clamp(float value) const = 0;
 		virtual void set_level_falls(const glm::vec4& value) const = 0;
+		// A second fall's foot for the same radial mapping (Learn_60's two tar falls): enabled, x, y.
+		virtual void set_level_falls_second(const glm::vec4& value) const = 0;
 		// Ours: colour, fog (near, far, cover near/far), box low corner + fade margin, high corner + enabled.
 		// Ours: up to 8 laser beams as line lights: count/radius/reach/strength, colour, each beam's two ends.
 		virtual void set_level_beams(const glm::vec4& info, const glm::vec4& color, const std::array<glm::vec4, 8>& a, const std::array<glm::vec4, 8>& b) const = 0;

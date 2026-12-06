@@ -306,6 +306,10 @@ namespace openrayman
 		std::vector<mesh> m_meshes;
 		std::vector<part> m_parts;
 		std::vector<part> m_level_cards; // the level's own cards that turn to the camera
+		// Ours: Learn_60's falling-tar cards as round columns (tar_column): card index, column mesh.
+		std::vector<std::pair<std::size_t, std::size_t>> m_tar_columns;
+		std::vector<glm::vec2> m_tar_feet; // where each fall meets the lake, seen from above
+		bool m_tar = false; // draw the columns and spread the ring from their feet (OPENRAYMAN_TAR=0 off)
 		// The level's solid triangles, three corners each, for finding the ground below a shadow.
 		std::vector<glm::vec3> m_floor;
 		std::vector<std::size_t> m_floor_sector; // per triangle of m_floor

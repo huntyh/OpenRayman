@@ -239,13 +239,27 @@ void main()
 	{
 		// The water spreads out from the waterfall's foot: the texture laid in rings around
 		// it (8 repeats a turn, the seam behind the fall), moving outward over time.
-		vec2 d = v_world_position.xy - u_falls.yz;
+		vec2 foot = u_falls.yz;
+		if(u_falls_second.x > 0.5 && distance(v_world_position.xy, u_falls_second.yz) < distance(v_world_position.xy, foot))
+			foot = u_falls_second.yz; // the nearer of two falls (Learn_60's tar)
+		vec2 d = v_world_position.xy - foot;
 		float turn = atan(-d.x, -d.y) / 6.2831853;
 		vec2 fuv = vec2(turn * 8.0, length(d) / 8.0 - u_falls.w * 0.25);
 		vec2 fdx = dFdx(fuv), fdy = dFdy(fuv);
 		fdx.x -= 8.0 * round(dFdx(turn));
 		fdy.x -= 8.0 * round(dFdy(turn));
-		texel = textureGrad(u_texture, fuv, fdx, fdy);
+		if(u_falls_second.w > 0.5)
+		{
+			// Ours: Learn_60's tar. Dark tar with soft ripples spreading out from the fall's foot
+			// (every 1.6 units, at 1.2 units a second), fading out by 9 units so the splat's own
+			// outline melts into the lake. The original scrolled the stream picture over the splat.
+			float r = length(d), wave = r - u_falls.w * 1.2;
+			float ring = pow(0.5 + 0.5 * cos(wave * 6.2831853 / 1.6), 6.0);
+			float fade = 1.0 - smoothstep(2.0, 9.0, r);
+			texel = vec4(mix(vec3(0.015, 0.03, 0.035), vec3(0.10, 0.32, 0.30), ring * 0.7), fade);
+		}
+		else
+			texel = textureGrad(u_texture, fuv, fdx, fdy);
 	}
 	if(polar_mix > 0.0)
 		texel = mix(texel, textureGrad(u_texture, polar_uv + u_uv_offset, polar_dx, polar_dy), polar_mix);

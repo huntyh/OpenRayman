@@ -87,6 +87,83 @@ namespace openrayman
 		// swings about it until +X points at the camera as nearly as that axis allows. Mode bit 2
 		// set: the axis is the card's own Z (a rod, a chain link, a flame stays along its part).
 		// Bit 2 clear: the axis is the camera's up, so the card stands upright on the screen.
+		// Ours (docs/IMPROVEMENTS.md): a falling-tar card (Learn_60's mine_petrole02, look-at mode 2) as a
+		// round column of the same height. The texture is a curving stream on a black (keyed) ground that
+		// scrolls down, so its outline moves: wrapped whole, its edges became stripes and gaps. The column
+		// takes only the strip that is tar on every row (texels 25..42 of 64), mirrored front to back, and
+		// is 0.6 of the card wide (about the stream's own width). v is fitted to the card's own mapping
+		// (a linear map of y and z), so the tar flows at the card's speed. Both windings, as the card.
+		std::optional<geometric_object> tar_column(const geometric_object& card)
+		{
+			const triangle_element* source = nullptr;
+			for(const auto& e : card.elements)
+				if(e.material && !e.triangles.empty() && e.uv_triangles.size() == e.triangles.size()) { source = &e; break; }
+			if(!source || card.vertices.empty())
+				return std::nullopt;
+			// Least squares of v against (1, y, z) over the triangle corners.
+			glm::dmat3 ata(0.0);
+			glm::dvec3 atv(0.0);
+			float y0 = 1e30f, y1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
+			for(std::size_t t = 0; t < source->triangles.size(); t++)
+				for(int k = 0; k < 3; k++)
+				{
+					const vec3& p = card.vertices[source->triangles[t][k]];
+					const vec2& uv = source->uvs[source->uv_triangles[t][k]];
+					const glm::dvec3 row(1.0, p[1], p[2]);
+					ata += glm::outerProduct(row, row);
+					atv += row * double(uv[1]);
+					y0 = std::min(y0, p[1]); y1 = std::max(y1, p[1]);
+					z0 = std::min(z0, p[2]); z1 = std::max(z1, p[2]);
+				}
+			if(std::abs(glm::determinant(ata)) < 1e-9 || y1 - y0 < 1e-3f || z1 - z0 < 1e-3f)
+				return std::nullopt;
+			const glm::dvec3 cv = glm::inverse(ata) * atv;
+			const float radius = 0.3f * (y1 - y0), yc = 0.5f * (y0 + y1);
+			constexpr float strip_centre = 33.5f / 64.0f, strip_half = 7.5f / 64.0f; // texels 26..41, a texel in from each side
+			constexpr int sides = 20;
+			geometric_object column;
+			column.at = card.at;
+			column.bounding_centre = card.bounding_centre;
+			triangle_element element;
+			element.material = source->material;
+			for(int ring = 0; ring < 2; ring++)
+				for(int i = 0; i <= sides; i++)
+				{
+					// The front (angle 0) faces +X like the card; the seam is at the back.
+					const float angle = -3.14159265f + 6.28318531f * float(i) / float(sides);
+					const float c = std::cos(angle), s = std::sin(angle), z = ring ? z1 : z0;
+					column.vertices.push_back({ radius * c, yc + radius * s, z });
+					column.normals.push_back({ c, s, 0 });
+					// The strip's middle faces the front (+X) and the back, its edges the sides: no seam.
+					element.uvs.push_back({ strip_centre + strip_half * s, float(cv[0] + cv[1] * double(yc) + cv[2] * z) });
+				}
+			const auto at = [](int ring, int i) { return std::uint16_t(ring * (sides + 1) + i); };
+			for(int i = 0; i < sides; i++)
+			{
+				const float mid = -3.14159265f + 6.28318531f * (float(i) + 0.5f) / float(sides);
+				const vec3 out{ std::cos(mid), std::sin(mid), 0 }, in{ -out[0], -out[1], 0 };
+				const std::array<std::uint16_t, 3> a{ at(0, i), at(0, i + 1), at(1, i + 1) }, b{ at(0, i), at(1, i + 1), at(1, i) };
+				for(const auto& tri : { a, b })
+				{
+					element.triangles.push_back(tri);
+					element.uv_triangles.push_back(tri);
+					element.face_normals.push_back(out);
+					element.triangles.push_back({ tri[0], tri[2], tri[1] });
+					element.uv_triangles.push_back({ tri[0], tri[2], tri[1] });
+					element.face_normals.push_back(in);
+				}
+			}
+			column.elements.push_back(std::move(element));
+			return column;
+		}
+
+		bool is_tar(const geometric_object& object)
+		{
+			return std::ranges::any_of(object.elements, [](const triangle_element& e) {
+				return e.material && e.material->texture && e.material->texture->name == "textures_piratebastion\\mine_petrole02_tx_nz.tga";
+			});
+		}
+
 		glm::mat4 face_camera(const glm::mat4& model, look_at look, const glm::mat4& camera)
 		{
 			if(look == look_at::none)
@@ -276,6 +353,8 @@ namespace openrayman
 		}
 		m_textures.clear();
 		m_lanterns.clear();
+		m_tar_columns.clear();
+		m_tar_feet.clear();
 		m_angular_skies.clear();
 		m_lightning_textures.clear();
 		m_batches.clear();
@@ -619,6 +698,10 @@ namespace openrayman
 				cull_centre = glm::vec4(c[0], c[1], c[2], 1.0f);
 			}
 			std::size_t ordinal = 0;
+			// Flat (a lake piece, not a column): only those take the tar ring's radial mapping.
+			float low = 1e30f, high = -1e30f;
+			for(const auto& v : object.vertices) { const float z = world.apply(v)[2]; low = std::min(low, z); high = std::max(high, z); }
+			const bool flat = high - low < 1.0f;
 			// A lantern's body (its lampe01 faces), for the glow drawn on its centre (lanterns()). One
 			// object can hold several lanterns (Bast_22's glade: one box over two put the halo on the wall
 			// between them; user, 2026-12-06), so the faces are grouped by touching boxes, a halo each.
@@ -660,6 +743,8 @@ namespace openrayman
 				const int well = !star_name ? 0 : *star_name == "textures_foret\\foret_fondetoiles_txy.tga" ? 1
 					: *star_name == "textures_background\\stars_txy_aaa.tga" ? 2
 					: *star_name == "textures_temple_eau\\eau_morf_anu_nzwtxy.tga" ? 3
+					// Also Learn_60's tar ring round the falls' feet (the falls themselves are cards).
+					: *star_name == "textures_piratebastion\\mine_petrole02_tx_nz.tga" && flat ? 3
 					: *star_name == "textures_temple_eau\\eau_bouillon_anu_nzwtxy.tga" ? 4
 					// 5: the morbid green liquid (Bast_20/22, Morb_00), which we make slosh (m_liquid).
 					// Also the swamp water eau_eau (Bast_10/20, Bonux, Learn_10/40, Menu, Water_10, Whale_00/05/10;
@@ -912,6 +997,19 @@ namespace openrayman
 			std::optional<std::size_t> sector = g < sectors.size() ? sectors[g] : std::nullopt;
 			m_level_cards.push_back({ m_meshes.size(), to_mat4(geometry[g].world), sector });
 			add_mesh(geometry[g].object);
+			// A falling-tar card also gets its round column (drawn instead with OPENRAYMAN_TAR), and its
+			// foot is where the tar ring below it spreads from.
+			if(is_tar(geometry[g].object))
+				if(auto column = tar_column(geometry[g].object))
+				{
+					m_tar_columns.push_back({ m_level_cards.size() - 1, m_meshes.size() });
+					add_mesh(*column);
+					vec3 middle{ 0, 0, 0 };
+					for(const auto& v : column->vertices) { middle[0] += v[0]; middle[1] += v[1]; }
+					middle[0] /= float(column->vertices.size()); middle[1] /= float(column->vertices.size());
+					const auto foot = geometry[g].world.apply(middle);
+					m_tar_feet.emplace_back(foot[0], foot[1]);
+				}
 		}
 		stats.min = level_min;
 		stats.max = level_max;
@@ -1077,6 +1175,7 @@ namespace openrayman
 		m_well = (level == "Learn_10" || hall) && option("OPENRAYMAN_WELL");
 		m_well_depth = 1.0f;
 		m_falls_reversed = hall && option("OPENRAYMAN_FALLS");
+		m_tar = option("OPENRAYMAN_TAR"); // Learn_60's tar falls as round columns, their ring spreading out
 		m_liquid = option("OPENRAYMAN_LIQUID"); // the morbid green liquid sloshes
 		m_lanterns_glow = option("OPENRAYMAN_LANTERNS"); // the pirates' lanterns glow
 		m_soft_beams = option("OPENRAYMAN_SOFT_BEAMS"); // the tower lasers' glow on the floor is soft
@@ -1214,7 +1313,7 @@ namespace openrayman
 			m_device.set_level_fog(fog);
 		};
 		m_device.set_level_well({0, 0, 0, 0});
-		m_device.set_level_falls({0, 0, 0, 0});
+		m_device.set_level_falls({0, 0, 0, 0}); m_device.set_level_falls_second({0, 0, 0, 0});
 		m_device.set_level_swirl({0, 0});
 		// Ours: a room of green liquid is misty (user, 2026-12-04). Its sector's dark blue fog leans to a
 		// murky green, starts closer and hazes a little even up close; the shaders blend it in by
@@ -1272,14 +1371,23 @@ namespace openrayman
 		follow_camera(eye);
 		for(const auto* list : { &m_level_cards, &m_parts })
 		{
-			for(const part& p : *list)
+			for(std::size_t i = 0; i < list->size(); i++)
 			{
+				const part& p = (*list)[i];
 				if(list == &m_level_cards && p.sector && !drawn(*p.sector))
 					continue;
 				if(p.mesh < m_meshes.size())
 				{
 					parts.push_back(p);
 					parts.back().model = face_camera(p.model, m_meshes[p.mesh].look, camera);
+					// Ours: a falling-tar card is drawn as its round column instead (tar_column).
+					if(m_tar && list == &m_level_cards)
+						for(const auto& [card, column] : m_tar_columns)
+							if(card == i)
+							{
+								parts.back().mesh = column;
+								parts.back().model = p.model;
+							}
 				}
 			}
 		}
@@ -1506,8 +1614,20 @@ namespace openrayman
 				const auto* angular_sky = b.sector != no_sector && mode == blend::none
 					? angular_sky_for(texture, b.sector) : nullptr;
 				// Ours: the Hall of Doors' river spreads out from the waterfall's foot (u_falls).
-				const bool falls = m_falls_reversed && b.well == 3 && m_fall_foot;
-				m_device.set_level_falls({falls ? 1.0f : 0.0f, falls ? m_fall_foot->x : 0.0f, falls ? m_fall_foot->y : 0.0f, falls ? float(std::fmod(m_time, 3600.0)) : 0.0f});
+				const bool tar = m_tar && b.well == 3 && !m_tar_feet.empty();
+				const bool falls = !tar && m_falls_reversed && b.well == 3 && m_fall_foot;
+				if(tar)
+				{
+					// The tar spreads from whichever fall is nearer, slower than water.
+					m_device.set_level_falls({1.0f, m_tar_feet[0].x, m_tar_feet[0].y, float(std::fmod(m_time, 3600.0))});
+					const bool two = m_tar_feet.size() > 1;
+					m_device.set_level_falls_second({two ? 1.0f : 0.0f, two ? m_tar_feet[1].x : 0.0f, two ? m_tar_feet[1].y : 0.0f, 1.0f}); // w: tar ripples
+				}
+				else
+				{
+					m_device.set_level_falls({falls ? 1.0f : 0.0f, falls ? m_fall_foot->x : 0.0f, falls ? m_fall_foot->y : 0.0f, falls ? float(std::fmod(m_time, 3600.0)) : 0.0f});
+					m_device.set_level_falls_second({0, 0, 0, 0});
+				}
 				// The star materials keep counting past whole widths: their scrambled tiles are picked by
 				// position, so wrapping every width would reshuffle the whole field.
 				const double wrap = m_well && (b.well == 1 || b.well == 2) ? 1000.0 : 1.0;
@@ -1560,7 +1680,7 @@ namespace openrayman
 				m_device.set_level_swirl({0, 0});
 				depth_write = mode == blend::none || cores;
 				m_device.set_level_well({0, 0, 0, 0});
-				m_device.set_level_falls({0, 0, 0, 0});
+				m_device.set_level_falls({0, 0, 0, 0}); m_device.set_level_falls_second({0, 0, 0, 0});
 				if(flash_near)
 				{
 					const glm::mat4 sky_fog_now = glm::inverse(sky_model_now);

@@ -194,6 +194,7 @@ namespace openrayman
 			uniform vec4 u_beam_info, u_beam_color, u_beam_a[8], u_beam_b[8]; // ours: laser beams as line lights
 			uniform vec4 u_mist_color, u_mist, u_mist_min, u_mist_max; // ours: green mist over a box, fading round it
 			uniform vec4 u_falls; // the Hall's river below the waterfall: enabled, the fall's foot (x, y), seconds
+			uniform vec4 u_falls_second; // a second fall's foot: enabled, x, y
 			uniform vec2 u_star_floor; // Hall of Doors: the star field's lowest height, texture tiles per world unit (0: follow the mesh)
 			// Ours (docs/IMPROVEMENTS.md): the star texture of the portal well and the Hall of Doors lake
 			// is seen as layers lying below the surface. Each pixel follows the view ray through the
@@ -427,13 +428,27 @@ namespace openrayman
 				{
 					// The water spreads out from the waterfall's foot: the texture laid in rings around
 					// it (8 repeats a turn, the seam behind the fall), moving outward over time.
-					vec2 d = v_world_position.xy - u_falls.yz;
+					vec2 foot = u_falls.yz;
+					if(u_falls_second.x > 0.5 && distance(v_world_position.xy, u_falls_second.yz) < distance(v_world_position.xy, foot))
+						foot = u_falls_second.yz; // the nearer of two falls (Learn_60's tar)
+					vec2 d = v_world_position.xy - foot;
 					float turn = atan(-d.x, -d.y) / 6.2831853;
 					vec2 fuv = vec2(turn * 8.0, length(d) / 8.0 - u_falls.w * 0.25);
 					vec2 fdx = dFdx(fuv), fdy = dFdy(fuv);
 					fdx.x -= 8.0 * round(dFdx(turn));
 					fdy.x -= 8.0 * round(dFdy(turn));
-					texel = textureGrad(u_texture, fuv, fdx, fdy);
+					if(u_falls_second.w > 0.5)
+					{
+						// Ours: Learn_60's tar. Dark tar with soft ripples spreading out from the fall's foot
+						// (every 1.6 units, at 1.2 units a second), fading out by 9 units so the splat's own
+						// outline melts into the lake. The original scrolled the stream picture over the splat.
+						float r = length(d), wave = r - u_falls.w * 1.2;
+						float ring = pow(0.5 + 0.5 * cos(wave * 6.2831853 / 1.6), 6.0);
+						float fade = 1.0 - smoothstep(2.0, 9.0, r);
+						texel = vec4(mix(vec3(0.015, 0.03, 0.035), vec3(0.10, 0.32, 0.30), ring * 0.7), fade);
+					}
+					else
+						texel = textureGrad(u_texture, fuv, fdx, fdy);
 				}
 				if(polar_mix > 0.0)
 					texel = mix(texel, textureGrad(u_texture, polar_uv + u_uv_offset, polar_dx, polar_dy), polar_mix);
@@ -622,6 +637,7 @@ namespace openrayman
 		m_level_uniforms.camera_forward = glGetUniformLocation(program, "u_camera_forward");
 		m_level_uniforms.edge_clamp = glGetUniformLocation(program, "u_edge_clamp");
 		m_level_uniforms.falls = glGetUniformLocation(program, "u_falls");
+		m_level_uniforms.falls_second = glGetUniformLocation(program, "u_falls_second");
 		m_level_uniforms.beam_info = glGetUniformLocation(program, "u_beam_info");
 		m_level_uniforms.beam_color = glGetUniformLocation(program, "u_beam_color");
 		m_level_uniforms.beam_a = glGetUniformLocation(program, "u_beam_a");
@@ -718,6 +734,12 @@ namespace openrayman
 	{
 		assert(m_bound_shader == shader_id::level);
 		submission::Uniform4fv(m_level_uniforms.falls, 1, glm::value_ptr(value));
+	}
+
+	void gl_device::set_level_falls_second(const glm::vec4& value) const
+	{
+		assert(m_bound_shader == shader_id::level);
+		submission::Uniform4fv(m_level_uniforms.falls_second, 1, glm::value_ptr(value));
 	}
 
 	void gl_device::set_level_fog(const glm::vec4& value) const
