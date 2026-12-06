@@ -468,9 +468,16 @@ namespace openrayman::game
 			slots.set(0, 500, 360, "/C:" + title, 255, 13);
 		}
 		const bool three = kind == 8 || kind == 9;
-		slots.set(2, three ? 330 : 390, 580, tr(ui_key::yes), 255, 14);
-		slots.set(3, three ? 480 : 560, 580, tr(ui_key::no), 255, 14);
-		if(three) slots.set(5, 650, 580, tr(ui_key::cancel), 255, 14);
+		if(three) {
+			// Three answers centred at even steps round the middle, whatever each word's length
+			// (left-aligned, the long "Cancel" sat far out to the right: user, 2026-12-06).
+			slots.set(2, 320, 580, "/C:" + tr(ui_key::yes), 255, 14);
+			slots.set(3, 500, 580, "/C:" + tr(ui_key::no), 255, 14);
+			slots.set(5, 680, 580, "/C:" + tr(ui_key::cancel), 255, 14);
+		} else {
+			slots.set(2, 390, 580, tr(ui_key::yes), 255, 14);
+			slots.set(3, 560, 580, tr(ui_key::no), 255, 14);
+		}
 		for(int i : {2, 3, 5}) {
 			if(i == 5 && !three) continue;
 			const int at = three && session.confirmation_cancel ? 5 : session.confirmation_choice ? 2 : 3;
