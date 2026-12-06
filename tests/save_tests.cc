@@ -791,3 +791,21 @@ TEST_CASE("real data: a new game's general block has starting health and no stor
 	for(const auto& e : registry.general)
 		if(e.standard_offset && *e.standard_offset == 0x21) CHECK(fresh[e.offset] == std::byte(15));
 }
+
+TEST_CASE("save before abandoning: Yes, No and Cancel centred at even steps in every language")
+{
+ game::save_session session; session.confirmation = true; session.confirmation_kind = 8;
+ for(unsigned language = 0; language < 5; ++language) {
+  INFO("language ", language);
+  const auto slots = game::confirmation_slots(session, language);
+  float right_edge = -1e9f; const float centres[] = {250, 500, 750}; int k = 0;
+  for(std::size_t slot : {std::size_t(2), std::size_t(3), std::size_t(5)}) {
+   const auto box = game::screen_slot_rectangle(slots.at(slot), 1000, 750);
+   REQUIRE(box.width > 0);
+   CHECK(box.x + box.width / 2 == doctest::Approx(centres[k++]).epsilon(0.01));
+   CHECK(box.x > right_edge + 30); // a clear gap, left to right
+   CHECK(box.x >= 0); CHECK(box.x + box.width <= 1000);
+   right_edge = box.x + box.width;
+  }
+ }
+}

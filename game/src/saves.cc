@@ -471,9 +471,15 @@ namespace openrayman::game
 		if(three) {
 			// Three answers centred at even steps round the middle, whatever each word's length
 			// (left-aligned, the long "Cancel" sat far out to the right: user, 2026-12-06).
-			slots.set(2, 320, 580, "/C:" + tr(ui_key::yes), 255, 14);
-			slots.set(3, 500, 580, "/C:" + tr(ui_key::no), 255, 14);
-			slots.set(5, 680, 580, "/C:" + tr(ui_key::cancel), 255, 14);
+			// (/C: would centre on the screen and ignore x, so each word is measured and moved.)
+			const std::pair<int, ui_key> answers[] = { {2, ui_key::yes}, {3, ui_key::no}, {5, ui_key::cancel} };
+			const float centres[] = { 250, 500, 750 }; // 250 apart: the widest set ("No" 120, "Cancel" 270 wide) keeps a gap
+			for(int k = 0; k < 3; ++k) {
+				const auto [slot, key] = answers[k];
+				slots.set(slot, centres[k], 580, tr(key), 255, 14);
+				const auto box = screen_slot_rectangle(slots.at(std::size_t(slot)), 1000, 750);
+				if(box.width > 0) slots.set(slot, centres[k] - (box.x + box.width / 2 - centres[k]), 580, tr(key), 255, 14);
+			}
 		} else {
 			slots.set(2, 390, 580, tr(ui_key::yes), 255, 14);
 			slots.set(3, 560, 580, tr(ui_key::no), 255, 14);
