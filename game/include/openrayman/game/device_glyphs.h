@@ -32,7 +32,7 @@ namespace openrayman::game
 		camera_look,   // Num0 (LB + RB together)
 		camera_end,    // End / Ende / fine (keyboard keycap; text on pad)
 		j_action,      // J
-		help,          // F1 (keyboard keycap; text on pad)
+		help,          // F1 (keyboard keycap; Select / View / Create / Minus on pad)
 		move,          // /o800:p (arrows)
 		move_up,
 		move_down,
@@ -47,7 +47,7 @@ namespace openrayman::game
 
 	enum class glyph_icon : std::uint8_t
 	{
-		// Gamepad icons (0..19)
+		// Gamepad icons (0..20)
 		south = 0,
 		east,
 		west,
@@ -57,6 +57,7 @@ namespace openrayman::game
 		lt,
 		rt,
 		start,
+		select,
 		stick_l,
 		stick_l_up,
 		stick_l_down,
@@ -68,7 +69,7 @@ namespace openrayman::game
 		dpad_left,
 		dpad_right,
 		plus,
-		// Keyboard keycap icons (20..37)
+		// Keyboard keycap icons (21..38)
 		key_a,
 		key_q,
 		key_w,
@@ -105,7 +106,7 @@ namespace openrayman::game
 	std::span<const glyph_icon> control_glyphs(control_action action);
 
 	// Device-aware glyph sequence for a control action (language uses VM order: 0=EN, 1=FR, 2=ES, 3=IT, 4=DE).
-	// Returns an empty span when the device has no glyph equivalent (e.g. F1 / End on gamepads).
+	// Returns an empty span when the device has no glyph equivalent (e.g. End on gamepads).
 	std::span<const glyph_icon> control_glyphs(control_action action, glyph_device device, unsigned language = 0);
 
 	// Asset path and aspect ratio for an icon on a device (pad families for pad icons, keyboard for key_* icons).
@@ -128,7 +129,7 @@ namespace openrayman::game
 	};
 
 	// Replace highlighted control words and /o800:p symbols with inline /g<icon>: tokens for the active device
-	// (gamepad icons on pads, keycap icons on keyboard; leaves unmapped pad keys like F1/End as text).
+	// (gamepad icons on pads, keycap icons on keyboard; leaves unmapped pad keys like End as text).
 	rewritten_control_text rewrite_control_text(std::string_view prepared, int revealed,
 		glyph_device device, unsigned language, int text_id = -1);
 

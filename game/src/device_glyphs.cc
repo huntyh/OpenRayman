@@ -19,6 +19,7 @@ namespace openrayman::game
 		constexpr glyph_icon icons_camera_right[] = { glyph_icon::rb };
 		constexpr glyph_icon icons_camera_look[] = { glyph_icon::lb, glyph_icon::plus, glyph_icon::rb };
 		constexpr glyph_icon icons_j_action[] = { glyph_icon::north };
+		constexpr glyph_icon icons_help[] = { glyph_icon::select };
 		constexpr glyph_icon icons_move[] = { glyph_icon::stick_l, glyph_icon::dpad };
 		constexpr glyph_icon icons_move_up[] = { glyph_icon::stick_l_up, glyph_icon::dpad_up };
 		constexpr glyph_icon icons_move_down[] = { glyph_icon::stick_l_down, glyph_icon::dpad_down };
@@ -38,7 +39,7 @@ namespace openrayman::game
 			icons_camera_look,
 			{},                 // camera_end: no pad equivalent, keep as text on pads
 			icons_j_action,
-			{},                 // help (F1): no pad equivalent, keep as text on pads
+			icons_help,         // help (F1): Select / View / Create / Minus on pad (ours, user, 2026-12-07)
 			icons_move,
 			icons_move_up,
 			icons_move_down,
@@ -108,6 +109,7 @@ namespace openrayman::game
 			{"xbox/xbox_lt.png", 1.0000f},
 			{"xbox/xbox_rt.png", 1.0000f},
 			{"xbox/xbox_button_menu.png", 1.0000f},
+			{"xbox/xbox_button_view.png", 1.0000f},
 			{"xbox/xbox_stick_l.png", 1.0000f},
 			{"xbox/xbox_stick_l_up.png", 1.0000f},
 			{"xbox/xbox_stick_l_down.png", 1.0000f},
@@ -131,6 +133,7 @@ namespace openrayman::game
 			{"playstation/playstation_trigger_l2.png", 1.0000f},
 			{"playstation/playstation_trigger_r2.png", 1.0000f},
 			{"playstation/playstation5_button_options.png", 0.4615f},
+			{"playstation/playstation5_button_create.png", 0.5385f},
 			{"playstation/playstation_stick_l.png", 1.0000f},
 			{"playstation/playstation_stick_l_up.png", 1.0000f},
 			{"playstation/playstation_stick_l_down.png", 1.0000f},
@@ -155,6 +158,7 @@ namespace openrayman::game
 			{"switch/switch_button_zl.png", 0.8462f},
 			{"switch/switch_button_zr.png", 0.8462f},
 			{"switch/switch_button_plus.png", 1.0000f},
+			{"switch/switch_button_minus.png", 1.0000f},
 			{"switch/switch_stick_l.png", 1.0000f},
 			{"switch/switch_stick_l_up.png", 1.0000f},
 			{"switch/switch_stick_l_down.png", 1.0000f},
@@ -178,6 +182,7 @@ namespace openrayman::game
 			{"steamdeck/steamdeck_button_l2.png", 1.0000f},
 			{"steamdeck/steamdeck_button_r2.png", 1.0000f},
 			{"steamdeck/steamdeck_button_options.png", 0.8462f},
+			{"steamdeck/steamdeck_button_view.png", 0.8462f},
 			{"steamdeck/steamdeck_stick_l.png", 1.0000f},
 			{"steamdeck/steamdeck_stick_l_up.png", 1.0000f},
 			{"steamdeck/steamdeck_stick_l_down.png", 1.0000f},

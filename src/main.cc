@@ -1150,6 +1150,8 @@ namespace
 			{ SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 13 }, // camera right (W); both: action 18 (Num0)
 			{ SDL_GAMEPAD_BUTTON_LEFT_STICK, 14 },     // action 12
 			{ SDL_GAMEPAD_BUTTON_RIGHT_STICK, 14 },
+			// Ours (user, 2026-12-07): Select / Back / View / Share / Create / Minus -> F1 (Murfy help, Knowledge of the World).
+			{ SDL_GAMEPAD_BUTTON_BACK, openrayman::game::input::select_button },
 		};
 		// Ours, as modern games do (user, 2026-11-25): while a menu is open A confirms (button 10)
 		// and B goes back (11); the game's data has it the other way round (B confirms, A backs).
@@ -1232,6 +1234,14 @@ namespace
 		else if(!p.page_a && !a_held)
 			p.page_a = true;
 		a.input->set_extra_button(21, p.pad, 11, p.page_a);
+		// Ours (user, 2026-12-07): Back / Select acts as F1 (actions 22 and 23, which only test
+		// keyboard F1 in the data): hold next to a stone to call Murfy back, or press/hold for
+		// the Knowledge of the World screen.
+		if(p.pad == 0)
+		{
+			a.input->set_extra_button(22, p.pad, openrayman::game::input::select_button, true);
+			a.input->set_extra_button(23, p.pad, openrayman::game::input::select_button, true);
+		}
 		auto axis = [&](SDL_GamepadAxis sdl) { return std::int32_t(SDL_GetGamepadAxis(p.handle, sdl)); };
 		// Our choice, as in most games: the right stick pushed past half way left or right turns
 		// the camera like Q / W, within what the level's camera allows. Pushed right it presses button

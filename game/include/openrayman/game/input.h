@@ -20,6 +20,8 @@ namespace openrayman::game
 		// axes 4..9 (the first six axes of a pad, -32768..32767 raw).
 		static constexpr std::size_t pad_count = 4;
 		static constexpr std::size_t pad_button_count = 42;
+		// Ours (user, 2026-12-07): unused pad button slot for SDL Back / Select -> F1 (actions 22, 23).
+		static constexpr std::size_t select_button = 40;
 		static constexpr std::size_t pad_first_axis = 4;
 		static constexpr std::size_t pad_axis_count = 6;
 

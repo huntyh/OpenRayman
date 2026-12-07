@@ -122,6 +122,7 @@ standard gamepad onto them (`pad_map`):
 | `LEFT_TRIGGER` / `RIGHT_TRIGGER` | axis 6, negative | action 12 (DirectInput's combined trigger axis) |
 | left stick, d-pad (the d-pad overrides it) | axes 4 / 5 | movement (actions 0, 1) and the menus' up/down/left/right; up is negative, as in DirectInput |
 | `START` | the Esc key | pause |
+| `BACK` (Select / View / Share / Create / Minus) | button 40 -> extra button on actions 22, 23 | F1: hold to call Murfy at a stone, or press/hold for Knowledge of the World (ours; user, 2026-12-07) |
 
 `feed_pad` in `src/main.cc` reads the whole pad from SDL after any of its events. Sticks are
 -32768..32767 in SDL and the game scales them to -100..100; a 15% dead zone around the centre keeps

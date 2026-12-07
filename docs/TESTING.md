@@ -253,6 +253,7 @@ Steam Controller included, through SDL's own driver). Press Tab so the pad goes 
 - [ ] The right stick (left / right) and the shoulder buttons turn the camera (like Q and W),
       where the level lets it turn; both shoulders together like Num0
 - [ ] Start pauses (like Esc)
+- [ ] Select / Back (`View` on Xbox and Steam Deck, `Share`/`Create` on PlayStation, `Minus` on Switch) acts as F1: hold it next to a Murfy stone to call Murfy back, and press/hold it to open the Knowledge of the World screen (our improvement; see [IMPROVEMENTS.md](IMPROVEMENTS.md))
 - [ ] Unplug the pad while playing: Rayman stops instead of running on; plug it back in and it
       works again
 - [ ] In the menu (plain start or `--level Menu`): the d-pad and stick move the yellow entry, **A**
@@ -281,8 +282,9 @@ the Raycap score screen, or the New Game save-name screen:
       South (`A`/`Cross`/`B`), while shooting `Space` (e.g. Learn_10 first stone, charge shot,
       keg/plum/sphere throw, shell boost) stays East (`B`/`Circle`/`A`).
 - [ ] Multi-input controls show every bound pad input: Move shows left stick + d-pad; `Ctrl`/`Z`
-      shows West + LT + RT; `0` (Num0) shows LB + RB. `F1` and `End` show keycaps on keyboard and
-      remain text on gamepads.
+      shows West + LT + RT; `0` (Num0) shows LB + RB. `F1` shows the keycap on keyboard and Select
+      (`View`/`Create`/`Minus`) on gamepads; `End` shows the keycap on keyboard and remains text on
+      gamepads.
 - [ ] Check across languages (Options -> Game -> Language): French AZERTY (`Q`/`W`/`A`/`Z`), German
       QWERTZ (`STRG`/`Y`/`Hoch`/`Runter`/`Eingabe`), Spanish (`Intro`) and Italian (`Spazio`/`Invio`)
       all map cleanly, and redundant button words (`"the [Enter] button"`, `"le bouton [Enter]"`,

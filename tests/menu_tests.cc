@@ -581,6 +581,60 @@ TEST_CASE("real data: the controller's A turns dialogue pages only while asked, 
 	CHECK(counter(21)<0);
 }
 
+TEST_CASE("real data: gamepad Back/Select reaches the F1 actions (22 and 23), including holding")
+{
+	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+	auto files=load_level_files(*data,"Learn_10");
+	game::live_memory memory(files.memory);
+	game::input keys(memory,read_input_actions(files));
+	auto counter=[&](std::size_t action) { return memory.read<std::int32_t>(keys.action(action)+input_action::counter); };
+
+	keys.set_extra_button(22,0,game::input::select_button,true);
+	keys.set_extra_button(23,0,game::input::select_button,true);
+	keys.step();
+	CHECK(counter(22)<0);
+	CHECK(counter(23)<0);
+
+	// Pressing Back/Select triggers press edge (counter == 1) on both F1 actions.
+	keys.set_pad_button(0,game::input::select_button,true);
+	keys.step();
+	CHECK(counter(22)==1);
+	CHECK(counter(23)==1);
+
+	// Holding keeps incrementing the counter (needed for holding 1.5 s at a Murfy stone).
+	for(int tick=2; tick<=5; ++tick)
+	{
+		keys.step();
+		CHECK(counter(22)==tick);
+		CHECK(counter(23)==tick);
+	}
+
+	// Releasing triggers release edge (counter == -1), then counts down.
+	keys.set_pad_button(0,game::input::select_button,false);
+	keys.step();
+	CHECK(counter(22)==-1);
+	CHECK(counter(23)==-1);
+	keys.step();
+	CHECK(counter(22)==-2);
+	CHECK(counter(23)==-2);
+
+	// Keyboard F1 (DirectInput 0x3B) still works independently alongside the pad route.
+	keys.set_key(0x3B,true);
+	keys.step();
+	CHECK(counter(22)==1);
+	CHECK(counter(23)==1);
+	keys.set_pad_button(0,game::input::select_button,true);
+	keys.step();
+	keys.set_pad_button(0,game::input::select_button,false);
+	keys.step();
+	CHECK(counter(22)==3);
+	CHECK(counter(23)==3);
+	keys.set_key(0x3B,false);
+	keys.step();
+	CHECK(counter(22)==-1);
+	CHECK(counter(23)==-1);
+}
+
 TEST_CASE("real data: the Delete list shows every save, the newest first in yellow")
 {
 	auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
