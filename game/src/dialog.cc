@@ -600,10 +600,12 @@ namespace openrayman::game
 		}
 
 		// Typos in the game's own text, corrected (docs/IMPROVEMENTS.md). English 390..392 read
-		// "Err. The gale can't be Saved/Loaded/Deleted" (user, 2026-11-30).
+		// "Err. The gale can't be Saved/Loaded/Deleted" (user, 2026-11-30); German 390 omits
+		// the colon in "/O400Enter".
 		std::string fix_text(std::string text)
 		{
 			if(const auto at = text.find("The gale can't"); at != std::string::npos) text.replace(at + 4, 4, "game");
+			if(const auto at = text.find("/O400Enter"); at != std::string::npos) text.insert(at + 5, 1, ':');
 			return text;
 		}
 	}

@@ -258,7 +258,9 @@ namespace openrayman
 
 	const dialog_renderer::device_glyph* dialog_renderer::device_glyph_for(game::glyph_device device, game::glyph_icon icon)
 	{
-		const game::glyph_device resolved = device == game::glyph_device::keyboard ? game::glyph_device::xbox : device;
+		const game::glyph_device resolved = game::is_keyboard_icon(icon)
+			? game::glyph_device::keyboard
+			: (device == game::glyph_device::keyboard ? game::glyph_device::xbox : device);
 		auto [it, inserted] = m_device_glyphs.try_emplace({resolved, icon});
 		if(!inserted) return it->second ? &*it->second : nullptr;
 
@@ -323,10 +325,11 @@ namespace openrayman
 		// the inner label and a circular 4 px outer rim stay dark for crisp legibility.
 		constexpr int rim = 4;
 		constexpr int ref_top = 12, ref_bottom = 116; // 104 px reference height for 96 px Kenney icons + 4 px rim
+		const bool tight_vertical = game::is_keyboard_icon(icon);
 		const int cx0 = std::max(0, min_x - rim);
 		const int cx1 = std::min(w, max_x + 1 + rim);
-		const int cy0 = std::min(ref_top, std::max(0, min_y - rim));
-		const int cy1 = std::max(ref_bottom, std::min(h, max_y + 1 + rim));
+		const int cy0 = tight_vertical ? std::max(0, min_y - rim) : std::min(ref_top, std::max(0, min_y - rim));
+		const int cy1 = tight_vertical ? std::min(h, max_y + 1 + rim) : std::max(ref_bottom, std::min(h, max_y + 1 + rim));
 		const int cw = cx1 - cx0, ch = cy1 - cy0;
 		std::vector<std::uint8_t> rgba(std::size_t(cw) * std::size_t(ch) * 4, 0);
 
@@ -368,8 +371,9 @@ namespace openrayman
 		const texture_handle tex = m_device.create_texture({std::uint32_t(cw), std::uint32_t(ch), rgba},
 			{.min = texture_min_filter::trilinear, .mag = texture_mag_filter::linear});
 		if(!tex) return nullptr;
-		const float ref_h = float(ref_bottom - ref_top);
-		it->second = device_glyph{tex, float(cy0 - ref_top) / ref_h, float(cy1 - ref_top) / ref_h};
+		const float top_rel = tight_vertical ? 0.0f : float(cy0 - ref_top) / float(ref_bottom - ref_top);
+		const float bottom_rel = tight_vertical ? 1.0f : float(cy1 - ref_top) / float(ref_bottom - ref_top);
+		it->second = device_glyph{tex, top_rel, bottom_rel};
 		return &*it->second;
 	}
 

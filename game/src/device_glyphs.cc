@@ -32,22 +32,71 @@ namespace openrayman::game
 			icons_jump,
 			icons_shoot,
 			icons_strafe,
+			icons_strafe,       // dive (same pad inputs as strafe: action 12)
 			icons_camera_left,
 			icons_camera_right,
 			icons_camera_look,
+			{},                 // camera_end: no pad equivalent, keep as text on pads
 			icons_j_action,
+			{},                 // help (F1): no pad equivalent, keep as text on pads
 			icons_move,
 			icons_move_up,
 			icons_move_down,
 			icons_move_left,
 			icons_move_right,
 			icons_confirm,
+			icons_confirm,      // confirm_space: Space for menus/dialogue/skip -> South (A)
 			icons_cancel,
 			icons_pause,
 		}};
 
-		// Kenney Input Prompts 1.5A (Double/128px): relative path and cropped width / 104 reference height.
-		using family_assets = std::array<glyph_asset, std::size_t(glyph_icon::count)>;
+		// Keyboard keycap icon sequences per control action (language-specific letter keys handled in control_glyphs).
+		constexpr glyph_icon kb_a[] = { glyph_icon::key_a };
+		constexpr glyph_icon kb_q[] = { glyph_icon::key_q };
+		constexpr glyph_icon kb_w[] = { glyph_icon::key_w };
+		constexpr glyph_icon kb_z[] = { glyph_icon::key_z };
+		constexpr glyph_icon kb_y[] = { glyph_icon::key_y };
+		constexpr glyph_icon kb_j[] = { glyph_icon::key_j };
+		constexpr glyph_icon kb_0[] = { glyph_icon::key_0 };
+		constexpr glyph_icon kb_space[] = { glyph_icon::key_space };
+		constexpr glyph_icon kb_ctrl[] = { glyph_icon::key_ctrl };
+		constexpr glyph_icon kb_enter[] = { glyph_icon::key_enter };
+		constexpr glyph_icon kb_escape[] = { glyph_icon::key_escape };
+		constexpr glyph_icon kb_end[] = { glyph_icon::key_end };
+		constexpr glyph_icon kb_f1[] = { glyph_icon::key_f1 };
+		constexpr glyph_icon kb_arrows[] = { glyph_icon::key_arrows };
+		constexpr glyph_icon kb_arrow_up[] = { glyph_icon::key_arrow_up };
+		constexpr glyph_icon kb_arrow_down[] = { glyph_icon::key_arrow_down };
+		constexpr glyph_icon kb_arrow_left[] = { glyph_icon::key_arrow_left };
+		constexpr glyph_icon kb_arrow_right[] = { glyph_icon::key_arrow_right };
+
+		// Kenney Input Prompts 1.5A (Double/128px): relative path and aspect ratio.
+		// Pad icons use a shared 104 px reference height; keyboard keycaps crop tightly so wide
+		// keys (Space, Ctrl, Arrows) keep uniform keycap height with A/Esc/F1.
+		constexpr std::size_t pad_icon_count = std::size_t(glyph_icon::key_a);
+		constexpr std::size_t keyboard_icon_count = std::size_t(glyph_icon::count) - pad_icon_count;
+		using family_assets = std::array<glyph_asset, pad_icon_count>;
+
+		constexpr std::array<glyph_asset, keyboard_icon_count> keyboard_assets{{
+			{"keyboard/keyboard_a.png", 1.0000f},
+			{"keyboard/keyboard_q.png", 1.0000f},
+			{"keyboard/keyboard_w.png", 1.0000f},
+			{"keyboard/keyboard_z.png", 1.0000f},
+			{"keyboard/keyboard_y.png", 1.0000f},
+			{"keyboard/keyboard_j.png", 1.0000f},
+			{"keyboard/keyboard_0.png", 1.0000f},
+			{"keyboard/keyboard_space.png", 1.6250f},
+			{"keyboard/keyboard_ctrl.png", 1.3000f},
+			{"keyboard/keyboard_enter.png", 1.0000f},
+			{"keyboard/keyboard_escape.png", 1.0000f},
+			{"keyboard/keyboard_end.png", 1.0000f},
+			{"keyboard/keyboard_f1.png", 1.0000f},
+			{"keyboard/keyboard_arrows.png", 1.4706f},
+			{"keyboard/keyboard_arrow_up.png", 1.0000f},
+			{"keyboard/keyboard_arrow_down.png", 1.0000f},
+			{"keyboard/keyboard_arrow_left.png", 1.0000f},
+			{"keyboard/keyboard_arrow_right.png", 1.0000f},
+		}};
 
 		constexpr family_assets xbox_assets{{
 			{"xbox/xbox_button_a.png", 1.0000f},
@@ -159,14 +208,77 @@ namespace openrayman::game
 			return true;
 		}
 
+		bool istarts_with(std::string_view s, std::string_view prefix)
+		{
+			return s.size() >= prefix.size() && iequals(s.substr(0, prefix.size()), prefix);
+		}
+
+		bool iends_with(std::string_view s, std::string_view suffix)
+		{
+			return s.size() >= suffix.size() && iequals(s.substr(s.size() - suffix.size()), suffix);
+		}
+
+		bool icontains(std::string_view haystack, std::string_view needle)
+		{
+			if(needle.empty() || haystack.size() < needle.size()) return false;
+			for(std::size_t i = 0; i + needle.size() <= haystack.size(); ++i)
+				if(iequals(haystack.substr(i, needle.size()), needle))
+					return true;
+			return false;
+		}
+
 		bool is_trailing_punctuation(char c)
 		{
 			return c == ' ' || c == '.' || c == ',' || c == ':' || c == '!' || c == '?';
 		}
 
+		// Verified across all 3,330 localized strings + 70 levels: these 8 IDs name Space for
+		// shooting / action 11 (throw forward, speed up shell, toss sphere -> pad East / B).
+		bool is_shoot_space_id(int text_id)
+		{
+			switch(text_id)
+			{
+			case 258: case 259: case 475: case 514:
+			case 555: case 561: case 566: case 571:
+				return true;
+			default:
+				return false;
+			}
+		}
+
+		control_action space_action_for(int text_id, std::string_view context)
+		{
+			if(is_shoot_space_id(text_id)) return control_action::shoot;
+			if(text_id >= 0) return control_action::confirm_space;
+			if(!context.empty())
+			{
+				static constexpr std::string_view confirm_cues[] = {
+					"continu", "skip", "passer", "saltar", "salta", "prosegu",
+					"weiter", "fortfahr", "berspring", "confirm", "valid", "page",
+				};
+				for(std::string_view cue : confirm_cues)
+					if(icontains(context, cue))
+						return control_action::confirm_space;
+
+				static constexpr std::string_view shoot_cues[] = {
+					"shoot", "shot", "fire", "throw", "toss", "faster",
+					"tir", "lancer", "jeter", "accel",
+					"dispar", "lanz", "arroj", "tirar",
+					"spara", "colpir", "pugno", "lanci",
+					"schie", "schu", "werf", "wirf", "schneller",
+				};
+				for(std::string_view cue : shoot_cues)
+					if(icontains(context, cue))
+						return control_action::shoot;
+			}
+			return control_action::confirm_space;
+		}
+
 		float icon_aspect(glyph_device device, glyph_icon icon)
 		{
-			const glyph_device resolved = device == glyph_device::keyboard ? glyph_device::xbox : device;
+			const glyph_device resolved = is_keyboard_icon(icon)
+				? glyph_device::keyboard
+				: (device == glyph_device::keyboard ? glyph_device::xbox : device);
 			if(auto asset = glyph_asset_for(resolved, icon)) return asset->aspect;
 			return 1.0f;
 		}
@@ -179,10 +291,50 @@ namespace openrayman::game
 		return action_glyph_table[index];
 	}
 
+	std::span<const glyph_icon> control_glyphs(control_action action, glyph_device device, unsigned language)
+	{
+		if(device != glyph_device::keyboard)
+			return control_glyphs(action);
+
+		switch(action)
+		{
+		case control_action::jump:         return language == 1 ? std::span<const glyph_icon>(kb_q) : std::span<const glyph_icon>(kb_a);
+		case control_action::shoot:        return kb_space;
+		case control_action::strafe:       return kb_ctrl;
+		case control_action::dive:
+			if(language == 1) return kb_w;
+			if(language == 4) return kb_y;
+			return kb_z;
+		case control_action::camera_left:  return language == 1 ? std::span<const glyph_icon>(kb_a) : std::span<const glyph_icon>(kb_q);
+		case control_action::camera_right: return language == 1 ? std::span<const glyph_icon>(kb_z) : std::span<const glyph_icon>(kb_w);
+		case control_action::camera_look:  return kb_0;
+		case control_action::camera_end:   return kb_end;
+		case control_action::j_action:     return kb_j;
+		case control_action::help:         return kb_f1;
+		case control_action::move:         return kb_arrows;
+		case control_action::move_up:      return kb_arrow_up;
+		case control_action::move_down:    return kb_arrow_down;
+		case control_action::move_left:    return kb_arrow_left;
+		case control_action::move_right:   return kb_arrow_right;
+		case control_action::confirm:      return kb_enter;
+		case control_action::confirm_space:return kb_space;
+		case control_action::cancel:       return kb_escape;
+		case control_action::pause:        return kb_escape;
+		case control_action::count:        break;
+		}
+		return {};
+	}
+
 	std::optional<glyph_asset> glyph_asset_for(glyph_device device, glyph_icon icon)
 	{
 		const auto index = std::size_t(icon);
 		if(index >= std::size_t(glyph_icon::count)) return std::nullopt;
+		if(device == glyph_device::keyboard)
+		{
+			if(!is_keyboard_icon(icon)) return std::nullopt;
+			return keyboard_assets[index - pad_icon_count];
+		}
+		if(is_keyboard_icon(icon)) return std::nullopt;
 		switch(device)
 		{
 		case glyph_device::keyboard: return std::nullopt;
@@ -194,17 +346,21 @@ namespace openrayman::game
 		return std::nullopt;
 	}
 
-	std::optional<control_action> control_for_word(std::string_view word, unsigned language, int bank, int text_id)
+	std::optional<control_action> control_for_word(std::string_view word, unsigned language, int bank,
+		int text_id, std::string_view context)
 	{
 		if(word.empty()) return std::nullopt;
 		if(bank == 800)
 			return iequals(word, "p") ? std::optional(control_action::move) : std::nullopt;
 		if(bank != 200 && bank != 400) return std::nullopt;
 
-		// Confirm and direction words appear in both /o200: and /o400: menu/hint spans.
+		// Confirm, Space and direction words appear in both /o200: and /o400: menu/hint spans.
 		if(iequals(word, "enter") || iequals(word, "entree") || iequals(word, "entr\xe9" "e")
-			|| iequals(word, "intro") || iequals(word, "invio"))
+			|| iequals(word, "eingabe") || iequals(word, "intro") || iequals(word, "invio"))
 			return control_action::confirm;
+		if(iequals(word, "space") || iequals(word, "espace") || iequals(word, "leertaste")
+			|| iequals(word, "espacio") || iequals(word, "spazio"))
+			return space_action_for(text_id, context);
 		if(iequals(word, "up") || iequals(word, "haut") || iequals(word, "arriba")
 			|| iequals(word, "su") || iequals(word, "hoch"))
 			return control_action::move_up;
@@ -220,14 +376,16 @@ namespace openrayman::game
 
 		if(bank != 200) return std::nullopt;
 
-		if(iequals(word, "space") || iequals(word, "spazio"))
-			return control_action::shoot;
 		if(iequals(word, "ctrl") || iequals(word, "strg"))
 			return control_action::strafe;
 		if(word == "0")
 			return control_action::camera_look;
+		if(iequals(word, "end") || iequals(word, "ende") || iequals(word, "fine"))
+			return control_action::camera_end;
 		if(iequals(word, "j"))
 			return control_action::j_action;
+		if(iequals(word, "f1"))
+			return control_action::help;
 		if(iequals(word, "esc"))
 			return control_action::pause;
 
@@ -238,7 +396,7 @@ namespace openrayman::game
 		if(language == 1)
 		{
 			if(iequals(word, "q")) return control_action::jump;
-			if(iequals(word, "w")) return control_action::strafe;
+			if(iequals(word, "w")) return control_action::dive;
 			if(iequals(word, "a")) return control_action::camera_left;
 			if(iequals(word, "z")) return control_action::camera_right;
 		}
@@ -253,8 +411,8 @@ namespace openrayman::game
 				return control_action::camera_left;
 			}
 			if(iequals(word, "w")) return control_action::camera_right;
-			if(language == 4 && iequals(word, "y")) return control_action::strafe;
-			if(language != 4 && iequals(word, "z")) return control_action::strafe;
+			if(language == 4 && iequals(word, "y")) return control_action::dive;
+			if(language != 4 && iequals(word, "z")) return control_action::dive;
 		}
 		return std::nullopt;
 	}
@@ -274,12 +432,17 @@ namespace openrayman::game
 	rewritten_control_text rewrite_control_text(std::string_view prepared, int revealed,
 		glyph_device device, unsigned language, int text_id)
 	{
-		if(device == glyph_device::keyboard || prepared.empty())
+		if(prepared.empty())
 			return {std::string(prepared), revealed};
 
 		std::string out;
 		out.reserve(prepared.size() + 32);
 		int pending_bank = -1;
+		std::size_t cmd_out_start = std::string::npos;
+		int cmd_orig_vis = 0;
+		bool trim_button_after = false;
+		std::size_t trailing_space_out = std::string::npos;
+		int trailing_space_orig_vis = 0;
 		int orig_vis = 0;
 		int new_vis = 0;
 
@@ -289,6 +452,13 @@ namespace openrayman::game
 			orig_vis += len;
 			new_vis += shown;
 			out.append(s);
+		};
+
+		auto trim_before_cmd = [&](std::size_t drop) {
+			out.erase(cmd_out_start - drop, drop);
+			cmd_out_start -= drop;
+			const int shown = std::clamp(revealed - (cmd_orig_vis - int(drop)), 0, int(drop));
+			new_vis = std::max(0, new_vis - shown);
 		};
 
 		for(std::size_t i = 0; i < prepared.size();)
@@ -306,10 +476,15 @@ namespace openrayman::game
 				{
 					std::string num(prepared.substr(i + 2, end - (i + 2)));
 					pending_bank = std::atoi(num.c_str());
+					cmd_out_start = out.size();
+					cmd_orig_vis = orig_vis;
 				}
 				else
 				{
 					pending_bank = -1;
+					cmd_out_start = std::string::npos;
+					trim_button_after = false;
+					trailing_space_out = std::string::npos;
 					if(code == 'g')
 					{
 						if(orig_vis < revealed) ++new_vis;
@@ -322,11 +497,38 @@ namespace openrayman::game
 			}
 
 			const auto next = prepared.find('/', i);
-			const auto chunk = prepared.substr(i, next == std::string_view::npos ? prepared.size() - i : next - i);
+			std::string_view chunk = prepared.substr(i, next == std::string_view::npos ? prepared.size() - i : next - i);
 			i += chunk.size();
 
 			const int bank = pending_bank;
 			pending_bank = -1;
+
+			// Drop redundant "button"/"botón"/"Knopf" right after a replaced Enter glyph
+			// (EN/ES IDs 387-392, DE ID 665).
+			if(trim_button_after)
+			{
+				trim_button_after = false;
+				std::size_t drop = 0;
+				bool drop_trailing_space = false;
+				if(istarts_with(chunk, "button ")) { drop = 7; drop_trailing_space = true; }
+				else if(istarts_with(chunk, "bot\xf3n ")) { drop = 6; drop_trailing_space = true; }
+				else if(istarts_with(chunk, " knopf") && (chunk.size() == 6 || is_trailing_punctuation(chunk[6])))
+				{
+					drop = 6;
+				}
+				if(drop > 0)
+				{
+					orig_vis += int(drop);
+					chunk.remove_prefix(drop);
+					if(drop_trailing_space && trailing_space_out != std::string::npos && trailing_space_out < out.size())
+					{
+						out.erase(trailing_space_out, 1);
+						if(trailing_space_orig_vis < revealed && new_vis > 0) --new_vis;
+					}
+				}
+				trailing_space_out = std::string::npos;
+				if(chunk.empty()) continue;
+			}
 
 			if(bank == 200 || bank == 400 || bank == 800)
 			{
@@ -335,11 +537,26 @@ namespace openrayman::game
 				std::size_t end = chunk.size();
 				while(end > lead && is_trailing_punctuation(chunk[end - 1])) --end;
 				const auto core = chunk.substr(lead, end - lead);
-				if(auto action = control_for_word(core, language, bank, text_id))
+				if(auto action = control_for_word(core, language, bank, text_id, prepared))
 				{
-					const auto icons = control_glyphs(*action);
+					const auto icons = control_glyphs(*action, device, language);
 					if(!icons.empty())
 					{
+						// Drop redundant words immediately before the replaced keycap/button
+						// (EN 387-392 "Press the", FR 387-392/404-405 "le bouton", ES 213 "el botón").
+						if(lead == 0 && cmd_out_start != std::string::npos)
+						{
+							const std::string_view before(out.data(), cmd_out_start);
+							if(*action == control_action::confirm)
+							{
+								if(iends_with(before, "press the ")) trim_before_cmd(4);
+								else if(iends_with(before, "le bouton ")) trim_before_cmd(10);
+							}
+							else if(*action == control_action::jump)
+							{
+								if(iends_with(before, "el bot\xf3n ")) trim_before_cmd(9);
+							}
+						}
 						advance_plain(chunk.substr(0, lead));
 						const int orig_len = int(core.size());
 						const int new_len = int(icons.size());
@@ -354,7 +571,19 @@ namespace openrayman::game
 							out += std::to_string(int(icon));
 							out += ':';
 						}
-						advance_plain(chunk.substr(end));
+						const auto tail = chunk.substr(end);
+						if(*action == control_action::confirm)
+						{
+							trim_button_after = true;
+							if(tail == " ")
+							{
+								trailing_space_out = out.size();
+								trailing_space_orig_vis = orig_vis;
+							}
+							else
+								trailing_space_out = std::string::npos;
+						}
+						advance_plain(tail);
 						continue;
 					}
 				}
@@ -367,7 +596,6 @@ namespace openrayman::game
 	void apply_device_glyphs(dialog_text& text, glyph_device device, unsigned language)
 	{
 		text.device = device;
-		if(device == glyph_device::keyboard) return;
 		auto rewritten = rewrite_control_text(text.prepared, text.revealed, device, language, text.text_id);
 		text.prepared = std::move(rewritten.prepared);
 		text.revealed = rewritten.revealed;

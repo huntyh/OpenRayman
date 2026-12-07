@@ -25,24 +25,29 @@ namespace openrayman::game
 	{
 		jump = 0,
 		shoot,
-		strafe,       // action 12: Ctrl / Z (strafe, lock on, centre camera, dive, stabilize)
-		camera_left,  // Q (A in French)
-		camera_right, // W (Z in French)
-		camera_look,  // Num0 (LB + RB together)
-		j_action,     // J
-		move,         // /o800:p (arrows)
+		strafe,        // action 12: Ctrl / STRG (strafe, lock on, centre camera, stabilize)
+		dive,          // action 12: Z (EN/ES/IT), W (FR), Y (DE) (dive underwater, descend)
+		camera_left,   // Q (A in French)
+		camera_right,  // W (Z in French)
+		camera_look,   // Num0 (LB + RB together)
+		camera_end,    // End / Ende / fine (keyboard keycap; text on pad)
+		j_action,      // J
+		help,          // F1 (keyboard keycap; text on pad)
+		move,          // /o800:p (arrows)
 		move_up,
 		move_down,
 		move_left,
 		move_right,
-		confirm,      // Enter (South in menus)
-		cancel,       // Back (East in menus)
-		pause,        // Esc (Start)
+		confirm,       // Enter (South on pad, Enter keycap on keyboard)
+		confirm_space, // Non-shooting Space (South on pad, Space keycap on keyboard)
+		cancel,        // Back (East in menus)
+		pause,         // Esc (Start on pad, Esc keycap on keyboard)
 		count,
 	};
 
 	enum class glyph_icon : std::uint8_t
 	{
+		// Gamepad icons (0..19)
 		south = 0,
 		east,
 		west,
@@ -63,8 +68,32 @@ namespace openrayman::game
 		dpad_left,
 		dpad_right,
 		plus,
+		// Keyboard keycap icons (20..37)
+		key_a,
+		key_q,
+		key_w,
+		key_z,
+		key_y,
+		key_j,
+		key_0,
+		key_space,
+		key_ctrl,
+		key_enter,
+		key_escape,
+		key_end,
+		key_f1,
+		key_arrows,
+		key_arrow_up,
+		key_arrow_down,
+		key_arrow_left,
+		key_arrow_right,
 		count,
 	};
+
+	constexpr bool is_keyboard_icon(glyph_icon icon)
+	{
+		return icon >= glyph_icon::key_a && icon < glyph_icon::count;
+	}
 
 	struct glyph_asset
 	{
@@ -75,13 +104,19 @@ namespace openrayman::game
 	// Pad glyph sequence for a control action (one table of bindings).
 	std::span<const glyph_icon> control_glyphs(control_action action);
 
-	// Asset path and aspect ratio for an icon on a gamepad family; empty for keyboard.
+	// Device-aware glyph sequence for a control action (language uses VM order: 0=EN, 1=FR, 2=ES, 3=IT, 4=DE).
+	// Returns an empty span when the device has no glyph equivalent (e.g. F1 / End on gamepads).
+	std::span<const glyph_icon> control_glyphs(control_action action, glyph_device device, unsigned language = 0);
+
+	// Asset path and aspect ratio for an icon on a device (pad families for pad icons, keyboard for key_* icons).
 	std::optional<glyph_asset> glyph_asset_for(glyph_device device, glyph_icon icon);
 
 	// Map a highlighted key word (in game single-byte Latin-1 encoding) to a control action.
 	// language uses the VM order: 0=EN, 1=FR, 2=ES, 3=IT, 4=DE.
 	// bank is the immediately preceding /o<bank>: code (200, 400, or 800).
-	std::optional<control_action> control_for_word(std::string_view word, unsigned language, int bank = 200, int text_id = -1);
+	// context (optional full prepared string) helps disambiguate Space when text_id < 0.
+	std::optional<control_action> control_for_word(std::string_view word, unsigned language, int bank = 200,
+		int text_id = -1, std::string_view context = {});
 
 	// Parse OPENRAYMAN_GLYPHS values (keyboard, xbox, playstation, switch, steamdeck).
 	std::optional<glyph_device> parse_glyph_device(std::string_view name);
@@ -92,8 +127,8 @@ namespace openrayman::game
 		int revealed = 0;
 	};
 
-	// Replace highlighted control words and /o800:p symbols with inline /g<icon>: tokens for a gamepad.
-	// Leaves text untouched when device is keyboard.
+	// Replace highlighted control words and /o800:p symbols with inline /g<icon>: tokens for the active device
+	// (gamepad icons on pads, keycap icons on keyboard; leaves unmapped pad keys like F1/End as text).
 	rewritten_control_text rewrite_control_text(std::string_view prepared, int revealed,
 		glyph_device device, unsigned language, int text_id = -1);
 
