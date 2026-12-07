@@ -335,6 +335,13 @@ the main menu; `--level Menu` does the same) and compare with the GOG game side 
       removed and `"OpenRayman 0.1.0"` sits in the lower right corner). Up/Down move the yellow
       entry; Load and Delete reflect the saves in OpenRayman's own folder (use synthetic slots for
       testing).
+- [ ] With at least one save in OpenRayman's save folder, **Continue** appears at the top of the
+      main menu (selected by default, butterfly perched on it, six rows evenly spaced at both 4:3
+      and widescreen). Confirming it (Enter, pad A, or mouse click) loads the newest save directly,
+      just like picking the first entry in Load. Moving past Continue with arrows, pad d-pad/stick,
+      or mouse hover still reaches New Game, Load, Delete, Options and Exit; switching language in
+      Options updates the label across all five languages (`Continue` / `Continuer` / `Fortsetzen` /
+      `Continuar` / `Continua`). With no saves, Continue is absent and the menu is unchanged.
 - [ ] Enter on New Game, type a name and confirm: Jail_10 loads and the intro starts ("A planet of
       anguish and pain..."). The save it writes goes to OpenRayman's own folder, so the GOG save
       folder stays untouched.

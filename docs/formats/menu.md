@@ -447,7 +447,12 @@ main menu) only moves to entries whose state is above 1 and not 4, and the draw 
 0. After each tick `drop_site_entry` finds the entry with text 0x16A wherever a (re)build put it
 (main menu row 4 in both versions: boot menu when procedure 344's pair is 0, var24 = 1, and the
 from-game one; pause menu row 3), sets its state to 0, empties its screen slot and re-spaces
-the rest 100 apart, centred on the old column. The version line uses screen slot 45.
+the rest 100 apart, centred on the old column. When the main menu (behaviour 11, entry 0 = 0x166)
+has at least one save in OpenRayman's save folder, it instead shifts the remaining five rows down
+to y = 350..750 so `menu_continue_entry` (card #147, slot 44 at y = 250) sits cleanly at the top
+of the original 250..750 column and is selected by default. Confirming Continue invokes function
+91's loader for list position 1 (the newest save) and hands off to behaviour 15 (or behaviour 25
+on load failure), keeping all script entry indices unchanged. The version line uses screen slot 45.
 
 ### The butterfly cursor
 

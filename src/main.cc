@@ -250,6 +250,7 @@ namespace
 		game::engine_options options;
 		game::options_page options_ui;
 		game::menu_back_entry menu_back;
+		game::menu_continue_entry menu_continue;
 		std::uint32_t menu_camera_anchor = 0;
 		game::screen_text options_previous_text;
 		std::array<bool, 6> options_keys{};
@@ -778,6 +779,7 @@ namespace
 				values = id != game::option_id::sound && id != game::option_id::display && id != game::option_id::graphics && id != game::option_id::game && id != game::option_id::back;
 			}
 			else if(a.menu_back.active && i == game::menu_back_entry::slot) {}
+			else if(a.menu_continue.active && i == game::menu_continue_entry::slot) {}
 			else if(!game::script_menu_entry(*a.vm, slot.owner, int(i), a.vm->paused())) continue;
 			targets.push_back({game::screen_slot_rectangle(slot,w,h,current_glyph_device(a),a.vm->language),int(i),slot.owner,values});
 		}
@@ -808,8 +810,10 @@ namespace
 		else if(a.saves->explaining) {}
 		else if(a.options_ui.active) { changed = a.options_ui.selected != target.entry-1; a.options_ui.selected = target.entry-1; }
 		else if(a.menu_back.active && target.entry == game::menu_back_entry::slot) changed = a.menu_back.select(*a.vm,a.menu_controller,true);
+		else if(a.menu_continue.active && target.entry == game::menu_continue_entry::slot) changed = a.menu_continue.select(*a.vm,a.menu_controller,true);
 		else {
 			changed = a.menu_back.select(*a.vm,a.menu_controller,false);
+			changed = a.menu_continue.select(*a.vm,a.menu_controller,false) || changed;
 			changed = game::select_script_menu_entry(*a.vm,target.owner,target.entry,a.vm->paused()) || changed;
 		}
 		if(changed) a.vm->play_sound(game::menu_move_sound,0,119,-1);
@@ -1719,6 +1723,8 @@ namespace
 				const bool menu = a.menu_controller ? game::drop_site_entry(*a.vm, a.menu_controller, false)
 					: a.vm->paused() && game::drop_site_entry(*a.vm, a.pause_controller, true);
 				game::show_menu_version(a.vm->screen_text(), menu);
+				if(a.menu_controller && !a.options_ui.active)
+					a.menu_continue.sync(*a.vm, a.menu_controller);
 			}
 			if(!rumble_ready(a))
 				stop_rumble(a);
@@ -3248,6 +3254,7 @@ namespace
 			a.name_editor = {};
 			a.options_ui = {};
 			a.menu_back = {};
+			a.menu_continue = {};
 			a.menu_camera_anchor = 0;
 			a.options_keys = {};
 			a.options_releasing = false;
@@ -3298,6 +3305,7 @@ namespace
 					}
 					if(!a.options_ui.active)
 					{
+						if(!a.saves->confirmation && a.menu_continue.update(vm, *a.input, controller)) return true;
 						if((behaviour != list + 2 * 12 && behaviour != list + 11 * 12) || vm.get_variable(self, 17).as_int() != 3 || !keys[4] || before[4]) return false;
 						open_options_page(a, vm);
 					}

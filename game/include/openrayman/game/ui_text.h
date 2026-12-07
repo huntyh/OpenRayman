@@ -13,7 +13,7 @@ namespace openrayman::game
 		yes, no, cancel, exists, load_question, delete_question, save_question, save_abandon_question, abandon_question, quit_question,
 		overwrite_question, autosave_question, lum_hint, saving_hint, power_hint, continue_hint, saving,
 		name_hint, english_name, french_name, spanish_name, italian_name, german_name, skip_prompt, restart_to_apply,
-		name_title, name_pad_hint, name_letters, name_accents, name_space, name_delete, name_done, count };
+		name_title, name_pad_hint, name_letters, name_accents, name_space, name_delete, name_done, continue_game, count };
 	using ui_translation = std::array<std::string_view, 5>;
 	const std::array<ui_translation, std::size_t(ui_key::count)>& ui_translations();
 	std::string ui_text(ui_key key, unsigned language, glyph_device device = glyph_device::keyboard);

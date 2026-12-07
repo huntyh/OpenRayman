@@ -243,10 +243,15 @@ namespace openrayman::game
 			}
 			m.write<std::int32_t>(state, 0);
 			vm.screen_text().remove(std::size_t(site));
+			// On the main menu (entry 0 is New Game, 0x166) with at least one save, leave `top`
+			// (250) open for our Continue entry so all six rows sit evenly at 250..750.
+			const auto first_text = element(l.text, 0);
+			const bool has_continue = !pause && first_text && m.u32(first_text) == 0x166u
+				&& !vm.save_folder.empty() && !save_order(vm.save_folder).empty();
 			int row = 0;
 			for(int i = 0; i < count; ++i) {
 				if(i == site) continue;
-				const int y = top + entry_step / 2 + row++ * entry_step;
+				const int y = top + (has_continue ? entry_step : entry_step / 2) + row++ * entry_step;
 				m.write<std::int32_t>(element(l.y, i), y);
 				if(const auto target = element(l.target_y, i)) m.write<std::int32_t>(target, y);
 				if(i < int(screen_text::slot_count) && vm.screen_text().at(std::size_t(i)).used)
@@ -419,5 +424,176 @@ namespace openrayman::game
 		vm.screen_text().set_field(slot, 7, selected ? 3.0f : 1.0f);
 		vm.screen_text().set_field(slot, 1, selected ? 1.0f : 0.0f);
 		return skip;
+	}
+
+	namespace
+	{
+		bool main_menu_with_saves(interpreter& vm, std::uint32_t controller)
+		{
+			auto& m = vm.memory();
+			auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+			auto field = [&](std::uint32_t base, std::uint32_t offset) { return base ? word(base + offset) : 0u; };
+			const auto actor = field(controller, 4), brain = field(actor, 0xC), mind = word(brain), model = word(mind);
+			if(!model) return false;
+			const auto list = word(word(model)), reflexes = word(field(model, 4));
+			const auto current = field(field(mind, 4), 8), reflex = field(field(mind, 8), 8);
+			if(!list || !reflexes) return false;
+			if(current != list + 11 * 12 || reflex != reflexes || vm.get_variable(controller, 21).as_int() != 6)
+				return false;
+			const auto texts = vm.get_variable(controller, 11);
+			if(texts.type != value_type::buffer || !m.contains(texts.word(), 12) || m.u32(texts.word() + 8) != 0x166u)
+				return false;
+			if(!vm.screen_text().at(0).used || vm.screen_text().at(0).alpha == 0)
+				return false;
+			return !vm.save_folder.empty() && !save_order(vm.save_folder).empty();
+		}
+	}
+
+	bool menu_continue_entry::sync(interpreter& vm, std::uint32_t controller)
+	{
+		if(!controller) return false;
+		auto& m = vm.memory();
+		auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+		auto field = [&](std::uint32_t base, std::uint32_t offset) { return base ? word(base + offset) : 0u; };
+		const auto actor = field(controller, 4), brain = field(actor, 0xC), mind = word(brain), model = word(mind);
+		const auto list = model ? word(word(model)) : 0u;
+		const auto current = mind ? field(field(mind, 4), 8) : 0u;
+		const bool show = main_menu_with_saves(vm, controller);
+		const bool entered = current != behaviour;
+		const std::uint32_t previous = behaviour;
+		behaviour = current;
+		if(!show)
+		{
+			active = false;
+			selected = false;
+			hold_until_released = false;
+			if(vm.screen_text().at(slot).used) vm.screen_text().remove(slot);
+			return false;
+		}
+		const bool became_active = !active;
+		active = true;
+		const float y = vm.screen_text().at(0).used ? vm.screen_text().at(0).y - float(entry_step) : 250.0f;
+		// Select Continue by default whenever the main menu opens fresh (var17 == 0 and not
+		// returning from New Game's Back, which leaves the cursor on New Game).
+		if((entered || became_active) && vm.get_variable(controller, 17).as_int() == 0 && previous != list + 8 * 12)
+		{
+			selected = true;
+			vm.screen_text().set_field(0, 7, 1.0f);
+			vm.screen_text().set_field(0, 1, 0.0f);
+			vm.set_variable(controller, 53, value::integer(500));
+			vm.set_variable(controller, 54, value::integer(int(y)));
+		}
+		vm.screen_text().set(slot, 500.0f, y, "/C:" + ui_text(ui_key::continue_game, vm.language), 255,
+			vm.get_variable(controller, 2).as_float(), controller);
+		vm.screen_text().set_field(slot, 7, selected ? 3.0f : 1.0f);
+		vm.screen_text().set_field(slot, 1, selected ? 1.0f : 0.0f);
+		return true;
+	}
+
+	bool menu_continue_entry::select(interpreter& vm, std::uint32_t controller, bool on)
+	{
+		if(!active || selected == on) return false;
+		selected = on;
+		const auto row = std::size_t(vm.get_variable(controller, 17).as_int());
+		const auto marked = on ? std::size_t(slot) : row;
+		if(row >= screen_text::slot_count || marked >= screen_text::slot_count) return false;
+		vm.screen_text().set_field(row, 7, on ? 1.0f : 3.0f);
+		vm.screen_text().set_field(row, 1, on ? 0.0f : 1.0f);
+		vm.screen_text().set_field(slot, 7, on ? 3.0f : 1.0f);
+		vm.screen_text().set_field(slot, 1, on ? 1.0f : 0.0f);
+		vm.set_variable(controller, 53, value::integer(500));
+		vm.set_variable(controller, 54, value::integer(int(vm.screen_text().at(marked).y)));
+		return true;
+	}
+
+	bool menu_continue_entry::update(interpreter& vm, input& keys, std::uint32_t controller)
+	{
+		const bool up = keys.key(0xC8) || keys.pad_axis(0, 5) < -16384;
+		const bool down = keys.key(0xD0) || keys.pad_axis(0, 5) > 16384;
+		const bool confirm = keys.key(0x1C) || keys.key(0x9C) || keys.key(0x39) || keys.pad_button(0, 10);
+		const bool up_pressed = up && !up_down;
+		const bool down_pressed = down && !down_down;
+		const bool confirm_pressed = confirm && !confirm_down;
+		up_down = up;
+		down_down = down;
+		confirm_down = confirm;
+
+		if(!sync(vm, controller)) return false;
+
+		if(hold_until_released)
+		{
+			if(up || down) return true;
+			hold_until_released = false;
+		}
+
+		const int row = vm.get_variable(controller, 17).as_int();
+		if(selected)
+		{
+			if(confirm_pressed)
+			{
+				auto& m = vm.memory();
+				const auto mind = m.u32(m.u32(m.u32(controller + 4) + 0xC));
+				const auto list = m.u32(m.u32(m.u32(mind)));
+				const auto reflexes = m.u32(m.u32(m.u32(mind) + 4));
+				const auto normal = m.u32(mind + 4);
+				const auto reflex = m.u32(mind + 8);
+				const int count = vm.get_variable(controller, 21).as_int();
+				selected = false;
+				active = false;
+				vm.screen_text().remove(slot);
+				for(int i = 0; i < count && i < int(screen_text::slot_count); ++i)
+					vm.screen_text().set_field(std::size_t(i), 0, 0);
+				vm.play_sound(menu_confirm_sound, 0, 119, -1);
+				vm.set_variable(controller, 53, value::integer(500));
+				vm.set_variable(controller, 54, value::integer(500));
+				vm.set_variable(controller, 24, value::integer(1));
+				vm.set_variable(controller, 55, value::integer(3));
+				const bool ok = vm.load_save_position && vm.load_save_position(1);
+				vm.set_variable(controller, 33, value::integer(ok ? 1 : 0));
+				if(ok)
+				{
+					if(vm.on_screen_text) vm.on_screen_text(controller, value::of(value_type::id, 0x184));
+					if(normal) vm.change_behaviour(normal, list + 15 * 12, false);
+					if(reflex) vm.change_behaviour(reflex, reflexes + 1 * 12, false);
+					behaviour = list + 15 * 12;
+				}
+				else
+				{
+					const float size = vm.get_variable(controller, 2).as_float();
+					const auto error_text = resolve_dialog_value(vm, value::of(value_type::id, 0x187)).value_or("");
+					vm.screen_text().set(8, 100.0f, 400.0f, error_text, 255, size, controller);
+					vm.screen_text().set_field(8, 2, 0);
+					if(normal) vm.change_behaviour(normal, list + 25 * 12, false);
+					if(reflex) vm.change_behaviour(reflex, reflexes + 1 * 12, false);
+					behaviour = list + 25 * 12;
+				}
+				return true;
+			}
+			if(down_pressed)
+			{
+				int target = -1;
+				for(int i = 0; i < vm.get_variable(controller, 21).as_int(); ++i)
+					if(script_menu_entry(vm, controller, i, false)) { target = i; break; }
+				if(target >= 0) vm.set_variable(controller, 17, value::integer(target));
+				select(vm, controller, false);
+				vm.play_sound(menu_move_sound, 0, 119, -1);
+				hold_until_released = true;
+			}
+			return true;
+		}
+		if(up_pressed)
+		{
+			bool first = true;
+			for(int i = 0; i < row; ++i)
+				if(script_menu_entry(vm, controller, i, false)) { first = false; break; }
+			if(first)
+			{
+				select(vm, controller, true);
+				vm.play_sound(menu_move_sound, 0, 119, -1);
+				hold_until_released = true;
+				return true;
+			}
+		}
+		return false;
 	}
 }

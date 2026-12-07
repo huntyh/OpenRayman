@@ -8,6 +8,7 @@
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/menu.h>
+#include <openrayman/game/ui_text.h>
 #include <chrono>
 #include <random>
 
@@ -892,4 +893,278 @@ TEST_CASE("real data: No in the Hall's Esc menu goes to the main menu without a 
  for(int i=0;i<40;++i) { tick(); if(!session->confirmation) CHECK(vm.screen_text().at(0).text != "/C:SAVE"); }
  CHECK_FALSE(session->confirmation); CHECK(vm.screen_text().at(0).text == "/C:NEW GAME"); CHECK(session->slot==0u);
  std::filesystem::remove_all(root);
+}
+
+TEST_CASE("Continue label exists in all five languages and fits 4:3 and widescreen")
+{
+ // VM language order: 0 English, 1 French, 2 Spanish, 3 Italian, 4 German.
+ constexpr const char* expected[5] = { "Continue", "Continuer", "Continuar", "Continua", "Fortsetzen" };
+ for(unsigned language = 0; language < 5; ++language)
+ {
+  INFO("language ", language);
+  const auto label = game::ui_text(game::ui_key::continue_game, language);
+  CHECK(label == expected[language]);
+  game::screen_text slots;
+  slots.set(game::menu_continue_entry::slot, 500.0f, 250.0f, "/C:" + label, 255, 20.0f);
+  slots.set_field(game::menu_continue_entry::slot, 1, 1.0f);
+  for(int width : {1600, 2000})
+  {
+   const int height = width == 1600 ? 1200 : 1125;
+   const float left = (width - height * 4 / 3) / 2.0f;
+   const auto r = game::screen_slot_rectangle(slots.at(game::menu_continue_entry::slot), width, height);
+   CHECK(r.width > 0);
+   CHECK(r.x >= left);
+   CHECK(r.x + r.width <= width - left);
+   CHECK(r.y >= 0);
+   CHECK(r.y + r.height <= height);
+  }
+ }
+}
+
+TEST_CASE("real data: main menu shows Continue only with a save and loads the newest save")
+{
+ auto dir = real_game_dir(); if(!dir) return;
+ auto data = game_data::locate(*dir); REQUIRE(data);
+ auto files = load_level_files(*data, "Menu");
+ auto header = read_level_header(files);
+ scene tree(files.memory, header);
+ auto registry = read_save_registry(files.memory, header, tree);
+
+ auto make_general = [&](bool finished, std::int32_t portal) {
+  game::live_memory tmp_mem(files.memory);
+  game::interpreter tmp_vm(tmp_mem, header.main_actor->address());
+  std::vector<std::uint32_t> fix;
+  for(const auto& placed : header.placements) fix.push_back(placed.super_object.address());
+  if(finished)
+  {
+   for(auto bit : game::revisit_story_bits) REQUIRE(tmp_vm.set_story_bit(fix, bit));
+   // Global controller (node 3 in Menu) var67 is the saved Hall of Doors portal.
+   tmp_vm.set_variable(tree.node(3).at.address(), 67, game::value::integer(portal));
+  }
+  return game::capture_save_entries(tmp_mem, registry.general, registry.general_size);
+ };
+
+ // 0: no save; 1: newest is progressed (Enter); 2: newest is progressed (Pad A);
+ // 3: newest is fresh (starts Jail_10); 4: Hall Esc menu (no Continue).
+ for(int mode : {0, 1, 2, 3, 4})
+ {
+  INFO("mode ", mode);
+  game::live_memory memory(files.memory);
+  game::interpreter vm(memory, header.main_actor->address());
+  game::register_handlers(vm);
+  game::register_dialog_handlers(vm);
+  game::set_dialog_resolver(vm, files);
+  auto root = (std::filesystem::temp_directory_path() / "openrayman-tests")
+   / ("continue-test-" + std::to_string(mode) + "-" + std::to_string(std::random_device{}()));
+  std::filesystem::create_directories(root);
+  if(mode == 1 || mode == 2 || mode == 4)
+  {
+   game::write_save_slot(root, *dir, 1, make_general(false, 0), {}, "OLDER", 100, true);
+   game::write_save_slot(root, *dir, 2, make_general(true, 7), {{"Learn_10", {std::byte(3)}}}, "NEWEST", 500, true);
+   const auto now = std::filesystem::file_time_type::clock::now();
+   std::filesystem::last_write_time(root / "Slot1/General.sav", now - std::chrono::hours(2));
+   std::filesystem::last_write_time(root / "Slot2/General.sav", now - std::chrono::minutes(1));
+  }
+  else if(mode == 3)
+  {
+   game::write_save_slot(root, *dir, 1, make_general(true, 3), {}, "OLD", 500, true);
+   game::write_save_slot(root, *dir, 2, make_general(false, 0), {}, "FRESH", 0, true);
+   const auto now = std::filesystem::file_time_type::clock::now();
+   std::filesystem::last_write_time(root / "Slot1/General.sav", now - std::chrono::hours(2));
+   std::filesystem::last_write_time(root / "Slot2/General.sav", now - std::chrono::minutes(1));
+  }
+  vm.save_folder = root.string();
+  auto session = std::make_shared<game::save_session>();
+  game::install_save_handlers(vm, files, header, tree, *dir, session);
+  std::vector<std::uint32_t> actors;
+  for(const auto& n : tree.nodes()) if(n.type == super_object_type::actor) actors.push_back(n.at.address());
+  if(mode == 4) { vm.menu_request = {3, 99, 0, 0}; session->slot = 2; }
+  vm.set_actors(actors);
+  game::input keys(memory, read_input_actions(files));
+  const auto controller = tree.node(6).at.address();
+  game::menu_back_entry back;
+  game::menu_continue_entry cont;
+  game::install_menu_back_routing(vm, keys, controller);
+  vm.before_think = [&](std::uint32_t actor) {
+   if(actor != controller) return false;
+   if(back.update(vm, keys, controller)) return true;
+   return cont.update(vm, keys, controller);
+  };
+  auto tick = [&] {
+   keys.step();
+   game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+   game::drop_site_entry(vm, controller, false);
+   cont.sync(vm, controller);
+  };
+  for(int i = 0; i < 450; ++i)
+  {
+   keys.set_key(0x1C, mode != 4 && i == 240); // pass language prompt
+   tick();
+  }
+  if(mode == 0 || mode == 4)
+  {
+   CHECK_FALSE(cont.active);
+   CHECK_FALSE(cont.selected);
+   CHECK_FALSE(vm.screen_text().at(game::menu_continue_entry::slot).used);
+   // Five rows centred at 300..700 (unchanged without Continue).
+   const int rows[] = {0, 1, 2, 3, 5};
+   for(int r = 0; r < 5; ++r) CHECK(vm.screen_text().at(std::size_t(rows[r])).y == doctest::Approx(300.0f + 100.0f * r));
+   CHECK(vm.screen_text().at(0).colour == 3);
+   CHECK(vm.screen_text().at(0).wobble == 1);
+  }
+  else
+  {
+   REQUIRE(cont.active);
+   REQUIRE(cont.selected);
+   const auto& cslot = vm.screen_text().at(game::menu_continue_entry::slot);
+   CHECK(cslot.used);
+   CHECK(cslot.text == "/C:Continue");
+   CHECK(cslot.y == doctest::Approx(250.0f));
+   CHECK(cslot.colour == 3);
+   CHECK(cslot.wobble == 1);
+   CHECK(vm.get_variable(controller, 53).as_int() == 500);
+   CHECK(vm.get_variable(controller, 54).as_int() == 250);
+   // Script entries 0,1,2,3,5 sit evenly at 350..750 with New Game un-highlighted.
+   const int rows[] = {0, 1, 2, 3, 5};
+   for(int r = 0; r < 5; ++r) CHECK(vm.screen_text().at(std::size_t(rows[r])).y == doctest::Approx(350.0f + 100.0f * r));
+   CHECK(vm.screen_text().at(0).colour == 1);
+   CHECK(vm.screen_text().at(0).wobble == 0);
+   // Confirm Continue with Enter or Pad A (button 10 in menus).
+   if(mode == 2) keys.set_pad_button(0, 10, true);
+   else keys.set_key(0x1C, true);
+   tick();
+   keys.set_key(0x1C, false);
+   keys.set_pad_button(0, 10, false);
+   for(int i = 0; i < 10 && vm.level_request.empty(); ++i) tick();
+   CHECK(session->slot == 2u);
+   CHECK(session->loaded);
+   if(mode == 3)
+   {
+    CHECK(session->name == "FRESH");
+    CHECK(vm.level_request == "jail_10");
+   }
+   else
+   {
+    CHECK(session->name == "NEWEST");
+    CHECK(session->levels.contains("Learn_10"));
+    CHECK(vm.level_request == "mapmonde");
+    CHECK(vm.menu_request[0] == 7);
+    std::vector<std::uint32_t> fix;
+    for(const auto& placed : header.placements) fix.push_back(placed.super_object.address());
+    CHECK(game::story_has(vm.story_words(fix), 1133));
+    CHECK(game::story_has(vm.story_words(fix), 1396));
+   }
+  }
+  std::error_code ignored;
+  std::filesystem::remove_all(root, ignored);
+ }
+}
+
+TEST_CASE("real data: moving past Continue reaches New Game, Load and other entries")
+{
+ auto dir = real_game_dir(); if(!dir) return;
+ auto data = game_data::locate(*dir); REQUIRE(data);
+ auto files = load_level_files(*data, "Menu");
+ auto header = read_level_header(files);
+ scene tree(files.memory, header);
+ game::live_memory memory(files.memory);
+ game::interpreter vm(memory, header.main_actor->address());
+ game::register_handlers(vm);
+ game::register_dialog_handlers(vm);
+ game::set_dialog_resolver(vm, files);
+ auto root = (std::filesystem::temp_directory_path() / "openrayman-tests")
+  / ("continue-nav-test-" + std::to_string(std::random_device{}()));
+ game::write_save_slot(root, *dir, 1, {}, {}, "ONE", 100, true);
+ game::write_save_slot(root, *dir, 2, {}, {}, "TWO", 200, true);
+ vm.save_folder = root.string();
+ auto session = std::make_shared<game::save_session>();
+ game::install_save_handlers(vm, files, header, tree, *dir, session);
+ std::vector<std::uint32_t> actors;
+ for(const auto& n : tree.nodes()) if(n.type == super_object_type::actor) actors.push_back(n.at.address());
+ vm.set_actors(actors);
+ game::input keys(memory, read_input_actions(files));
+ const auto controller = tree.node(6).at.address();
+ game::menu_back_entry back;
+ game::menu_continue_entry cont;
+ game::menu_name_editor editor;
+ game::install_menu_back_routing(vm, keys, controller);
+ editor.bind(vm, keys, controller);
+ vm.before_think = [&](std::uint32_t actor) {
+  if(actor != controller) return false;
+  const bool naming = editor.update(vm, keys, controller, session->confirmation);
+  if(back.update(vm, keys, controller)) return true;
+  if(naming) return false;
+  return cont.update(vm, keys, controller);
+ };
+ auto tick = [&] {
+  keys.step();
+  game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+  editor.sync(vm, controller, session->confirmation);
+  game::drop_site_entry(vm, controller, false);
+  cont.sync(vm, controller);
+ };
+ for(int i = 0; i < 450; ++i) { keys.set_key(0x1C, i == 240); tick(); }
+ REQUIRE(cont.active);
+ REQUIRE(cont.selected);
+
+ // Arrow Down moves from Continue to New Game (row 0, y=350).
+ keys.set_key(0xD0, true); for(int i = 0; i < 5; ++i) tick();
+ keys.set_key(0xD0, false); for(int i = 0; i < 5; ++i) tick();
+ CHECK_FALSE(cont.selected);
+ CHECK(vm.get_variable(controller, 17).as_int() == 0);
+ CHECK(vm.screen_text().at(0).colour == 3);
+ CHECK(vm.screen_text().at(game::menu_continue_entry::slot).colour == 1);
+ CHECK(vm.get_variable(controller, 54).as_int() == 350);
+
+ // Arrow Up from New Game returns to Continue.
+ keys.set_key(0xC8, true); for(int i = 0; i < 5; ++i) tick();
+ keys.set_key(0xC8, false); for(int i = 0; i < 5; ++i) tick();
+ CHECK(cont.selected);
+ CHECK(vm.get_variable(controller, 54).as_int() == 250);
+
+ // Pad d-pad/stick Down moves from Continue -> New Game -> Load.
+ keys.set_pad_axis(0, 5, 32767); for(int i = 0; i < 5; ++i) tick();
+ keys.set_pad_axis(0, 5, 0); for(int i = 0; i < 5; ++i) tick();
+ CHECK_FALSE(cont.selected);
+ CHECK(vm.get_variable(controller, 17).as_int() == 0);
+ keys.set_pad_axis(0, 5, 32767); for(int i = 0; i < 5; ++i) tick();
+ keys.set_pad_axis(0, 5, 0); for(int i = 0; i < 5; ++i) tick();
+ CHECK(vm.get_variable(controller, 17).as_int() == 1); // Load
+
+ // Confirming Load opens the Load list and hides Continue.
+ keys.pulse_key(0x1C);
+ for(int i = 0; i < 60; ++i) tick();
+ CHECK(back.active);
+ CHECK_FALSE(cont.active);
+ CHECK_FALSE(vm.screen_text().at(game::menu_continue_entry::slot).used);
+
+ // Esc returns to main menu on Load (Continue visible again, unselected).
+ keys.pulse_key(1);
+ for(int i = 0; i < 60; ++i) tick();
+ CHECK_FALSE(back.active);
+ CHECK(cont.active);
+ CHECK_FALSE(cont.selected);
+ CHECK(vm.get_variable(controller, 17).as_int() == 1);
+
+ // Mouse hover onto Continue, then onto New Game, then Enter opens New Game name editor.
+ CHECK(cont.select(vm, controller, true));
+ CHECK(cont.selected);
+ CHECK(vm.get_variable(controller, 54).as_int() == 250);
+ CHECK(cont.select(vm, controller, false));
+ CHECK(game::select_script_menu_entry(vm, controller, 0, false));
+ keys.pulse_key(0x1C);
+ for(int i = 0; i < 60; ++i) tick();
+ CHECK(editor.active());
+ CHECK_FALSE(cont.active);
+
+ // Esc leaves name editor back to main menu on New Game without writing a save.
+ keys.pulse_key(1);
+ for(int i = 0; i < 80; ++i) tick();
+ CHECK_FALSE(editor.active());
+ CHECK(cont.active);
+ CHECK_FALSE(cont.selected);
+ CHECK(vm.get_variable(controller, 17).as_int() == 0);
+
+ std::error_code ignored;
+ std::filesystem::remove_all(root, ignored);
 }

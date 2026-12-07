@@ -772,20 +772,17 @@ namespace openrayman::game
 		// 91: 0x47D830 case 0x5B. Load a slot: 0x410F20 copies it to the working slot, 0x410410
 		// reads its General.sav into memory, and the level files apply at the next level change.
 		// A slot of 0 does nothing and fails.
-		vm.on_function(91, [=, tree = std::make_shared<scene>(tree)](call& c, value& out) {
-			value arg;
-			c.args = c.vm.eval(c.self, c.args, arg);
+		auto load_position = [=, &vm, tree = std::make_shared<scene>(tree)](int position) -> bool {
 			// A list position (0x410F20 maps it through 0x4081D0).
-			const unsigned slot = slot_at(root, arg.as_int());
-			out = value::integer(0);
-			if(slot < 1 || slot > max_save_slots) return c.args;
+			const unsigned slot = slot_at(root, position);
+			if(slot < 1 || slot > max_save_slots) return false;
 			try
 			{
 				auto folder = save_slot_folder(root, slot);
 				auto general_path = find_case_insensitive(folder, "General.sav");
-				if(!general_path) return c.args;
+				if(!general_path) return false;
 				save_file general(*general_path);
-				if(general.bytes.size() != registry.general_size) return c.args;
+				if(general.bytes.size() != registry.general_size) return false;
 				std::map<std::string, std::vector<std::byte>> levels;
 				for(const auto& file : std::filesystem::directory_iterator(folder))
 				{
@@ -794,7 +791,7 @@ namespace openrayman::game
 					save_file level_save(file.path());
 					levels[name.substr(0, name.size() - 6)] = level_save.bytes; // each level checks its own size
 				}
-				apply_save_entries(c.vm, *tree, registry.general, general.bytes, registry.general_size);
+				apply_save_entries(vm, *tree, registry.general, general.bytes, registry.general_size);
 				session->slot = slot;
 				settings();
 				session->levels = std::move(levels);
@@ -802,9 +799,15 @@ namespace openrayman::game
 				session->new_game = false;
 				std::tie(session->name, session->completion) = slot_info(root, slot);
 				session->error.clear();
-				out = value::integer(1);
+				return true;
 			}
-			catch(const std::exception& e) { session->error = e.what(); }
+			catch(const std::exception& e) { session->error = e.what(); return false; }
+		};
+		vm.load_save_position = load_position;
+		vm.on_function(91, [=](call& c, value& out) {
+			value arg;
+			c.args = c.vm.eval(c.self, c.args, arg);
+			out = value::integer(load_position(arg.as_int()) ? 1 : 0);
 			return c.args;
 		});
 		// 92 (0x47D830 case 0x5C -> 0x410FF0/0x4083D0): delete a slot.

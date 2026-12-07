@@ -79,4 +79,20 @@ namespace openrayman::game
 		bool delete_pages_lowered = false; // the Delete list lowered the last page (var30): restore it after
 		bool delete_count_raised = false;  // the Delete list counts one save more (var25): restore it after
 	};
+	// Adds a virtual top "Continue" row on the main menu (behaviour 11) when at least one save
+	// exists in our save folder. Selected by default when the main menu opens; confirming it loads
+	// the newest save (list position 1) through the same behaviour-15 path as the Load list.
+	class menu_continue_entry
+	{
+	public:
+		static constexpr int slot = 44;
+		bool active = false, selected = false;
+		bool sync(interpreter& vm, std::uint32_t controller);
+		bool update(interpreter& vm, input& keys, std::uint32_t controller);
+		bool select(interpreter& vm, std::uint32_t controller, bool on);
+	private:
+		std::uint32_t behaviour = 0;
+		bool up_down = false, down_down = false, confirm_down = false;
+		bool hold_until_released = false;
+	};
 }

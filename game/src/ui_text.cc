@@ -78,7 +78,8 @@ namespace openrayman::game
 			{{"Accents", "Accents", "Akzente", "Acentos", "Accenti"}},
 			{{"Space", "Espace", "Leer", "Espacio", "Spazio"}},
 			{{"Delete", "Effacer", "Löschen", "Borrar", "Cancella"}},
-			{{"Done", "Valider", "Fertig", "Aceptar", "Conferma"}}
+			{{"Done", "Valider", "Fertig", "Aceptar", "Conferma"}},
+			{{"Continue", "Continuer", "Fortsetzen", "Continuar", "Continua"}}
 		}};
 
 		// The shipped font uses single-byte glyph codes, never UTF-8. Accented

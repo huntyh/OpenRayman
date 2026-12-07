@@ -439,6 +439,8 @@ namespace openrayman::game
 		// Host UI hooks for optional autosave; unset preserves the original script flow.
 		std::function<bool(std::uint32_t, const value&)> on_screen_text;
 		std::function<std::optional<bool>(std::uint32_t, unsigned, std::uint32_t)> on_input_condition;
+		// Loads a save by list position (1 = newest), sharing function 91's implementation (for Continue).
+		std::function<bool(int)> load_save_position;
 		// Actors with a native startup probe (custom bit 25, the copy protection's hiding place) and
 		// whether it has the probe layout we answer (as passed): any other is left as a failed check.
 		struct native_check

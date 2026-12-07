@@ -105,6 +105,7 @@ overrides both.
 | Menu confirmations (#142) | Overwrite, delete and quit questions wrap at the bottom. | Centred Yes/No screen (No selected initially, Esc = No) that passes the answer back to the scripts. | 4 |
 | Mouse and touch menus (#143) | Keyboard/gamepad navigation only. | Hover selects, click/tap activates, value rows use left/right halves, right-click goes back, wheel scrolls, Android Back acts as Esc. | 4 |
 | "Site Rayman2" menu entry | Listed in main and pause menus; procedure 369 pointed to the dead `http://www.rayman2.com/` (NOPped in the shipped exe). | Entry removed and rows below shifted up (script indices unchanged); `"OpenRayman 0.1.0"` sits in the lower right (user, 2026-11-30). Procedure 369 opens `https://github.com/huntyh/OpenRayman` (`SDL_OpenURL`). | 4 |
+| Main-menu "Continue" (#147) | Main menu starts on New Game; resuming a save requires opening Load and picking the top entry. | When at least one save exists in OpenRayman's save folder, a localized "Continue" entry sits at the top of the main menu (above New Game, selected by default) and immediately loads the newest save. With no save, the menu is unchanged. | 4 |
 | Pad in menus | B confirms, A goes back, d-pad does nothing in menus. | A confirms, B goes back, d-pad moves like the stick; in cutscenes and blocking dialogue pages (not Murfy hints during play), A turns the page. Buttons held across menu open/close are ignored until released (user, 2026-11-25; [formats/input.md](formats/input.md)). | 4 |
 
 ## Scripts and engine
