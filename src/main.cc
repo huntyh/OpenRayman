@@ -40,6 +40,7 @@
 #include <openrayman/game/menu.h>
 #include <openrayman/game/ui_text.h>
 #include <openrayman/game/smooth_motion.h>
+#include <openrayman/game/pose_improvements.h>
 #include <openrayman/game/visibility.h>
 #include <openrayman/game/sound_placement.h>
 #include <openrayman/animation.h>
@@ -2581,11 +2582,19 @@ namespace
 						level = std::clamp(a.live->f32(so + 0x38) / 255.0f, 0.0f, 1.0f);
 						transparent = !(a.live->u32(so + 0x2C) & 8);
 					}
-					pose_actor(actor, a.bank, frame, parts, a.vm->placed_channels(so), a.vm->scaled_channels(so),
+					const auto scales = a.options.visual_improvements && a.game
+						? openrayman::game::improved_channel_scales(a.game->game_dsb().levels[a.level_index], actor, a.bank, frame, a.vm->scaled_channels(so))
+						: a.vm->scaled_channels(so);
+					pose_actor(actor, a.bank, frame, parts, a.vm->placed_channels(so), scales,
 						a.vm->moved_channels(so), a.vm->edited_channels(so), a.vm->channel_appearance(so), transparent, level);
 				}
 				else
-					pose_actor(actor, a.bank, frame, parts);
+				{
+					const auto scales = a.options.visual_improvements && a.game
+						? openrayman::game::improved_channel_scales(a.game->game_dsb().levels[a.level_index], actor, a.bank, frame)
+						: openrayman::channel_positions{};
+					pose_actor(actor, a.bank, frame, parts, {}, scales);
+				}
 			}
 			catch(const std::exception&)
 			{

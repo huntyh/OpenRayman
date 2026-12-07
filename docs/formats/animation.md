@@ -388,3 +388,37 @@ same mismatch in its data; the crossfade is our own improvement (docs/IMPROVEMEN
 twice been our own smoothing (the old anticipatory seam). Check `blend` and the render-frame
 code first (try `OPENRAYMAN_DRAW_TRACE=<file>`, one block per drawn frame) before suspecting the
 scripts, transitions or the update order.
+
+## Authored scale/translation mismatch: Learn_30 bellows (2026-12-07)
+
+In Learn_30, the two bellows next to the chimney — **node 39** (`05/02 +0x88CD8`, actor `04/01 +0xAE3C`,
+scale 1.0) and **node 83** (`05/02 +0x8FE88`, actor `04/01 +0x12E88`, uniform scale 0.55) — belong to
+family `04/01 +0xB044` and play state 1 (`04/01 +0xB0D0`, **animation 361**, 64 frames at 30 fps, 0 morphs,
+0 hierarchy links; state 0 plays the 1-frame compressed pose **animation 360**):
+
+- **Channel 0** (object 2, top plate, `05/02 +0x87D14`, 8 vertices, 12 outward CCW triangles) translates
+  purely along Z (`-3.2116` compressed at frames 0/63 to `+2.9723` expanded at frame 40, `scale = (1,1,1)`).
+  Its bottom face is slanted from `z_local = -0.0539` (v5) down to `-0.4308` (v7); its top is at `+0.6296`.
+- **Channel 2** (object 1, pleats, `05/02 +0x88510`, 20 vertices, 32 outward CCW triangles, open top and
+  bottom) stays at `(2.050, -0.363, -6.971)` with identity rotation, `flags & 0x20` (axis-aligned scale),
+  and strictly positive determinant (`+0.758 .. +1.585`): `(1.1016, 1.1016, 0.625)` compressed to
+  `(0.9063, 0.9063, 1.9297)` expanded. Its open top rim sits at `z_local = 5.0650 .. 5.1377`.
+
+Because channel 0 translates at `Δz / Δsz ≈ 4.74` while the pleats are `5.065 .. 5.138` units tall, the
+pleats' top rim (`-3.805 .. -3.760`) drops **0.12 to 0.54 units below** the top plate's underside
+(`-3.642 .. -3.265`) at compressed frames (and already `0.431` below v5 at rest frame 49, `sz = 1.0`).
+Both materials (`05/02 +0x88AF0`, `05/02 +0x87FCC`) carry flags `0x4DDC07FF` (one-sided backface culling
+`0x400`, positive projected area `0x80000`) with opaque textures (`0x80000000`, alpha bit `0x08` clear),
+and part super objects get `draw_flags = 0xFFFFFFFF`. Looking down through the compressed gap into the
+uncapped pleats hits the culled interior far wall, exposing the background through the bellow.
+
+OpenRayman's `Visual improvements` mode applies a drawing-only Z-scale floor (`improved_channel_scales`
+in `game/src/pose_improvements.cc`) on Learn_30 animations 360 and 361 so channel 2's top rim stays
+tucked `+0.05` above channel 0's origin (`+0.104` above v5, well below the top surface `+0.630`) while
+leaving scripts, live memory and collision untouched ([IMPROVEMENTS.md](../IMPROVEMENTS.md)).
+
+Where this came from: own analysis of Learn_30's SNA/GPT data (`ortool pose`, `anim`, `mesh`, `peek`)
+and direct disassembly of `Rayman2.exe` (`0x41A610`, `0x419BD0`, `0x418CB0`, `0x4190A0`, `0x446540`,
+`0x446590`, `0x445130`, `0x4448EE`, `0x40F19E`, `0x424A00`, `0x42A410`) and both PC drivers
+(`GliDX6vf.dll 0x1000237B`, `GliVd1vf.dll 0x1000311B`), confirming the original engine produces the
+exact same transforms and backface culling. No executable code copied.

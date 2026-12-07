@@ -2,10 +2,19 @@
 
 #include <openrayman/animation.h>
 #include <openrayman/actor.h>
+#include <openrayman/game/pose_improvements.h>
+#include <openrayman/game_data.h>
+#include <openrayman/level_header.h>
+#include <openrayman/memory_image.h>
+#include <openrayman/scene.h>
+
+#include "test_util.h"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 using namespace openrayman;
 
@@ -358,4 +367,169 @@ TEST_CASE("pose: wrap_last smoothly interpolates the final fractional frame into
 	bank.frames[3].hierarchy_count = 1;
 	bank.frames[3].hierarchy_start = 0;
 	CHECK(pose(bank, 0, 3.5, 0, true)[0].local.m[0][3] == doctest::Approx(1.0f));
+}
+
+TEST_CASE("pose_improvements: stretches an attached part only when needed and leaves other levels alone")
+{
+	animation_bank bank;
+	animation a;
+	a.frames = 2;
+	a.channels = 2;
+	bank.animations.push_back(a);
+	bank.frames.resize(2);
+	bank.objects = { { 0, 0 }, { 0, 1 } };
+	bank.ntto_choices = { 0, 1 };
+	bank.quaternions = { { 0, 0, 0, 1 } };
+	bank.vectors = {
+		{ 0, 0, 0 },        // 0: pivot
+		{ 0, 0, -3.0f },    // 1: cap pos
+		{ 1, 1, 1 },        // 2: unit scale
+		{ 0, 0, -7.0f },    // 3: stretch base pos
+		{ 1.1f, 1.1f, 0.6f }, // 4: compressed scale (rim reaches -7 + 5*0.6 = -4.0 < -3.0)
+		{ 0.9f, 0.9f, 1.2f }, // 5: stretched scale (rim reaches -7 + 5*1.2 = -1.0 > -3.0)
+	};
+	animation_channel cap_ch;
+	cap_ch.id = 0; cap_ch.vector = 0; cap_ch.ntto = 0; cap_ch.frame_keys = 0; cap_ch.keyframe = 0;
+	animation_channel stretch_ch;
+	stretch_ch.id = 2; stretch_ch.vector = 0; stretch_ch.ntto = 1; stretch_ch.frame_keys = 2; stretch_ch.keyframe = 1;
+	bank.channels = { cap_ch, stretch_ch };
+	bank.frame_keys = { 0, 0, 1, 2 };
+
+	animation_keyframe k_cap;
+	k_cap.frame = 0; k_cap.flags = 0xF7; k_cap.position_vector = 1; k_cap.scale_vector = 2;
+	animation_keyframe k_short;
+	k_short.frame = 0; k_short.flags = 0x33; k_short.position_vector = 3; k_short.scale_vector = 4;
+	animation_keyframe k_tall;
+	k_tall.frame = 1; k_tall.flags = 0xB7; k_tall.position_vector = 3; k_tall.scale_vector = 5;
+	bank.keyframes = { k_cap, k_short, k_tall };
+
+	actor_set::entry actor;
+	actor.animation = 0;
+	const game::attached_part_fix table[] = { { "Learn_30", 0, 2, 0, 5.0f, 0.05f } };
+
+	// Compressed frame: Z scale raised from 0.6 to (-3.0 + 0.05 - (-7.0)) / 5.0 = 0.81; X/Y kept.
+	const auto compressed = game::improved_channel_scales("learn_30", actor, bank, 0.0, {}, table);
+	REQUIRE(compressed.contains(2));
+	CHECK(compressed.at(2)[0] == doctest::Approx(1.1f));
+	CHECK(compressed.at(2)[1] == doctest::Approx(1.1f));
+	CHECK(compressed.at(2)[2] == doctest::Approx(0.81f));
+
+	// Already tall enough: untouched.
+	CHECK(game::improved_channel_scales("Learn_30", actor, bank, 1.0, {}, table).empty());
+	// Other level: untouched.
+	CHECK(game::improved_channel_scales("Learn_10", actor, bank, 0.0, {}, table).empty());
+	// Existing script scale override: preserved.
+	const channel_positions scripted = { { 2, { 2.0f, 2.0f, 0.5f } } };
+	const auto kept = game::improved_channel_scales("Learn_30", actor, bank, 0.0, scripted, table);
+	CHECK(kept.at(2)[2] == doctest::Approx(0.5f));
+}
+
+TEST_CASE("Learn_30 bellows: pleats stay attached to top plate with visual improvements on")
+{
+	const auto dir = real_game_dir();
+	if(!dir)
+		return;
+	const auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	const level_files files = load_level_files(*data, "Learn_30");
+	const level_header header = read_level_header(files);
+	const scene tree(files.memory, header);
+	const animation_bank bank = read_animation_bank(files);
+	const actor_set actors = read_actors(files.memory, tree, bank);
+
+	// Nodes 39 (big right bellow) and 83 (smaller left bellow) both play animation 361.
+	auto find_node = [&](std::size_t node) -> const actor_set::entry* {
+		for(const auto& a : actors.actors)
+			if(a.node == node) return &a;
+		return nullptr;
+	};
+	const auto* right_bellow = find_node(39);
+	const auto* left_bellow = find_node(83);
+	REQUIRE(right_bellow != nullptr);
+	REQUIRE(left_bellow != nullptr);
+	REQUIRE(right_bellow->animation == std::optional<std::uint16_t>(361));
+	REQUIRE(left_bellow->animation == std::optional<std::uint16_t>(361));
+	REQUIRE(right_bellow->meshes.size() > 2);
+	REQUIRE(right_bellow->meshes[1].has_value());
+	REQUIRE(right_bellow->meshes[2].has_value());
+
+	const geometric_object& pleats = actors.meshes[*right_bellow->meshes[1]];
+	const geometric_object& plate = actors.meshes[*right_bellow->meshes[2]];
+	REQUIRE(pleats.vertices.size() == 20);
+	REQUIRE(plate.vertices.size() == 8);
+
+	// Top plate underside's highest corner (v5, ~-0.054) and top surface (+0.630) in local Z.
+	float plate_underside_max = -std::numeric_limits<float>::infinity();
+	float plate_top_min = std::numeric_limits<float>::infinity();
+	for(const vec3& v : plate.vertices)
+	{
+		if(v[2] < 0.0f) plate_underside_max = std::max(plate_underside_max, v[2]);
+		else plate_top_min = std::min(plate_top_min, v[2]);
+	}
+	// Pleats' top rim is its highest ring (4 vertices around z ~ 5.065..5.138).
+	float pleats_rim_min = std::numeric_limits<float>::infinity();
+	float pleats_rim_max = -std::numeric_limits<float>::infinity();
+	for(const vec3& v : pleats.vertices)
+		if(v[2] > 4.5f)
+		{
+			pleats_rim_min = std::min(pleats_rim_min, v[2]);
+			pleats_rim_max = std::max(pleats_rim_max, v[2]);
+		}
+	REQUIRE(pleats_rim_min > 5.0f);
+
+	auto det3 = [](const affine& m) {
+		return m.m[0][0] * (m.m[1][1] * m.m[2][2] - m.m[1][2] * m.m[2][1])
+			 - m.m[0][1] * (m.m[1][0] * m.m[2][2] - m.m[1][2] * m.m[2][0])
+			 + m.m[0][2] * (m.m[1][0] * m.m[2][1] - m.m[1][1] * m.m[2][0]);
+	};
+
+	// Without visual improvements: positive determinant at every frame, and the original gap
+	// appears at frame 0 (top rim below plate underside).
+	{
+		actor_set::entry local_bellow = *right_bellow;
+		local_bellow.world = affine{};
+		const auto unfixed = pose_channels(local_bellow, bank, 0.0);
+		REQUIRE(unfixed.size() == 2);
+		const auto cap = std::ranges::find(unfixed, std::int16_t(0), [](const posed_channel& p) { return p.sample.id; });
+		const auto str = std::ranges::find(unfixed, std::int16_t(2), [](const posed_channel& p) { return p.sample.id; });
+		REQUIRE(cap != unfixed.end());
+		REQUIRE(str != unfixed.end());
+		const float rim_z = str->world.apply({ 0, 0, pleats_rim_min })[2];
+		const float underside_z = cap->world.apply({ 0, 0, plate_underside_max })[2];
+		CHECK(rim_z < underside_z);
+	}
+
+	// With visual improvements on: across all 64 integer and half-frame poses of animation 361
+	// (and animation 360), every top-rim vertex stays tucked above the plate's highest underside
+	// corner and below its top surface, and both parts keep strictly positive determinants.
+	for(const std::uint16_t anim : { std::uint16_t(360), std::uint16_t(361) })
+	{
+		const std::uint16_t frame_count = bank.animations[anim].frames;
+		for(const actor_set::entry* src : { right_bellow, left_bellow })
+		{
+			actor_set::entry actor = *src;
+			actor.animation = anim;
+			actor.world = affine{}; // inspect in actor-local Z (world is pure rot / uniform scale)
+			for(int half = 0; half < frame_count * 2; half++)
+			{
+				const double f = half * 0.5;
+				const auto scales = game::improved_channel_scales("Learn_30", actor, bank, f);
+				const auto channels = pose_channels(actor, bank, f, {}, scales);
+				REQUIRE(channels.size() == 2);
+				const auto cap = std::ranges::find(channels, std::int16_t(0), [](const posed_channel& p) { return p.sample.id; });
+				const auto str = std::ranges::find(channels, std::int16_t(2), [](const posed_channel& p) { return p.sample.id; });
+				REQUIRE(cap != channels.end());
+				REQUIRE(str != channels.end());
+				CHECK(det3(cap->world) > 0.0f);
+				CHECK(det3(str->world) > 0.0f);
+
+				const float rim_low = str->world.apply({ 0, 0, pleats_rim_min })[2];
+				const float rim_high = str->world.apply({ 0, 0, pleats_rim_max })[2];
+				const float underside = cap->world.apply({ 0, 0, plate_underside_max })[2];
+				const float top = cap->world.apply({ 0, 0, plate_top_min })[2];
+				CHECK(rim_low >= underside);
+				CHECK(rim_high < top);
+			}
+		}
+	}
 }
