@@ -442,8 +442,13 @@ namespace openrayman
 						// Ours: Learn_60's tar. Dark tar with soft ripples spreading out from the fall's foot
 						// (every 1.6 units, at 1.2 units a second), fading out by 9 units so the splat's own
 						// outline melts into the lake. The original scrolled the stream picture over the splat.
-						float r = length(d), wave = r - u_falls.w * 1.2;
-						float ring = pow(0.5 + 0.5 * cos(wave * 6.2831853 / 1.6), 6.0);
+						// Not perfect circles (user, 2026-12-07): each ring bends around the fall, more the
+						// further out, the bends drift over time, and its strength varies around and ring to ring.
+						float r = length(d), t = u_falls.w, a = atan(d.y, d.x);
+						float wobble = (0.15 + 0.09 * r) * (0.5 * sin(3.0 * a + 0.6 * t + 0.9 * r) + 0.3 * sin(5.0 * a - 0.9 * t - 1.3 * r) + 0.2 * sin(7.0 * a + 0.4 * t + 2.1 * r));
+						float wave = r + wobble - t * 1.2, index = floor(wave / 1.6);
+						float strength = 0.45 + 0.55 * (0.5 + 0.5 * sin(2.0 * a + 1.7 * index + 1.3 * sin(2.3 * index) + 0.3 * t));
+						float ring = pow(0.5 + 0.5 * cos(wave * 6.2831853 / 1.6), 4.0) * strength;
 						float fade = 1.0 - smoothstep(2.0, 9.0, r);
 						texel = vec4(mix(vec3(0.015, 0.03, 0.035), vec3(0.10, 0.32, 0.30), ring * 0.7), fade);
 					}
