@@ -735,7 +735,7 @@ namespace openrayman::game
 					// Close it two ticks on even if the script stays in its behaviour (Cancel in the Hall's
 					// in-game menu left it open, eating every key: user, 2026-12-06). Not at once, so the
 					// Enter that answered isn't read again as a fresh press.
-					if(session->confirmation_kind == 9) session->confirmation_close_in = 2; // the abandon question only
+					if(session->confirmation_kind == 9 && !*session->confirmation_answer) session->confirmation_close_in = 2; // a No that stays put; after Yes it stays up until the script moves on (no flash of the old list)
 					if(session->confirmation_kind == 9 && !*session->confirmation_answer && !vm.paused())
 						restore_menu_cursor(actor);
 					return true;

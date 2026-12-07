@@ -869,3 +869,27 @@ TEST_CASE("real data: Cancel in the Hall's Esc menu puts the menu back; arrows a
  press(0x1c,60); CHECK(session->confirmation); CHECK(session->confirmation_kind==8); // Abandon asks again
  std::filesystem::remove_all(root);
 }
+
+TEST_CASE("real data: No in the Hall's Esc menu goes to the main menu without a frame of the old list")
+{
+ auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+ auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
+ game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
+ game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
+ auto root=(std::filesystem::temp_directory_path() / "openrayman-tests")/("menu-no-"+std::to_string(std::random_device{}()));
+ game::write_save_slot(root,*dir,1,{}, {}, "ONE",0);
+ vm.save_folder=root.string(); auto session=std::make_shared<game::save_session>(); session->slot=1;
+ game::install_save_handlers(vm,files,header,tree,*dir,session);
+ std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
+ vm.menu_request={3,99,0,0}; vm.set_actors(actors); game::input keys(memory,read_input_actions(files));
+ const auto menu=tree.node(6).at.address();
+ auto tick=[&] { keys.step(); game::update_save_ui(*session,root,keys.key(0xcb),keys.key(0xcd),keys.key(0x1c),keys.key(1)); game::step(vm,actors); };
+ for(int i=0;i<400;++i) tick();
+ REQUIRE(game::select_script_menu_entry(vm,menu,5,false)); keys.pulse_key(0x1c); for(int i=0;i<60;++i) tick();
+ REQUIRE(session->confirmation);
+ keys.pulse_key(0x1c); // No (the default)
+ // While our question is up it covers the menu; once it's gone the old in-game list (SAVE...) must be too.
+ for(int i=0;i<40;++i) { tick(); if(!session->confirmation) CHECK(vm.screen_text().at(0).text != "/C:SAVE"); }
+ CHECK_FALSE(session->confirmation); CHECK(vm.screen_text().at(0).text == "/C:NEW GAME"); CHECK(session->slot==0u);
+ std::filesystem::remove_all(root);
+}
