@@ -14,16 +14,16 @@ writes there.
 ## Build and automated tests
 
 1. In PowerShell, from the repository folder: `$env:OPENRAYMAN_GAME_DIR = "F:\Games\Rayman 2"`
-2. Run `.\build.ps1`
-3. Expected: it ends with `100% tests passed` and `Built into build\windows-debug\bin`.
+2. Run `.\build.ps1 -Release` (use `.\build.ps1` for a debug build, which is ~7x slower)
+3. Expected: it ends with `100% tests passed` and `Built into build\windows-release\bin`.
 
 Without step 1 the tests still pass, but only check synthetic data. With it, they also read every
-level, texture and music file of your installation (about 40 seconds) and compare a few decodes
-against checksums of known-good output (`tests/checksum_tests.cc`). Only checksums and counts are
-stored, never game data.
+level, texture and music file of your installation (about 1 minute in release) and compare a few
+decodes against checksums of known-good output (`tests/checksum_tests.cc`). Only checksums and
+counts are stored, never game data.
 
-Programs are in `build\windows-debug\bin`. Open PowerShell **in the OpenRayman folder** and type
-the path as shown below.
+Programs are in `build\windows-release\bin` (or `build\windows-debug\bin` for debug). Open
+PowerShell **in the OpenRayman folder** and type the paths as shown below.
 
 ## Recording a run of ours
 
@@ -46,13 +46,14 @@ dialog timers. It's a testing aid for scenes you have to sit through again and a
 Jail_20 opening. Sounds still play, just more of them at once. Text boxes that wait for Space still
 wait. It does nothing while a menu is open.
 
-### Hold Enter or A: cutscene skip
+### Hold Enter or Y: cutscene skip
 
-Start `openrayman.exe --game "F:\Games\Rayman 2" --level Jail_20`. During the cell scene,
-hold **Enter** (or A on a pad). **Hold to skip** appears and its dots fill; after 1.5 s the
-scene goes quiet and Rayman should regain control in the cell with Globox, with the level's own
-music, not the scene's. Repeat with `--level Learn_10 --start intro` and check that control returns
-in the woods. Switch **Options → Game → Cutscene skip** off to disable the prompt.
+Start `.\build\windows-release\bin\openrayman.exe --game "F:\Games\Rayman 2" --level Jail_20`.
+During the cell scene, hold **Enter** (or **Y** on a pad). **Hold to skip** appears and its dots
+fill; after 1.5 s the picture and sound fade to black, the scene skips, and Rayman should regain
+control in the cell with Globox, with the level's own music, not the scene's. Repeat with
+`--level Learn_10 --start intro` and check that control returns in the woods. Switch
+**Options -> Game -> Cutscene skip** off to disable the prompt.
 
 ### When the game freezes
 
@@ -81,7 +82,7 @@ pictures per second with Shift).
 
 ## Textures
 
-Start `.\build\windows-debug\bin\openrayman.exe --game "F:\Games\Rayman 2"`, then press T for the
+Start `.\build\windows-release\bin\openrayman.exe --game "F:\Games\Rayman 2"`, then press T for the
 texture browser (Left/Right to step, Up/Down to jump, Home/End).
 
 - [ ] The loading screens (the first 35 textures) look like the real game's: correct colours, not
@@ -121,29 +122,26 @@ Woods of Light from where the game's camera starts.
 - [ ] PgDn / PgUp step through all 70 levels, Home goes to the first one (Menu). Try a few you
       remember: do they look like the real game's scenery?
 
-Controls:
+Fly-camera controls (press **Tab** to switch between playing and flying; `--camera` starts in fly
+mode):
 
 - [ ] W/A/S/D move, holding the right mouse button and moving the mouse looks around
 - [ ] Space or E goes up, Ctrl or Q goes down, Shift moves 4x faster, the mouse wheel changes speed
-- [ ] R goes back to the start position, T switches to the texture browser and back
+- [ ] B teleports Rayman to the fly camera; R reloads the level; T switches to the texture browser
 - [ ] F11 fullscreen and resizing keep the picture undistorted; moving and looking are smooth
 
 ## Characters and objects
 
-Drawn frozen in the first frame of their current animation. Near the start of The Woods of Light:
+Near the start of The Woods of Light (`--level Learn_10`; press **F3** to pause animations if
+comparing poses):
 
 - [ ] Rayman stands on a ledge near where the view starts, with his red collar at his neck
-- [ ] Another Rayman stands near a golden cage with a group of Teensies (small blue-faced characters
-      with long noses); they have eyes, and one wears an upright crown with no black outline
 - [ ] Characters stand upright, with arms, legs and heads attached; sizes and textures look right
 - [ ] The shafts of sunlight between the trees look like soft light, not black panels
 - [ ] Lums glow yellow and keep facing you as you fly around them
 
-## Round 3: seams and the warp swirl
+## Seams and texture edges
 
-- [x] The warp swirl in front of the stone faces out of the stone (checked in round 2), and now has
-      no line across its middle and no seams along its top and bottom edges. The real game shows
-      those lines, so this is one of our improvements (docs/IMPROVEMENTS.md; user 2026-11-07)
 - [ ] Places where two textures meet show the change of texture, like the real game, but no thin
       bright or dark line along the edge. Compare a few spots with the game
 - [ ] The painted jungle walls with sky above them: no thin line running through the sky from the
@@ -155,7 +153,7 @@ to the clipboard, ready to paste into a report (it also saves a picture and list
 `screenshots/captures.txt` beside the program). **F2** switches the edge fix off and on, to see
 whether a line comes from it.
 
-## Round 4: animations
+## Animations and moving textures
 
 Start at the Globox kids: `--level Learn_10 --camera -67.1,205.8,1.9,321.0,-11.7`
 
@@ -185,7 +183,7 @@ change every actor of that family); the title bar shows the node and state. Comp
       ours, so say if it's too fast or too slow)
 - [ ] Skies with clouds in other levels drift like in the game
 
-## Round 5: lighting and fog
+## Lighting and fog
 
 Press **L** to switch between the game's lighting and the old plain light, and **F6** / **F7** to make
 it darker or brighter (the title bar shows the luminosity; it starts at 0.50).
@@ -211,7 +209,7 @@ it darker or brighter (the title bar shows the luminosity; it starts at 0.50).
 - [ ] Characters (Lums, mushrooms, the Globox kids) are lit like the scenery around them, not
       black and not glowing
 
-## Round 6: Phase 3 checks
+## Phase 3 gameplay checks
 
 Fixes that landed since the last look, each at its own spot:
 
@@ -257,34 +255,40 @@ Steam Controller included, through SDL's own driver). Press Tab so the pad goes 
 - [ ] Start pauses (like Esc)
 - [ ] Unplug the pad while playing: Rayman stops instead of running on; plug it back in and it
       works again
-- [ ] In the menu (`--level Menu`): the d-pad up/down moves the yellow entry and B confirms,
-      like Enter (A goes back, as the game's own pad layout has it)
+- [ ] In the menu (plain start or `--level Menu`): the d-pad and stick move the yellow entry, **A**
+      confirms (like Enter), and **B** goes back (our improvement over the original pad layout;
+      see [IMPROVEMENTS.md](IMPROVEMENTS.md)). During cutscenes and blocking dialogue pages, **A**
+      turns the page; **Y** held for 1.5 s skips a cutscene
 
 If nothing happens when Steam is running, Steam Input has taken the controller: close Steam, or
 disable Steam Input for this game, and start again. Our log (`SDL_Log`) prints "Gamepad 0: <name>"
 when a pad opens.
 
-## Controller rumble (card #102)
+## Controller rumble (#102)
 
-Use a pad with vibration motors and the release build in `build/windows-release/bin`. Start
+Use a pad with vibration motors and the release build in `build\windows-release\bin`. Start
 `openrayman.exe --game "F:\Games\Rayman 2" --level Learn_10 --start new` and switch to playing
-with Tab if needed. In **Options → Game**, leave Rumble On at 50% for the first pass.
+with Tab if needed. In **Options -> Game**, leave Rumble On at 50% for the first pass.
 
 - [ ] In the Woods of Light, jump in place with a tap and with the button held. Both landings
       should be quiet. Drop from a tall ledge onto solid ground for a light tap that gets stronger
       with a faster fall.
-- [ ] Shoot a cage that is still intact. Feel one medium pulse as it breaks.
+- [ ] Shoot a cage that is still intact. Feel one medium pulse as it breaks. Collecting yellow or
+      red Lums should stay quiet.
 - [ ] Load into or start Bast_20 for the pirate fight. A nonfatal hit should feel like a sharp
       jolt (150 ms). Dying, including in the Fairy Glade's deadly water, should give one
-      longer, stronger buzz (600 ms).
+      longer, stronger buzz (600 ms). Nearby barrel explosions punch (stronger up close, silent at
+      distance); mushroom bounces (Learn_30/31) give a small kick.
 - [ ] Press Start or Esc as a long buzz begins. It should stop immediately and stay quiet in
-      the menu. Check that loading screens and skipping a cutscene with held Enter or A are quiet.
-- [ ] Cutscenes: Jail_20's silver Lum from Globox: a low hum while the Lums swirl around Rayman, then one long strong buzz (1.5 s) as the
-      Lum enters Rayman; Globox knocking into him on the ship's ledge and Learn_10's opening
-      crash into the ground each give one short strong jolt.
+      the menu. Check that loading screens and skipping a cutscene with held Enter or Y are quiet.
+- [ ] Cutscenes: Jail_20's silver Lum from Globox gives a low hum while the Lums swirl around
+      Rayman, then one long strong buzz (1.5 s) as the Lum enters him (same pair for Ly's gift in
+      Bast_22); Globox knocking into him on the ship's ledge and Learn_10's opening crash into the
+      ground each give one short strong jolt.
 - [ ] Slides (Jail_20's chute, Ly_10): a light tap about twice a second while Rayman slides on
       the ground, nothing while he is in the air.
-- [ ] Lums: a short blip for each yellow Lum counted and for a red Lum that gives health back.
+- [ ] Purple Lums and barrels: a firm tug when catching a purple Lum, a soft pulse at the bottom
+      of each swing, and a tiny tap when catching a barrel thrown straight up.
 - [ ] Portals: a soft low swell as a portal starts taking Rayman in (the end of Learn_10, the
       ends of levels), as one lets him out at a level start, and in the Hall of Doors as he jumps
       into a door's swirl and as he comes out of one.
@@ -293,34 +297,37 @@ with Tab if needed. In **Options → Game**, leave Rumble On at 50% for the firs
 
 ## The main menu (Phase 4)
 
-Start `openrayman --game "F:\Games\Rayman 2" --level Menu` (release build), press Tab so the
-keys go to the game, and compare with the GOG game side by side:
+Start `.\build\windows-release\bin\openrayman.exe --game "F:\Games\Rayman 2"` (a plain start opens
+the main menu; `--level Menu` does the same) and compare with the GOG game side by side:
 
 - [ ] The language prompt types in letter by letter; English is highlighted. Colours (blue
       entries, yellow cursor entry swaying up and down) and positions look like the game's.
-- [ ] Enter on English: the main menu (New Game, Load, Delete, Options, Site Rayman2, Exit).
-      Up/Down move the yellow entry; Load and Delete reflect the saves in OpenRayman's own folder (use synthetic slots for testing).
-- [ ] Enter on New Game: the name screen with `AAA` and the arrow hint; arrows change letters.
-- [ ] Enter on the name: Jail_10 loads and the intro starts ("A planet of anguish and pain…").
-      The save it writes goes to OpenRayman's own folder, so the GOG save folder stays untouched.
-- [ ] Esc / Backspace go back a screen as in the game.
-- [ ] Loading screens (ours, docs/IMPROVEMENTS.md): every level change fades the level's picture
-      in over half a second, holds it two seconds with three yellow Lums hopping in the bottom
-      right, then fades into the new level. Entering the Hall of Doors shows the wide picture
-      with Rayman, Ly and Clark; the pictures keep their shape, wide ones fill the width without black bands above and below.
-      Rayman is already in place when the picture fades out (no new-game spot first), and
-      nothing moves until it does. Each level shows its own picture (the Woods of Light: the forest). The music
-      fades out with the old level, is silent under the picture and fades in with the new one.
-      Loading a saved game from the main menu goes straight to the Hall, without a picture.
+- [ ] Enter on English: the main menu (New Game, Load, Delete, Options, Exit — `Site Rayman2` is
+      removed and `"OpenRayman 0.1.0"` sits in the lower right corner). Up/Down move the yellow
+      entry; Load and Delete reflect the saves in OpenRayman's own folder (use synthetic slots for
+      testing).
+- [ ] Enter on New Game, type a name and confirm: Jail_10 loads and the intro starts ("A planet of
+      anguish and pain..."). The save it writes goes to OpenRayman's own folder, so the GOG save
+      folder stays untouched.
+- [ ] Esc / Backspace go back a screen.
+- [ ] Loading screens (ours, [IMPROVEMENTS.md](IMPROVEMENTS.md)): every level change fades the
+      level's picture in over half a second, holds it two seconds with three yellow Lums hopping in
+      the bottom right, then fades into the new level. Entering the Hall of Doors shows the wide
+      picture with Rayman, Ly and Clark; the pictures keep their shape, wide ones fill the width
+      without black bands above and below. Rayman is already in place when the picture fades out
+      (no new-game spot first), and nothing moves until it does. Each level shows its own picture
+      (the Woods of Light: the forest). The music fades out with the old level, is silent under
+      the picture and fades in with the new one. Loading a saved game from the main menu goes
+      straight to the Hall, without a picture.
 
 ### Engine menu additions (Menu2)
 
 Use an isolated OpenRayman save root for these checks (PowerShell):
 
 ```powershell
-$env:APPDATA = "$PWD/build/menu2-appdata"
-$env:OPENRAYMAN_SAVE_DIR = "$PWD/build/menu2-saves"
-& ./build/windows-debug/bin/openrayman.exe --game "F:/Games/Rayman 2" --level Menu
+$env:APPDATA = "$PWD\build\menu2-appdata"
+$env:OPENRAYMAN_SAVE_DIR = "$PWD\build\menu2-saves"
+& .\build\windows-release\bin\openrayman.exe --game "F:\Games\Rayman 2"
 ```
 
 - [ ] Options > Display: switch Windowed / Borderless / Exclusive, choose a resolution
@@ -368,16 +375,15 @@ The agent's screenshots for this review were made with a small capture script th
 repository. To check by hand, create valid synthetic slots in a separate folder:
 
 ```powershell
-$env:APPDATA = Join-Path $PWD 'build/menu3-review-appdata'
-$env:OPENRAYMAN_SAVE_DIR = Join-Path $PWD 'build/menu3-review-saves'
-$env:OPENRAYMAN_GAME_DIR = 'F:/Games/Rayman 2'
-& ./build/windows-debug/bin/ortool.exe mksave Learn_10 1
-& ./build/windows-debug/bin/ortool.exe mksave Learn_10 2
-& ./build/windows-debug/bin/openrayman.exe --game "F:/Games/Rayman 2" --level Menu
+$env:APPDATA = Join-Path $PWD 'build\menu3-review-appdata'
+$env:OPENRAYMAN_SAVE_DIR = Join-Path $PWD 'build\menu3-review-saves'
+$env:OPENRAYMAN_GAME_DIR = 'F:\Games\Rayman 2'
+& .\build\windows-release\bin\ortool.exe mksave Learn_10 1
+& .\build\windows-release\bin\ortool.exe mksave Learn_10 2
+& .\build\windows-release\bin\openrayman.exe --game "F:\Games\Rayman 2"
 ```
 
-Two slots are needed because the stock main-menu script disables Delete with
-only one save.
+Two slots let you check multi-slot Load and Delete lists.
 
 ## Known limitations
 
