@@ -339,10 +339,23 @@ namespace openrayman::game
 			if(v[0] > 300)
 				v[0] = 250;
 			const bool richer = richer_water && !m_fewer;
+			auto hold = [&]() {
+				water_track& track = m_water_tracks[owner];
+				track.pending_point = point;
+				track.pending_vector = v;
+				track.pending_material = material;
+				track.pending_time = now;
+			};
 			// Ours (card 53): with no speed yet the ripple can't tell running from standing, and
 			// the round ring it would make is the big one; the next call (a tick later) knows.
+			// Keep it in case kind 60 follows on the same tick (a splash without kind 39, such as
+			// a piranha leaping out of or diving into water).
 			if(richer && fresh && !landing)
+			{
+				hold();
 				return;
+			}
+			m_water_tracks[owner].pending_time = -1;
 			const float pace = std::sqrt(speed[0] * speed[0] + speed[1] * speed[1]);
 			const bool moving = richer && pace > 1.5f && !landing;
 			if(moving)
@@ -434,7 +447,11 @@ namespace openrayman::game
 				}
 			}
 			if(now < m_ripple_clock)
+			{
+				if(richer && !moving)
+					hold();
 				return;
+			}
 			m_ripple_clock = now + 0.2;
 			if(!moving)
 				add(m_fewer ? 0x10003100 : 0x10003300, point, v, v[0], v[2], material, now);
@@ -570,6 +587,28 @@ namespace openrayman::game
 			m_drop_material = material;
 			if(m_fewer)
 				return;
+			if(richer_water)
+			{
+				// Ours (card 53): water drops belong to a splash (entry or exit), not wading or
+				// swimming. Many actors (such as jumping piranhas) call kind 7 then kind 60 without
+				// kind 39: emit any kind-7 ring held back on this tick, mark the splash so a kind 7
+				// right after also rings, and clear the swimming speed track so two splashes under
+				// a second apart aren't misread as a wake.
+				water_track& track = m_water_tracks[owner];
+				const bool ripple_this_tick = track.time == now;
+				track.entered = now;
+				track.time = -1;
+				track.speed = {};
+				if(track.pending_time >= 0 && now >= track.pending_time && now - track.pending_time < 0.05)
+				{
+					add(0x10003300, track.pending_point, track.pending_vector,
+						track.pending_vector[0], track.pending_vector[2], track.pending_material, now);
+					track.pending_time = -1;
+					m_ripple_clock = now + 0.2;
+				}
+				else if(!ripple_this_tick)
+					m_ripple_clock = now;
+			}
 			for(int i = 0; i < 10; i++)
 			{
 				vec3 v = { random(-3, 3), random(-3, 3), random(2, 6) };

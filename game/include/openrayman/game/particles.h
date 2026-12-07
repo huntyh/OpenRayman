@@ -164,6 +164,10 @@ namespace openrayman::game
 			vec3 step_at{};        // where its last foot splash was (wading only)
 			double step_time = -1;
 			float step_side = 1;   // which foot splashes next (+1 left, -1 right)
+			vec3 pending_point{};  // a held-back kind-7 ring in case kind 60 follows on the same tick
+			vec3 pending_vector{};
+			std::uint32_t pending_material = 0;
+			double pending_time = -1;
 		};
 		std::unordered_map<std::uint32_t, water_track> m_water_tracks;
 		// 0x4B9AE0: set once a kind-163 beam has started. From then on 0x4607E0 never empties the

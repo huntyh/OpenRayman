@@ -430,3 +430,40 @@ TEST_CASE("particles: running again after standing in the water is not a landing
 	CHECK(count(0x10003300) == 0); // no big landing ring
 	CHECK(count(0x30002003) > 0);  // the wake goes on
 }
+
+TEST_CASE("particles: splash without kind 39 (kind 7 + kind 60) rings on take-off and landing")
+{
+	particles p;
+	p.richer_water = true;
+	auto count = [&](std::uint32_t flags) {
+		return std::ranges::count_if(p.all(), [&](const auto& particle) { return particle.flags == flags; });
+	};
+	// Take-off at t = 0: kind 7 then kind 60 without kind 39.
+	p.start(7, { 121.0f, 56.3f, -55.85f }, { 255, 0, 1 }, 0x55, 0, 0.0, 32);
+	p.start(60, { 121.0f, 56.3f, -55.85f }, { 0, 0, 0 }, 0x56, 0, 0.0, 32);
+	CHECK(count(0x10003300) == 1);
+	CHECK(count(0x30002003) == 0);
+
+	// Landing 1.63 s later (past the 1 s fresh window): must also make a round ring.
+	p.update(1.63, 1.63);
+	REQUIRE(count(0x10003300) == 0);
+	p.start(7, { 134.0f, 58.1f, -55.85f }, { 255, 0, 1 }, 0x55, 0, 1.63, 32);
+	p.start(60, { 134.0f, 58.1f, -55.85f }, { 0, 0, 0 }, 0x56, 0, 1.63, 32);
+	CHECK(count(0x10003300) == 1);
+	CHECK(count(0x30002003) == 0);
+
+	// Short hop (0.6 s later across 8 units horizontally): still a round ring, not a V wake.
+	p.update(2.23, 0.6);
+	const auto rings_before = count(0x10003300);
+	p.start(7, { 142.0f, 58.1f, -55.85f }, { 255, 0, 1 }, 0x55, 0, 2.23, 32);
+	p.start(60, { 142.0f, 58.1f, -55.85f }, { 0, 0, 0 }, 0x56, 0, 2.23, 32);
+	CHECK(count(0x10003300) == rings_before + 1);
+	CHECK(count(0x30002003) == 0);
+
+	// Rayman landing (kind 39 + kind 7 + kind 60) still makes one ring on that tick, not two.
+	const auto before_rayman = count(0x10003300);
+	p.start(39, { 0, 0, 0 }, { 0, 0.8f, 0 }, 0x54, 0, 5.0, 7);
+	p.start(7, { 0, 0, 0 }, { 200, 0, 1 }, 0x55, 0, 5.0, 7);
+	p.start(60, { 0, 0, 0 }, { 0, 0, 0 }, 0x56, 0, 5.0, 7);
+	CHECK(count(0x10003300) == before_rayman + 1);
+}

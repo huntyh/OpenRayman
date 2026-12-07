@@ -8159,3 +8159,89 @@ TEST_CASE("real data: Learn_31 piranha bite knocks Rayman off the overhanging vi
 	CHECK_FALSE(regrabbed);
 	CHECK(end_pose->m[2][3] < 20.0f);
 }
+
+TEST_CASE("real data: Bast_20 piranha makes a circular ripple ring on both take-off and landing")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	auto files = load_level_files(*data, "Bast_20");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	auto rayman = header.placements.at(0).super_object.address();
+	game::interpreter vm(m, rayman);
+	vm.particles().richer_water = true;
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree)));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	for(auto bit : game::start_story_bits("Bast_20", false)) vm.set_story_bit(actors, bit);
+	game::apply_revisit_state(vm, tree, "Bast_20");
+	game::initialize_level_cage_counter(vm, header, "Bast_20");
+
+	const auto fish = tree.node(32).at.address();
+	const auto fish_actor = vm.actor_of(fish);
+	const auto fish_brain = m.u32(fish_actor + 0xC);
+	const auto fish_mind = fish_brain ? m.u32(fish_brain) : 0;
+	const auto fish_intel = fish_mind ? m.u32(fish_mind + 4) : 0;
+	const auto fish_model = fish_mind ? m.u32(fish_mind) : 0;
+	const auto beh_array = fish_model ? m.u32(m.u32(fish_model)) : 0;
+	REQUIRE(fish_intel);
+	REQUIRE(beh_array);
+	const auto beh_flight = beh_array + 3 * 12;
+	const auto beh_submerged = beh_array + 5 * 12;
+
+	game::input keys(m, read_input_actions(files));
+	int takeoff_rings = 0, landing_rings = 0;
+	int takeoffs = 0, landings = 0;
+	std::uint32_t prev_beh = m.u32(fish_intel + 8);
+	for(int tick = 0; tick < 400; ++tick)
+	{
+		if(tick == 1)
+			game::write_transform(m, rayman, { 138.103f, 43.203f, -55.432f }, { 0, 1, 0, -1, 0, 0, 0, 0, 1 });
+		keys.step();
+		vm.update_activation(actors);
+		game::step(vm, actors);
+		const std::uint32_t beh = m.u32(fish_intel + 8);
+		const double now = vm.clock() / 1000.0;
+		const auto pose = game::global_placement(m, fish);
+		auto ring_here = [&]() {
+			if(!pose) return false;
+			for(const auto& p : vm.particles().all())
+			{
+				if(p.flags != 0x10003300) continue;
+				if(std::abs(p.born - now) > 0.02) continue;
+				const float dx = p.position[0] - pose->m[0][3];
+				const float dy = p.position[1] - pose->m[1][3];
+				if(dx * dx + dy * dy < 1.0f) return true;
+			}
+			return false;
+		};
+		if(prev_beh != beh_flight && beh == beh_flight)
+		{
+			++takeoffs;
+			if(ring_here()) ++takeoff_rings;
+		}
+		if(prev_beh != beh_submerged && beh == beh_submerged)
+		{
+			++landings;
+			if(ring_here()) ++landing_rings;
+		}
+		prev_beh = beh;
+	}
+	REQUIRE(takeoffs >= 2);
+	REQUIRE(landings >= 2);
+	CHECK(takeoff_rings == takeoffs);
+	CHECK(landing_rings == landings);
+}
