@@ -38,12 +38,12 @@ the maintainer's local helper outputs as well; `build/` is not in the repository
 | LEVELS0.DAT | `World/Levels/LEVELS0.DAT` | Complete | `relocation.cc` |
 | GPT | `Fix.gpt`, `<Level>.gpt` | Level header (Fix actors, world roots) and the animation bank; some header fields unknown | `pointer_stream.cc`, `level_header.cc` |
 | Super objects | inside SNA | Tree links complete | `scene.cc` |
-| Actors, animations | inside SNA, GPT | Object lists, animation bank, posing and blending frames, events; morphs not yet | `actor.cc`, `animation.cc` |
+| Actors, animations | inside SNA, GPT | Object lists, animation bank, posing and blending frames, events, morphs | `actor.cc`, `animation.cc` |
 | Static geometry | inside SNA | Meshes, triangles, UVs, materials, sprites (type 3) | `geometry.cc` |
 | Collision | inside SNA | The level's collision triangles and surface flags, actors' zones and their per-state groups; some flag meanings not yet | `collision.cc` |
 | Input | inside `Fix.gpt`, SNA | Input actions and their key expressions; joystick kinds partly, 17..32 not yet | `input.cc` |
 | PTX | `Fix.ptx`, `<Level>.ptx` | Texture slots and names; trailing values unknown | `texture_table.cc` |
-| Scripts (AI) | inside SNA | Brains, models, behaviours, reflexes, macros, variables, script nodes, dialogs and the story bit table; keywords and operators named | `brain.cc`, `script_text.cc` |
+| Scripts (AI) | inside SNA | Brains, models, behaviours, reflexes, macros, variables, script nodes, dialogs and the story bit table; keywords, operators and most handlers named | `brain.cc`, `script_text.cc` |
 | BNM sound banks | `World/Sound/*.bnm` | Reader complete for effects and themes; effects and music themes play (`src/audio/sound_player`) | `bnm_bank.cc` |
 | SND | `<Level>.snd`, `Fix.snd` | Pair list understood; see [formats/sound.md](formats/sound.md) | |
 

@@ -2206,7 +2206,7 @@ exports at the addresses above, plus counts from the installed GOG script data.
 The layout and semantics were reimplemented in OpenRayman. No executable code
 was copied.
 
-### Where this came from
+**Where this came from (animated part handlers):**
 
 Own reading of the Ghidra exports of Rayman2.exe at `0x46AB20`, `0x489EE0`,
 `0x40D350`, `0x40D290`, `0x40CFA0`, `0x40CD30`, `0x4195A0`, `0x4194B0`,
@@ -2252,7 +2252,7 @@ Rayman and the fish remain in their terminal/capture loops. The full kill chain,
 including the separate collision-sector error that prevented ordinary falls,
 is recorded in [collision.md](collision.md#bast_20-piranhas-falling-through-the-pond-capture-and-return).
 
-### Where this came from
+**Where this came from (Bast_20 piranha handlers):**
 
 Own reading of the local GOG Rayman2.exe at the table and addresses above, plus
 `0x4132A0`, `0x418340` and the installed Rayman/Bast_20 scripts. The helper's
@@ -2281,7 +2281,7 @@ Procedures 76, 77 and 78 share the same loop stack: 76 starts a counted loop,
 node 89 uses 78 to stop processing dialog cues. Separate stacks let it overwrite
 the 99 activation message to node 90 before the controller could read it.
 
-### Where this came from
+**Where this came from (waypoint and loop-stack handlers):**
 
 Own reading of Rayman2.exe at `0x477630`, `0x480050`, `0x45D8F0`, `0x48EE70`,
 `0x472E90`, `0x472F00`, and `0x472F30`; the directional displacement was also
@@ -2341,7 +2341,7 @@ stops after setting custom bit 13 and never hands off to the next level. ortool 
 visibility bit on active actors by default. Set `ORTOOL_VISIBILITY=1` for the 4:3 game-camera
 frustum during headless runs.
 
-### Where this came from
+**Where this came from (visibility pass and Mapmonde):**
 
 Own independent analysis of the installed GOG Rayman2.exe loader 0x403730; handlers
 0x46BB10, 0x471020, 0x40FD30, 0x471E40, 0x4536D0, 0x453700, 0x4580B0 and 0x458110;
@@ -2389,7 +2389,7 @@ persistence and var4 reset, and node 57's single refill -> 200 with removal.
 
 Procedure 92 (`0x467C60` -> `0x4064D0`) evaluates player and camera marker actors. Their current transforms temporarily replace the corresponding reset transforms; a null marker leaves that reset transform unchanged. It stops the sound group and requests mode 8. After the mode-4 world reset, `0x403150` restores the original saved reset transforms. OpenRayman snapshots the marker placements when called and applies them to the next reset; procedure 79 clears any pending markers. This implements the return operation, but does not establish that every deadly-water or pit route reaches it.
 
-### Where this came from
+**Where this came from (procedure 92 return markers):**
 
 Own reading of Rayman2.exe at `0x467C60`, `0x4064D0`, `0x406490` and `0x403150`, and Rayman's macro 7 in the installed level scripts. No executable code was copied. A synthetic test checks argument handling and snapshot values; a complete playing-state hazard reproduction remains open.
 

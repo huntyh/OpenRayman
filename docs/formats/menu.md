@@ -665,7 +665,7 @@ released, not F1, so a press that lasts until behaviour 1 runs again opens the h
 Ours does this (user, 2026-11-15); whether the real game's frame-by-frame behaviour changes
 leave enough time for the key to come up is not checked yet.
 
-### Where this came from
+**Where this came from (pause menu and F1 help):**
 
 Own analysis of the installed GOG executable, the game's Fix and Learn_10 scripts
 (`ortool input` and `ortool brain`), and OpenRayman baseline screenshots. Addresses

@@ -590,7 +590,7 @@ on subsequent ticks, and a floor ascent of `0.0256 / 60` units from a proposed
 well as A: A tilts the swimmer upward; forward input supplies propulsion. The
 previous test's A-only quick return benefited from the erroneous pivot momentum.
 
-### Where this came from
+**Where this came from (swimming pivot inertia):**
 
 Own read-only analysis of local GOG Rayman2.exe Ghidra exports `0x431AD0`,
 `0x4329B0`, `0x437AF0`, `0x437A80`, `0x43DDA0`, `0x43E870`, `0x43E900`,

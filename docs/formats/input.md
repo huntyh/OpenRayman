@@ -1,15 +1,5 @@
 # Input
 
-Movement procedure 346 (`0x46E450`) converts forward input using the target camera's
-current transform each time it runs. Its forward-input branch reads the camera's Y
-axis; the conversion does not retain the camera frame from when the input was pressed.
-In the Jail_20 chute recording Rayman initially continues forward after the view
-changes and then turns towards the new view; the sparse samples alone cannot establish
-the exact input at every frame.
-
-**Where this came from:** own reading of Rayman2.exe at `0x46E450`, compared with
-the user's real-game camera and movement recording (card 106).
-
 How the game turns keys and joystick buttons into what scripts test: **input actions**, each a
 small expression over keys, buttons and other actions, evaluated every frame.
 
@@ -68,6 +58,16 @@ inside the game's -110..110 windows: movement actions 0 and 1 are always down, a
 value is where the stick is.
 
 ## How the stick moves Rayman
+
+Movement procedure 346 (`0x46E450`) converts forward input using the target camera's
+current transform each time it runs. Its forward-input branch reads the camera's Y
+axis; the conversion does not retain the camera frame from when the input was pressed.
+In the Jail_20 chute recording Rayman initially continues forward after the view
+changes and then turns towards the new view; the sparse samples alone cannot establish
+the exact input at every frame.
+
+**Where this came from:** own reading of Rayman2.exe at `0x46E450`, compared with
+the user's real-game camera and movement recording (card 106).
 
 Rayman's scripts read movement through procedure 346 (0x46E450). With a direction key held it builds
 -100/+100 per axis from the key actions (eased, halved for walking). With none held it reads the
