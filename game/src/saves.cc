@@ -643,7 +643,31 @@ namespace openrayman::game
 			}
 			return false;
 		};
+		// The Menu's cursor (var53/54), which our questions steer to their answers, back on the selected
+		// entry as the script places it itself (var53/54 := var15/var16[var17]).
+		auto restore_menu_cursor = [&vm](std::uint32_t actor) {
+			auto& m = vm.memory();
+			const int selected = vm.get_variable(actor, 17).as_int();
+			auto element = [&](unsigned variable) -> std::optional<std::int32_t> {
+				const auto array = vm.get_variable(actor, variable);
+				if(array.type != value_type::buffer || !m.contains(array.word(), 8) || selected < 0 || selected >= m.u8(array.word() + 4))
+					return std::nullopt;
+				return std::int32_t(m.u32(array.word() + 8 + unsigned(selected) * 4));
+			};
+			if(auto x = element(15), y = element(16); x && y)
+			{
+				vm.set_variable(actor, 53, value::integer(*x));
+				vm.set_variable(actor, 54, value::integer(*y));
+			}
+		};
 		vm.on_input_condition = [=, &vm](std::uint32_t actor, unsigned condition, std::uint32_t action) -> std::optional<bool> {
+			if(level == "Menu" && !vm.paused() && !session->confirmation && actor == tree.node(6).at.address() && vm.get_variable(actor, 55).as_int() == 0)
+			{
+				auto& m = vm.memory();
+				const auto mind = m.u32(m.u32(m.u32(actor + 4) + 0xC));
+				session->menu_behaviour = current_behaviour(actor);
+				session->menu_reflex = mind && m.u32(mind + 8) ? m.u32(m.u32(mind + 8) + 8) : 0;
+			}
 			if(level == "Menu" && actor == tree.node(6).at.address() && condition == 45 && action == confirm_action && menu_name_screen(vm,actor)) {
 				const int row = vm.get_variable(actor,17).as_int();
 				if(row >= 0 && row < int(screen_text::slot_count)) {
@@ -653,6 +677,25 @@ namespace openrayman::game
 			}
 			if(session->confirmation && actor == session->confirmation_actor) {
 				if(session->confirmation_kind == 8 && session->confirmation_answer.has_value()) {
+					if(session->confirmation_cancelled && !vm.paused() && vm.get_variable(actor, 55).as_int() == 5
+						&& session->menu_behaviour && session->menu_reflex) {
+						// Cancel on the in-game menu's Abandon (Esc in the Hall): the script's No branch for
+						// this question redraws the list but never leaves the question's behaviour and reflex,
+						// so its arrows went on toggling (and reprinting) the hidden question (user,
+						// 2026-12-06). Put the menu back as it was before Abandon instead.
+						auto& m = vm.memory();
+						const auto mind = m.u32(m.u32(m.u32(actor + 4) + 0xC));
+						if(const auto normal = m.u32(mind + 4)) vm.change_behaviour(normal, session->menu_behaviour, false);
+						if(const auto reflex = m.u32(mind + 8)) vm.change_behaviour(reflex, session->menu_reflex, false);
+						vm.set_variable(actor, 55, value::integer(0));
+						vm.set_variable(actor, 41, value::integer(0));
+						vm.screen_text().remove(9); // the question's own text
+						restore_menu_cursor(actor);
+						session->confirmation_cancelled = false;
+						session->confirmation = false;
+						session->confirmation_answer.reset();
+						return false;
+					}
 					if(session->confirmation_cancelled) {
 						// Cancel: answer the pause menu's own question with No (stay in the game).
 						session->confirmation_cancelled = false;
@@ -693,25 +736,8 @@ namespace openrayman::game
 					// in-game menu left it open, eating every key: user, 2026-12-06). Not at once, so the
 					// Enter that answered isn't read again as a fresh press.
 					if(session->confirmation_kind == 9) session->confirmation_close_in = 2; // the abandon question only
-					// Cancel (No) in the Menu's in-game menu: the script goes back to its menu (behaviour 2)
-					// without moving its cursor, which we had steered to our answers. Put it back on the
-					// selected entry as the script does itself (var53/54 := var15/var16[var17]).
 					if(session->confirmation_kind == 9 && !*session->confirmation_answer && !vm.paused())
-					{
-						auto& m = vm.memory();
-						const int selected = vm.get_variable(actor, 17).as_int();
-						auto element = [&](unsigned variable) -> std::optional<std::int32_t> {
-							const auto array = vm.get_variable(actor, variable);
-							if(array.type != value_type::buffer || !m.contains(array.word(), 8) || selected < 0 || selected >= m.u8(array.word() + 4))
-								return std::nullopt;
-							return std::int32_t(m.u32(array.word() + 8 + unsigned(selected) * 4));
-						};
-						if(auto x = element(15), y = element(16); x && y)
-						{
-							vm.set_variable(actor, 53, value::integer(*x));
-							vm.set_variable(actor, 54, value::integer(*y));
-						}
-					}
+						restore_menu_cursor(actor);
 					return true;
 				}
 				return false;

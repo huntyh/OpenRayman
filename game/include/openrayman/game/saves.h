@@ -33,6 +33,9 @@ namespace openrayman::game
 		// Ticks until the question closes after its answer went to the script (0: not counting). The
 		// Menu's in-game menu stays in its behaviour on No, so the behaviour test never closed it.
 		int confirmation_close_in = 0;
+		// The Menu actor's behaviour and reflex while its own menu shows (no question open): Cancel on
+		// the in-game menu's Abandon puts them back (the script's own No branch never leaves the question).
+		std::uint32_t menu_behaviour = 0, menu_reflex = 0;
 		std::string confirmation_name;
 		std::optional<bool> confirmation_answer;
 		std::uint32_t confirmation_actor = 0;

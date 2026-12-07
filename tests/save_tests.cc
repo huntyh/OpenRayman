@@ -836,3 +836,36 @@ TEST_CASE("real data: Cancel on the in-game menu's abandon question closes it (t
  CHECK_FALSE(session->confirmation); CHECK(session->slot==1u);
  std::filesystem::remove_all(root);
 }
+
+TEST_CASE("real data: Cancel in the Hall's Esc menu puts the menu back; arrows and Abandon work after")
+{
+ auto dir=real_game_dir(); if(!dir) return; auto data=game_data::locate(*dir); REQUIRE(data);
+ auto files=load_level_files(*data,"Menu"); auto header=read_level_header(files); scene tree(files.memory,header);
+ game::live_memory memory(files.memory); game::interpreter vm(memory,header.main_actor->address());
+ game::register_handlers(vm); game::register_dialog_handlers(vm); game::set_dialog_resolver(vm,files);
+ auto root=(std::filesystem::temp_directory_path() / "openrayman-tests")/("menu-cancel-"+std::to_string(std::random_device{}()));
+ game::write_save_slot(root,*dir,1,{}, {}, "ONE",0);
+ vm.save_folder=root.string(); auto session=std::make_shared<game::save_session>(); session->slot=1;
+ game::install_save_handlers(vm,files,header,tree,*dir,session);
+ std::vector<std::uint32_t> actors; for(const auto& n:tree.nodes()) if(n.type==super_object_type::actor) actors.push_back(n.at.address());
+ vm.menu_request={3,99,0,0}; // arriving by Esc from the Hall
+ vm.set_actors(actors); game::input keys(memory,read_input_actions(files));
+ const auto menu=tree.node(6).at.address();
+ auto tick=[&] { keys.step(); game::update_save_ui(*session,root,keys.key(0xcb),keys.key(0xcd),keys.key(0x1c),keys.key(1)); game::step(vm,actors); };
+ auto press=[&](int key, int ticks) { keys.pulse_key(key); for(int i=0;i<ticks;++i) tick(); };
+ auto behaviour=[&] { auto& m=vm.memory(); auto mind=m.u32(m.u32(m.u32(menu+4)+0xC)); return std::pair{m.u32(m.u32(mind+4)+8), m.u32(m.u32(mind+8)+8)}; };
+ for(int i=0;i<400;++i) tick();
+ const auto in_menu=behaviour();
+ REQUIRE(game::select_script_menu_entry(vm,menu,5,false)); // Abandon
+ press(0x1c,60);
+ REQUIRE(session->confirmation); REQUIRE(session->confirmation_kind==8);
+ press(0xcd,10); REQUIRE(session->confirmation_cancel); // No -> Cancel
+ press(0x1c,100);
+ CHECK_FALSE(session->confirmation); CHECK(session->slot==1u); CHECK(vm.level_request.empty());
+ CHECK(behaviour()==in_menu); CHECK(vm.get_variable(menu,55).as_int()==0);
+ CHECK(vm.get_variable(menu,17).as_int()==5); CHECK(vm.get_variable(menu,54).as_int()==750); // cursor on Abandon
+ press(0xc8,30); CHECK(vm.get_variable(menu,17).as_int()==4); CHECK_FALSE(session->confirmation);
+ press(0xd0,30); CHECK(vm.get_variable(menu,17).as_int()==5); CHECK_FALSE(session->confirmation);
+ press(0x1c,60); CHECK(session->confirmation); CHECK(session->confirmation_kind==8); // Abandon asks again
+ std::filesystem::remove_all(root);
+}
