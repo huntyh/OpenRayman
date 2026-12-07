@@ -38,10 +38,12 @@ namespace openrayman
 			const game::interpreter::view_bounds& bounds, bool show_bars, float saving_alpha = 0);
 	private:
 		struct glyph { geometric_object object; texture_handle texture{}; std::vector<SDL_FColor> colours; };
+		struct device_glyph { texture_handle texture{}; float top_rel = 0.0f, bottom_rel = 1.0f; };
 		struct font { std::vector<actor_object> objects; std::map<int, std::optional<glyph>> glyphs; };
 		std::optional<memory_location> location(std::uint32_t address) const;
 		font& font_for(std::uint32_t actor);
 		const glyph* glyph_for(font& f, int index);
+		const device_glyph* device_glyph_for(game::glyph_device device, game::glyph_icon icon);
 		texture_handle texture_for(const texture_info& info);
 		std::optional<gf_texture> decode(const texture_info& info);
 		// Ours: the tiled title picture (effect kinds 170/171) joined into one enlarged texture.
@@ -59,5 +61,6 @@ namespace openrayman
 		std::map<std::uint32_t, font> m_fonts;
 		std::map<std::string, texture_handle> m_textures;
 		std::map<std::string, texture_handle> m_joined;
+		std::map<std::pair<game::glyph_device, game::glyph_icon>, std::optional<device_glyph>> m_device_glyphs;
 	};
 }

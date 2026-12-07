@@ -7,6 +7,7 @@
 #include <openrayman/game/screen_text.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <format>
 #include <array>
 #include <cmath>
@@ -37,6 +38,7 @@ namespace openrayman
 	{
 		for(auto [path, texture] : m_textures) if(texture) m_device.destroy_texture(texture);
 		for(auto [key, texture] : m_joined) if(texture) m_device.destroy_texture(texture);
+		for(const auto& [key, entry] : m_device_glyphs) if(entry && entry->texture) m_device.destroy_texture(entry->texture);
 		m_device.destroy_texture(m_white);
 		m_device.destroy_vertex_buffer(m_vbo);
 		m_device.destroy_vertex_layout(m_vao);
@@ -254,6 +256,123 @@ namespace openrayman
 		return it->second ? &*it->second : nullptr;
 	}
 
+	const dialog_renderer::device_glyph* dialog_renderer::device_glyph_for(game::glyph_device device, game::glyph_icon icon)
+	{
+		const game::glyph_device resolved = device == game::glyph_device::keyboard ? game::glyph_device::xbox : device;
+		auto [it, inserted] = m_device_glyphs.try_emplace({resolved, icon});
+		if(!inserted) return it->second ? &*it->second : nullptr;
+
+		auto asset = game::glyph_asset_for(resolved, icon);
+		if(!asset) return nullptr;
+
+		std::filesystem::path full;
+		if(const char* base = SDL_GetBasePath())
+		{
+			auto candidate = std::filesystem::path(base) / "data" / "glyphs" / asset->path;
+			if(std::filesystem::exists(candidate)) full = std::move(candidate);
+		}
+		if(full.empty())
+		{
+			auto candidate = std::filesystem::path("data") / "glyphs" / asset->path;
+			if(std::filesystem::exists(candidate)) full = std::move(candidate);
+		}
+		if(full.empty())
+		{
+			SDL_Log("Device glyph not found: data/glyphs/%.*s", int(asset->path.size()), asset->path.data());
+			return nullptr;
+		}
+
+		SDL_Surface* raw = SDL_LoadPNG(full.string().c_str());
+		if(!raw)
+		{
+			SDL_Log("Device glyph load failed (%s): %s", full.string().c_str(), SDL_GetError());
+			return nullptr;
+		}
+		SDL_Surface* surf = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
+		SDL_DestroySurface(raw);
+		if(!surf)
+		{
+			SDL_Log("Device glyph convert failed (%s): %s", full.string().c_str(), SDL_GetError());
+			return nullptr;
+		}
+
+		const int w = surf->w, h = surf->h;
+		const auto* pixels = static_cast<const std::uint8_t*>(surf->pixels);
+		const int pitch = surf->pitch;
+		auto alpha_at = [&](int x, int y) -> std::uint8_t {
+			if(x < 0 || y < 0 || x >= w || y >= h) return 0;
+			return pixels[y * pitch + x * 4 + 3];
+		};
+
+		int min_x = w, max_x = -1, min_y = h, max_y = -1;
+		for(int y = 0; y < h; ++y)
+			for(int x = 0; x < w; ++x)
+				if(alpha_at(x, y) > 8)
+				{
+					min_x = std::min(min_x, x); max_x = std::max(max_x, x);
+					min_y = std::min(min_y, y); max_y = std::max(max_y, y);
+				}
+		if(max_x < min_x || max_y < min_y)
+		{
+			SDL_DestroySurface(surf);
+			return nullptr;
+		}
+
+		// Red-button treatment matching the game's /o200: prompt style: bright button body becomes
+		// pure white so draw-time vertex colours apply the white-to-(250,70,70) gradient, while
+		// the inner label and a circular 4 px outer rim stay dark for crisp legibility.
+		constexpr int rim = 4;
+		constexpr int ref_top = 12, ref_bottom = 116; // 104 px reference height for 96 px Kenney icons + 4 px rim
+		const int cx0 = std::max(0, min_x - rim);
+		const int cx1 = std::min(w, max_x + 1 + rim);
+		const int cy0 = std::min(ref_top, std::max(0, min_y - rim));
+		const int cy1 = std::max(ref_bottom, std::min(h, max_y + 1 + rim));
+		const int cw = cx1 - cx0, ch = cy1 - cy0;
+		std::vector<std::uint8_t> rgba(std::size_t(cw) * std::size_t(ch) * 4, 0);
+
+		for(int oy = 0; oy < ch; ++oy)
+		{
+			const int sy = cy0 + oy;
+			for(int ox = 0; ox < cw; ++ox)
+			{
+				const int sx = cx0 + ox;
+				const std::uint8_t* p = pixels + sy * pitch + sx * 4;
+				const float fg_a = float(p[3]) / 255.0f;
+				const float lum = (0.299f * float(p[0]) + 0.587f * float(p[1]) + 0.114f * float(p[2])) / 255.0f;
+				float t = std::clamp((lum - 0.38f) / 0.24f, 0.0f, 1.0f);
+				t = t * t * (3.0f - 2.0f * t);
+				const float fg_v = 42.0f + (255.0f - 42.0f) * t;
+
+				std::uint8_t max_a = p[3];
+				if(max_a < 255)
+				{
+					for(int dy = -rim; dy <= rim; ++dy)
+						for(int dx = -rim; dx <= rim; ++dx)
+							if(dx * dx + dy * dy <= rim * rim)
+								max_a = std::max(max_a, alpha_at(sx + dx, sy + dy));
+				}
+				const float rim_a = float(max_a) / 255.0f;
+				const float out_a = fg_a + rim_a * (1.0f - fg_a);
+				std::uint8_t* dst = &rgba[(std::size_t(oy) * std::size_t(cw) + std::size_t(ox)) * 4];
+				if(out_a > 0.001f)
+				{
+					const float out_v = (fg_v * fg_a + 24.0f * rim_a * (1.0f - fg_a)) / out_a;
+					const auto c = static_cast<std::uint8_t>(std::clamp(out_v + 0.5f, 0.0f, 255.0f));
+					dst[0] = dst[1] = dst[2] = c;
+					dst[3] = static_cast<std::uint8_t>(std::clamp(out_a * 255.0f + 0.5f, 0.0f, 255.0f));
+				}
+			}
+		}
+		SDL_DestroySurface(surf);
+
+		const texture_handle tex = m_device.create_texture({std::uint32_t(cw), std::uint32_t(ch), rgba},
+			{.min = texture_min_filter::trilinear, .mag = texture_mag_filter::linear});
+		if(!tex) return nullptr;
+		const float ref_h = float(ref_bottom - ref_top);
+		it->second = device_glyph{tex, float(cy0 - ref_top) / ref_h, float(cy1 - ref_top) / ref_h};
+		return &*it->second;
+	}
+
 	void dialog_renderer::draw(std::span<const game::dialog_text> dialogs,
 		std::span<const game::particles::screen_rectangle> boxes,
 		std::span<const game::particles::screen_image> images,
@@ -412,9 +531,34 @@ namespace openrayman
 				auto& font = font_for(dialog.template_actor);
 				float left = layout.centred ? (1000.0f - layout.width) * 0.5f : dialog.x;
 				int glyph_height = game::screen_slot_metrics(dialog.z).height;
+				if(glyph_height <= 0) glyph_height = dialog.line_height > 0 ? int(dialog.line_height) : 38;
 				for(const auto& item : layout.glyphs)
 				{
-					if(!item.revealed || item.byte == ' ') continue;
+					if(!item.revealed) continue;
+					if(item.icon)
+					{
+						const auto* dg = device_glyph_for(dialog.device, *item.icon);
+						if(!dg) continue;
+						float alpha = (*dialog.tint)[3] * dialog.alpha;
+						if(item.flashing) alpha = float(int(alpha * 255.0f) >> 1) / 255.0f;
+						const float quad_w = game::slot_glyph_quad_width(dialog.device, *item.icon, float(glyph_height)) * item.scale;
+						const float pad_x = (item.advance - quad_w) * 0.5f;
+						float x0 = (left + item.x + pad_x) * 0.64f;
+						x0 = dialog.edge && !layout.centred ? to_edge(x0, (left + layout.width * 0.5f) * 0.64f) : block(x0);
+						const float x1 = x0 + quad_w * 0.64f * area;
+						const float pulse = dialog.flash_character ? (item.flashing ? dialog.flash_pulse : 0) : dialog.pulse;
+						const float base_y0 = dialog.y + item.y - pulse;
+						const float base_h = float(glyph_height) + 2.0f * pulse;
+						const float y0 = (base_y0 + dg->top_rel * base_h) * 0.48f;
+						const float y1 = (base_y0 + dg->bottom_rel * base_h) * 0.48f;
+						const SDL_FColor top{1, 1, 1, alpha};
+						const SDL_FColor bottom{250 / 255.0f, 70 / 255.0f, 70 / 255.0f, alpha};
+						SDL_Vertex v[] = {{{x0,y0},top,{0,0}}, {{x1,y0},top,{1,0}}, {{x1,y1},bottom,{1,1}},
+							{{x0,y0},top,{0,0}}, {{x1,y1},bottom,{1,1}}, {{x0,y1},bottom,{0,1}}};
+						append(dg->texture, false, v);
+						continue;
+					}
+					if(item.byte == ' ') continue;
 					const auto* g = glyph_for(font, item.index);
 					if(!g) continue;
 					auto tint = *dialog.tint;
@@ -476,6 +620,25 @@ namespace openrayman
 			for(const auto& item : layout.glyphs)
 			{
 				if(!item.revealed) continue;
+				if(item.icon)
+				{
+					const auto* dg = device_glyph_for(dialog.device, *item.icon);
+					if(!dg) continue;
+					const float quad_w = game::dialog_glyph_quad_width(dialog.device, *item.icon) * item.scale;
+					const float cx = x + (item.x + item.advance * 0.5f) * unit_x;
+					const float half_w = 0.5f * quad_w * unit_x;
+					const float h = game::dialog_glyph_local_height * item.scale * unit_y;
+					const float base_y0 = y + item.y * unit_y - 0.5f * h;
+					const float x0 = cx - half_w, x1 = cx + half_w;
+					const float y0 = base_y0 + dg->top_rel * h;
+					const float y1 = base_y0 + dg->bottom_rel * h;
+					const SDL_FColor top{1, 1, 1, dialog.alpha};
+					const SDL_FColor bottom{250 / 255.0f, 70 / 255.0f, 70 / 255.0f, dialog.alpha};
+					SDL_Vertex v[] = {{{x0,y0},top,{0,0}}, {{x1,y0},top,{1,0}}, {{x1,y1},bottom,{1,1}},
+						{{x0,y0},top,{0,0}}, {{x1,y1},bottom,{1,1}}, {{x0,y1},bottom,{0,1}}};
+					append(dg->texture, false, v);
+					continue;
+				}
 				// A null physical object is an intentional blank (including the trailing
 				// colon in Murfy's source strings), not a failed glyph load.
 				if(item.index >= 0 && std::size_t(item.index) < font.objects.size() &&

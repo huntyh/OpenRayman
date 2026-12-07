@@ -379,6 +379,8 @@ namespace
 			mutable std::uint32_t masked = 0; // SDL buttons held when the layout changed, ignored until let go
 		};
 		std::vector<pad_slot> pads;
+		game::glyph_device active_device = game::glyph_device::keyboard;
+		std::optional<game::glyph_device> forced_glyph_device; // OPENRAYMAN_GLYPHS
 		std::uint32_t rumble_rayman = 0, rumble_world = 0;
 		Uint64 rumble_until = 0;
 		int rumble_priority = 0;
@@ -716,10 +718,36 @@ namespace
 		SDL_StartTextInput(a.window());
 	}
 
+	game::glyph_device pad_glyph_family(SDL_Gamepad* handle)
+	{
+		if(!handle) return game::glyph_device::xbox;
+		switch(SDL_GetGamepadType(handle))
+		{
+		case SDL_GAMEPAD_TYPE_PS3:
+		case SDL_GAMEPAD_TYPE_PS4:
+		case SDL_GAMEPAD_TYPE_PS5:
+			return game::glyph_device::playstation;
+		case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+		case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+		case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+		case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+			return game::glyph_device::nintendo_switch;
+		case SDL_GAMEPAD_TYPE_STEAM:
+			return game::glyph_device::steam_deck;
+		default:
+			return game::glyph_device::xbox;
+		}
+	}
+
+	game::glyph_device current_glyph_device(const app& a)
+	{
+		return a.forced_glyph_device ? *a.forced_glyph_device : a.active_device;
+	}
+
 	game::screen_text menu_text_now(const app& a)
 	{
 		if(a.saves->confirmation) return game::confirmation_slots(*a.saves, a.vm->language);
-		if(editing_save_name(a)) return a.name_editor.slots(a.vm->language);
+		if(editing_save_name(a)) return a.name_editor.slots(a.vm->language, current_glyph_device(a));
 		return a.vm->screen_text();
 	}
 
@@ -733,7 +761,7 @@ namespace
 		if(a.saves->question || a.saves->explaining) {
 			slots.clear();
 			if(a.saves->question) { slots.set(2,390,580,game::ui_text(game::ui_key::yes,a.vm->language),255,14); slots.set(3,560,580,game::ui_text(game::ui_key::no,a.vm->language),255,14); }
-			else slots.set(2,500,660,"/C:" + game::ui_text(game::ui_key::continue_hint,a.vm->language),255,10);
+			else slots.set(2,500,660,"/C:" + game::ui_text(game::ui_key::continue_hint,a.vm->language,current_glyph_device(a)),255,10);
 		}
 		for(std::size_t i = 0; i < game::screen_text::slot_count; ++i) {
 			const auto& slot = slots.at(i);
@@ -750,7 +778,7 @@ namespace
 			}
 			else if(a.menu_back.active && i == game::menu_back_entry::slot) {}
 			else if(!game::script_menu_entry(*a.vm, slot.owner, int(i), a.vm->paused())) continue;
-			targets.push_back({game::screen_slot_rectangle(slot,w,h),int(i),slot.owner,values});
+			targets.push_back({game::screen_slot_rectangle(slot,w,h,current_glyph_device(a),a.vm->language),int(i),slot.owner,values});
 		}
 		return targets;
 	}
@@ -3822,7 +3850,8 @@ namespace
 				// world; only the pause menu's text shows (user, 2026-11-15, card 38).
 				if(a.vm->paused() || a.saves->confirmation)
 					dialogs.clear();
-				auto tr = [&](game::ui_key key) { return game::ui_text(key, a.vm->language); };
+				const auto glyph_dev = current_glyph_device(a);
+				auto tr = [&](game::ui_key key) { return game::ui_text(key, a.vm->language, glyph_dev); };
 				auto menu_slots = menu_text_now(a);
 				if(a.saves->question) {
 					menu_slots.clear();
@@ -3911,6 +3940,8 @@ namespace
 						add_overlay_text(".", 755 + 18.0f * float(tr(game::ui_key::saving).size() + dot), 920 + bob - 14.0f * hop * hop, 8, saving, true);
 					}
 				}
+				for(auto& d : dialogs)
+					game::apply_device_glyphs(d, glyph_dev, a.vm->language);
 				const auto& boxes = a.vm->particles().screen_rectangles();
 				const auto images = a.vm->particles().screen_draw_images(a.vm->paused());
 				// OPENRAYMAN_OVERLAY_LOG: with a screenshot, what is on the screen and each piece's class
@@ -4230,6 +4261,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 		a->smooth_motion_env_set = true;
 		a->smooth_motion_env = std::string_view(smooth) != "0";
 	}
+	if(const char* glyphs = std::getenv("OPENRAYMAN_GLYPHS"))
+		a->forced_glyph_device = game::parse_glyph_device(glyphs);
 	a->vsync = vsync_mode(a->options.vsync);
 	a->fps_limit = a->options.fps;
 	a->loading_screens = a->options.loading_screens;
@@ -4587,13 +4620,21 @@ try
 
 		case SDL_EVENT_GAMEPAD_REMOVED:
 			close_pad(a, event->gdevice.which);
+			if(a.pads.empty()) a.active_device = game::glyph_device::keyboard;
 			break;
 
 		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
 			a.name_editor.prefer_grid(true);
+			for(const app::pad_slot& p : a.pads)
+				if(p.id == event->gbutton.which)
+					a.active_device = pad_glyph_family(p.handle);
 			[[fallthrough]];
 		case SDL_EVENT_GAMEPAD_BUTTON_UP:
 		case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+			if(event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && std::abs(int(event->gaxis.value)) > pad_map::dead_zone)
+				for(const app::pad_slot& p : a.pads)
+					if(p.id == event->gaxis.which)
+						a.active_device = pad_glyph_family(p.handle);
 			// Only while playing, like the keyboard (feed_pad checks).
 			for(const app::pad_slot& p : a.pads)
 				if(p.id == (event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION ? event->gaxis.which : event->gbutton.which))
@@ -4613,7 +4654,11 @@ try
 			break;
 
 		case SDL_EVENT_KEY_DOWN:
-			if(!event->key.repeat) a.name_editor.prefer_grid(false);
+			if(!event->key.repeat)
+			{
+				a.name_editor.prefer_grid(false);
+				a.active_device = game::glyph_device::keyboard;
+			}
 			if(event->key.scancode == SDL_SCANCODE_PAUSE && !event->key.repeat && !cutscene_skip_blocked(a) && a.cutscene_skip.available(*a.vm))
 			{
 				a.cutscene_skip.press(SDL_GetTicks());
