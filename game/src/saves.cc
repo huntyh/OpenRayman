@@ -693,6 +693,25 @@ namespace openrayman::game
 					// in-game menu left it open, eating every key: user, 2026-12-06). Not at once, so the
 					// Enter that answered isn't read again as a fresh press.
 					if(session->confirmation_kind == 9) session->confirmation_close_in = 2; // the abandon question only
+					// Cancel (No) in the Menu's in-game menu: the script goes back to its menu (behaviour 2)
+					// without moving its cursor, which we had steered to our answers. Put it back on the
+					// selected entry as the script does itself (var53/54 := var15/var16[var17]).
+					if(session->confirmation_kind == 9 && !*session->confirmation_answer && !vm.paused())
+					{
+						auto& m = vm.memory();
+						const int selected = vm.get_variable(actor, 17).as_int();
+						auto element = [&](unsigned variable) -> std::optional<std::int32_t> {
+							const auto array = vm.get_variable(actor, variable);
+							if(array.type != value_type::buffer || !m.contains(array.word(), 8) || selected < 0 || selected >= m.u8(array.word() + 4))
+								return std::nullopt;
+							return std::int32_t(m.u32(array.word() + 8 + unsigned(selected) * 4));
+						};
+						if(auto x = element(15), y = element(16); x && y)
+						{
+							vm.set_variable(actor, 53, value::integer(*x));
+							vm.set_variable(actor, 54, value::integer(*y));
+						}
+					}
 					return true;
 				}
 				return false;

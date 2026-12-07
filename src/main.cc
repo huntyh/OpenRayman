@@ -1627,7 +1627,7 @@ namespace
 				a.name_editor.sync(*a.vm, a.menu_controller, a.saves->confirmation &&
 					(a.saves->confirmation_kind == 1 || a.saves->confirmation_kind == 2));
 			// Our Yes/No question: the butterfly (or the pause Lum) perches on the selected answer.
-			if(a.saves->confirmation && a.saves->confirmation_actor)
+			if(a.saves->confirmation && a.saves->confirmation_actor && !a.saves->confirmation_submitted)
 			{
 				const auto [x, y] = game::menu_perch(game::confirmation_slots(*a.saves, a.vm->language),
 					a.saves->confirmation_cancel ? 5 : a.saves->confirmation_choice ? 2 : 3);
