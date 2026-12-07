@@ -1181,6 +1181,13 @@ namespace
 		if(menu)
 			for(const auto& [sdl, game] : pad_map::menu_buttons)
 				down[game] = down[game] || pressed(sdl);
+		// Ours (user, 2026-12-07): Raycap, the score screen after a level, says "press Enter to
+		// continue" and waits for button 10 (B in the data). A presses it too, as in modern games;
+		// B still works.
+		if(a.game && a.level_index < a.game->game_dsb().levels.size() &&
+			std::ranges::equal(a.game->game_dsb().levels[a.level_index], std::string_view("Raycap"),
+				[](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }))
+			down[10] = down[10] || pressed(SDL_GAMEPAD_BUTTON_SOUTH);
 		const bool naming = editing_save_name(a);
 		down[game::menu_name_editor::start_button] = naming && pressed(SDL_GAMEPAD_BUTTON_START);
 		// Ours (user, 2026-11-28): A stays jump (button 11) everywhere outside the menus. While a

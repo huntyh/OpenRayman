@@ -110,6 +110,7 @@ overrides both.
 
 | What | The game | OpenRayman | Since |
 | --- | --- | --- | --- |
+| A continues on the score screen | Raycap's "press Enter to continue" takes only B on a pad (button 10 in the data). | A continues too; B still works (`feed_pad`, user, 2026-12-07). | 4 |
 | Cutscene skip (#159) | Only individual scripts offer skips. | Hold Enter or pad Y for 1.5 s during a cutscene (or Pause twice); taps still reach the game. Runs 60 Hz ticks in muted batches behind a fade to black (0.2 s out, 0.3 s in) and starts the next scene's music at once (user, 2026-11-25, 2026-12-03). Options -> Game -> Cutscene skip defaults to On (`openrayman.cfg`). | 4 |
 | Brain rate | Scripts can throttle an actor to think every Nth frame (3D data `+0xFE`, procedure 341). | Every actor thinks every frame (`honour_brain_period` restores throttling); "every N frames" checks keep the game's pace. Enemies re-aim slightly sooner; kept on purpose unless it blocks a level (user, 2026-12-02). | 3b |
 | First look of far actors (#149) | Actors with custom bit `0x80000` don't think beyond Manhattan distance `+0x33` (0x40A7C0), keeping placeholder states from afar (Bast_20 tunnel Lums). | Takes one initial brain step once awake and in view so its real look shows from afar, then obeys the distance gate (re-armed on world reset). `OPENRAYMAN_FIRST_LOOK=0` restores the game's rule. | 3 |
