@@ -227,20 +227,27 @@ alongside it, the menu and the pirate ship's two intro levels first.
   and scales and the ladder's physical-part collision follows them, so the extended ladder is
   where it's drawn (b45ed25, card 172); and the Bast_20 barrel follows Rayman's channel every
   tick and launches on the throw (c79236e, card 141).
-- ✅ **Controller rumble** (card 102, our extra): hits, deaths, high landings (the landing
-  speed regained on solid ground above 22 u/s) and freed cages shake open pads, in one table
-  of moment to motors, length and precedence, scaled by the strength option, and pads with
-  impulse triggers (Xbox One and later) also get a short trigger kick on hits and deaths;
-  menus, pause, loading and a cutscene skip stop it; Options -> Game -> Rumble on/off and
-  strength, default on at 50%, five languages, saved in openrayman.cfg (fcfef0c, 6ecaa26,
-  by Codex).
-  Since 2026-11-28 also cutscene cues from the user's F10 recordings (map + actor + sound:
-  Jail_20 silver Lum, Globox on the ledge, Learn_10's crash) and a light pulse every half
-  second while Rayman slides (behaviour 38 on the ground); a soft pulse when a portal starts
-  shrinking Rayman (procedure 173) or has him back at full size, and when the Hall of Doors'
-  player (tree node 28) enters behaviour 4 (into the swirl) or 5 (out of it).
-  A blip per Lum: the world controller's count (var44 - var43) rising under the same total, or
-  health rising (a red Lum). F10 recordings log every pulse in sounds.txt.
+- ✅ **Controller rumble** (#102, our extra): hits, deaths, high landings (above 22 u/s on solid
+  ground), freed cages, mushroom bounces, explosions, vine-hang loops, purple Lum catches and
+  swings, Ly's imbue, barrel catches, cutscene cues (Jail_20 silver Lum, Globox on the ledge,
+  Learn_10's crash, Bast_20 drop thud), sliding (behaviour 38 on the ground) and the pause swirl
+  shake open pads, scaled by distance and the strength option; pads with impulse triggers also get
+  a short trigger kick on hits and deaths. Menus, pause, loading and cutscene skips stop it.
+  Options -> Game -> Rumble on/off and strength, default on at 50%, five languages, saved in
+  `openrayman.cfg` (`fcfef0c`, `6ecaa26`, `b143f86`, `af24c39`, `290addd`, `1129304`, `6608c54`,
+  `b8272a2`, `7ff208e`, `37a38fd`). F10 recordings log every pulse in `sounds.txt`.
+- ✅ **Camera, slopes, climbing and combat polish** (2026-11-26 to 2026-12-07): exe camera orbit
+  search, obstacle transitions, dynamic occluders, cutscene mode 4 and review fixes (#13, #14,
+  `ce14081`, `3a115ac`), stairs cutscene camera (#215, `a6a1326`); slope slide gravity fix (#1,
+  `f84e831`); purple Lum swing (#217, `3f333b4`); laser doors shove Rayman back (#222, `1a66055`,
+  `9821375`); overhanging-wall slide and separating wall filter (#223, `004c3fe`); edge contacts
+  carry face normals (#208, `feb7dc8`, `bbd4996`); climbable faces on actors (`b614b4c`) and
+  facing-only vine grabs (`89104a7`, `4a9fed1`); Bast_22 Ly cutscene wake region (#213, `64770e2`)
+  and cutscene stand-ins appearing with the cut (`4ea29b5`); Learn_31 piranha floating (`9533593`);
+  generated actors inherit their family's bounding sphere (`8115298`).
+- ✅ **Script handler names and variables**: original handler names from Rayman 3's debug info
+  confirmed against the exe (#211, `c5b39ba`, `6b55795`, `bb61c8e`), and the shared-buffer
+  variable fallback verified by live read (#202, `a8c302f`).
 
 Dated details of everything above, and the user's look-by-look feedback, are in
 [ROADMAP_LOG.md](ROADMAP_LOG.md).
@@ -248,10 +255,8 @@ Dated details of everything above, and the user's look-by-look feedback, are in
 **Open.** The open items are tracked on the maintainers' own task board (Vikunja), which is the
 source of truth and has the detail; in short:
 
-- 3c leftovers: the slope's acceleration (#1), the font running off the screen (#6)
-- The game's camera (#9, #13, #14): the exe's obstacle search is ported; left are the dynamic
-  occluders and collision-set filtering in it (#13), the cutscene camera modes (#14), and
-  Rodeo_10's camera stuck on the narrow hole (#9)
+- 3c leftover: the font running off the screen (#6)
+- The game's camera: Rodeo_10's camera stuck on the narrow hole (#9)
 - Sound (#7): music and effect levels (loudness by distance follows the exe already; immediate
   theme switches fade over a second, #115)
 - The cutscene black bars: an option to turn them off, with darker text behind (#5)
@@ -334,76 +339,82 @@ Everything the PC game has, working before we port it anywhere.
   slot into the gap, as the exe, with its label, completion, file dates and autosave
   preference; the active slot is cleared if erased and follows the save if moved; missing or
   unsafe slots and file errors return failure to the scripts (7641745)
-- The cloud skies, as distant skies (cards 170, 174, Visual improvements): the Menu's bowl and
-  every level whose sky is a tiling cloud texture pick their clouds by the view direction, with
-  the scroll turning the sky about the vertical axis and per-level repeats and drift; the Menu's
-  clouds rise up the screen as in the game; Jail_10 and Jail_20 keep their authored skies, their
-  lightning cards drawn to match; painted panoramas and local effects are unchanged, and with the
-  switch off the checked levels render identically (b4ed10f, 9db2420, f16c152, 995c557, b80d2ea,
-  6c59ae8)
-- Renderer groundwork (cards 164, 175): the audit of the 274 OpenGL call sites with the
-  GL -> thin backend -> Vulkan plan (docs/renderer_backend.md, c69626b), and
-  tools/renderer_baseline.py, which renders and hashes 44 reference shots at two resolutions
-  with Visual improvements off and on, so each step of the migration can be checked to render
-  identically (51ecf83)
-- The renderer backend's steps 2 and 3 (cards 176, 177): gl_device owns the SDL window and GL
-  context, frames, presentation and capture, and textures, buffers and draws behind typed
-  handles, with the renderers no longer touching GL directly, each step byte-identical against
-  the 44 baseline shots (18bf9ec, b09d302, by Codex); antialiasing (cards 51, 52, our
-  improvement): the 3D scene renders into MSAA 2x/4x/8x targets resolved before the screen
-  objects and the HUD, cut-outs with alpha to coverage, Options -> Graphics -> Antialiasing,
-  default Off for now, and Off byte-identical (e966ee5, by Codex)
+- The menu's cloud sky, as a distant sky (#170, #174, Visual improvements): the Menu's bowl picks
+  its clouds by the view direction, rising up the screen as in the game; levels keep their authored
+  cloud skies (`b4ed10f`, `9db2420`, `bc37384`)
+- Renderer groundwork (#164, #175): the audit of the 274 OpenGL call sites with the
+  GL -> thin backend -> Vulkan plan ([renderer_backend.md](renderer_backend.md), `c69626b`), and
+  `tools/renderer_baseline.py`, which renders and hashes 44 reference shots at two resolutions
+  with Visual improvements off and on (`51ecf83`)
+- The renderer backend and Vulkan (#176, #177, #178, #180): `gl_device` owns the window, context,
+  resources, pipelines and draws behind typed handles (`18bf9ec`, `b09d302`, `d7230c5`); Vulkan
+  stages 1-3 draw the full pass set with GPU timestamp queries behind `OPENRAYMAN_VULKAN` /
+  `--renderer vulkan` / Options -> Graphics -> Renderer (`11b4c14`, `6fe14a0`, `fe168a0`,
+  `2d6810b`, `0a91e50`), and HDR step 1 adds the Vulkan float scene (`cec7563`, `0bc2109`, #191,
+  #192). Antialiasing (#51, #52, our improvement): MSAA 2x/4x/8x with alpha to coverage for
+  cut-outs, Options -> Graphics -> Antialiasing, default 2x (`e966ee5`, `d2181b8`, user,
+  2026-11-25)
+- Smooth motion and visual improvements: actors and the camera interpolate between 60 Hz ticks
+  (#214, `5db1f49`, `466bccf`); Hall of Doors star lake twinkles without a checkerboard (#206,
+  `8532be0`, `fd1697c`, `6d0a669`); wading foot rings (#53, `3e80e4d`, `331e8f3`, `092f0a7`);
+  Ly's cage electric arcs (#220, `b3fbd2e`..`9dcd45f`); sloshing green liquid and swamp water,
+  round tar columns, fading green mist, lantern halos and laser floor/wall glow (#221, `9009680`,
+  `b61d8d5`, `07b46c5`, `820b9ce`, `1b5c527`, `9a525d4`)
+- Menus, saves and gamepad polish: a plain start opens the main menu (`ba441cf`); a plain
+  `--level Learn_10` starts as a first visit so exiting records counters (#122, `3c62162`); save
+  names up to 12 characters with accents (#210, `748511d`, `bda9f9d`); saves ordered newest-first
+  with working Load and Delete past slot 3 (#199, `a04a74a`, `d63acf3`, `80a71bc`, `ef04dd9`);
+  single "Save before abandoning?" Yes/No/Cancel prompt in levels and the Hall (`45bdad5`,
+  `48b6e3f`, `e25e455`); butterfly and pause Lum perch on the selected text (`2a16841`, `bf6ed0f`);
+  Options in the pause menu with a Graphics page (`95df24d`); gamepad menu navigation and dialogue
+  page turns (`65310f7`, `51c32cb`); Hall shows door counts on arrival and carries cage counters
+  across levels (`14525a9`, `29b4de9`); hang watchdog `hangs.txt` (`0ec234e`); parallel ctest per
+  test file (`224a29e`)
 
 **Open**, in the order the user set (2026-11-02):
 
 1. The main menu ([formats/menu.md](formats/menu.md)): the language prompt, the main menu and
    New Game -> name -> Jail_10 run from the level's scripts (user confirmed, 2026-11-03). Left: the
    menu's scenery, and the music still missing in a few places (#31).
-2. Save games: reading, writing, loading and autosave are done ([formats/saves.md](formats/saves.md));
-   left: checking saves on the later levels as they become playable (#126).
-3. The pause menu and F1 Murfy's help (board #38): the pause menu itself landed 2026-11-15 (the
-   world freezes, the swirl and the selection Lum, the menu's own sounds and five-language strings);
+2. Save games: reading, writing, loading, deleting and autosave are done
+   ([formats/saves.md](formats/saves.md)); left: checking saves on the later levels as they become
+   playable (#126).
+3. The pause menu and F1 Murfy's help (#38): the pause menu itself landed 2026-11-15 (the world
+   freezes, the swirl and the selection Lum, the menu's own sounds and five-language strings);
    left is the user's look by eye, and F1 Murfy's help in the pause menu.
-4. The Hall of Doors: the way from one level to the next (board #39); left: a level started
-   with a plain `--level` (no `--start new`) recording 0 Lums and 0 cages when Rayman leaves (#122).
-5. ✅ Optional autosave, chosen per slot (docs/IMPROVEMENTS.md; board #40).
+4. The Hall of Doors: the way from one level to the next (#39).
 
-Then: cutscenes (board #41), all the levels from start to end (#42), and widescreen and high
+Then: cutscenes (#41), all the levels from start to end (#42), and widescreen and high
 resolutions with quality-of-life options (#43, and ultrawide later #94).
 
 Vikunja is the source of truth for the open work; the card numbers point to the detail.
 
 ## Phase 5: Android
 
-- SDL3 Android project, touch controls overlay (board #44)
+- SDL3 Android project, touch controls overlay (#44)
 - Picking the game data folder via Android's storage access framework (#45)
 - Performance pass for mobile GPUs (#46)
 
 ## Later
 
-- A modern renderer: Vulkan (only: one backend for Windows, Linux and Android; no Direct3D 12), keeping OpenGL (3.3 / ES 3.0) for older devices
-  (board #47); the current OpenGL renderer is the first step and the fallback
-- A modern lighting mode that keeps the art direction, and HDR, designed together (board #48;
-  both change how the lights are used). Two separate things to research first: rendering in high
-  dynamic range (lighting in floating point, then tone mapping down to the screen) and HDR output
-  (HDR10 / scRGB to an HDR display, which needs the swap chain and the OS to cooperate)
-- Gamepads through SDL3 are in, the Steam Controller first (1c63fe0, and SDL 3.4.20 for native Steam
-  Controller support, 049c9f5): the right stick turns the camera and X recentres it as with Ray2Fix
-  while only B shoots (89353b1, 61c548b, 5f80321), and Rayman walks with the left stick through
-  procedure 346's analog actions (8b42ca1); the pad checks in [TESTING.md](TESTING.md) await the
-  user's look (#101). Left: the right button icons (#49) and optional rumble, our own extra (#102)
+- A modern renderer: Vulkan (only: one backend for Windows, Linux and Android; no Direct3D 12),
+  keeping OpenGL (3.3 / ES 3.0) for older devices (#47); the desktop Vulkan prototype is in (#180)
+- A modern lighting mode that keeps the art direction, and HDR, designed together (#48;
+  both change how the lights are used). Step 1 (Vulkan float scene, #191, #192) is in; HDR output
+  (HDR10 / scRGB to an HDR display) and modern lighting remain
+- Gamepads through SDL3 are in (`1c63fe0`, `049c9f5`, `89353b1`, `61c548b`, `5f80321`, `8b42ca1`,
+  `65310f7`, `51c32cb`); the pad checks in [TESTING.md](TESTING.md) await the user's look (#101).
+  Left: the right button icons (#49)
 - Sharper logos (#50): the Ubisoft logo and the tiled Rayman 2 logo look rough in the original;
   upscale them, or use a better texture if the data has one (optional, the user's wish)
-- Antialiasing (#51): MSAA, with alpha to coverage for cut-out textures, first; SMAA as a cheap
-  post-process option. TAA only if it can be done without ghosting (the user's condition); it
-  needs motion vectors for every moving thing (skinned actors, scrolling and animated textures,
-  sprites), and the game's many see-through and additive surfaces are where TAA usually smears
+- Antialiasing (#51): MSAA 2x/4x/8x with alpha to coverage is in (`e966ee5`, `d2181b8`); SMAA as a
+  cheap post-process option and TAA (only if it can be done without ghosting, the user's
+  condition) remain
 - Smoother cut-out textures (#52): colour-keyed and alpha-tested textures have jagged, "cut out
   with scissors" edges (Globox's eyes); smoothing their edges, as we did for the leaves in 2c.
   The menu's foliage has the same kind of edge (#60)
-- Ultrawide (21:9 and beyond, #94), and longer save names (up to about 12 characters) with a
-  Continue entry that loads the latest save (#147)
-- Rumble, our own addition, with the moments the user picks (#102)
+- Ultrawide (21:9 and beyond, #94), and a Continue entry that loads the latest save (#147; longer
+  save names up to 12 characters landed in `748511d`, #210)
 - An optional modern free camera for the right stick, and handling what the guided camera hides (#22)
 - On Linux with AMD Vega cards, black bars sweep over far-away textures (gone up close) (#151)
 - Gyro fun: tilting the controller sways the menu butterfly and the pause menu's big Lum (#145)
