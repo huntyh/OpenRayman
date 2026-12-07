@@ -88,7 +88,7 @@ namespace openrayman
 		// set: the axis is the card's own Z (a rod, a chain link, a flame stays along its part).
 		// Bit 2 clear: the axis is the camera's up, so the card stands upright on the screen.
 		// Ours (docs/IMPROVEMENTS.md): a falling-tar card (Learn_60's mine_petrole02, look-at mode 2) as a
-		// round column of the same height. The texture is a curving stream on a black (keyed) ground that
+		// column of the same height (shaped below). The texture is a curving stream on a black (keyed) ground that
 		// scrolls down, so its outline moves: wrapped whole, its edges became stripes and gaps. The column
 		// takes only the strip that is tar on every row (texels 25..42 of 64), mirrored front to back, and
 		// is 0.6 of the card wide (about the stream's own width). v is fitted to the card's own mapping
@@ -118,41 +118,75 @@ namespace openrayman
 			if(std::abs(glm::determinant(ata)) < 1e-9 || y1 - y0 < 1e-3f || z1 - z0 < 1e-3f)
 				return std::nullopt;
 			const glm::dvec3 cv = glm::inverse(ata) * atv;
-			const float radius = 0.3f * (y1 - y0), yc = 0.5f * (y0 + y1);
+			const float radius = 0.3f * (y1 - y0), yc = 0.5f * (y0 + y1), height = z1 - z0;
 			constexpr float strip_centre = 33.5f / 64.0f, strip_half = 7.5f / 64.0f; // texels 26..41, a texel in from each side
-			constexpr int sides = 20;
+			constexpr int sides = 24;
+			// A perfect cylinder read as a pipe (user, Learn_30, card 231): the stream is lumpy and its
+			// lumps twist down its length, it thins as it falls (wider at the top), and it flares out where
+			// it lands. Rings are close together at the foot, for the flare, then about a radius apart.
+			std::vector<float> heights;
+			for(const float above : { 0.0f, 0.1f, 0.25f, 0.45f, 0.75f, 1.2f })
+				if(above * radius < height)
+					heights.push_back(above * radius);
+			const int steps = std::clamp(int(height / radius), 1, 48);
+			for(int k = 1; k <= steps; k++)
+				if(const float h = height * float(k) / float(steps); h > heights.back() + 0.5f * radius || k == steps)
+					heights.push_back(h);
+			const auto shape = [&](float angle, float h) {
+				const float t = h / height, above = h / radius, along = h / radius;
+				const float taper = 0.93f + 0.12f * t;
+				const float flare = above < 1.2f ? 0.35f * (1.0f - above / 1.2f) * (1.0f - above / 1.2f) : 0.0f;
+				const float lumps = 1.0f + 0.12f * std::sin(3.0f * angle + 1.6f * along) + 0.07f * std::sin(5.0f * angle - 2.4f * along + 1.3f);
+				return radius * (taper * lumps + flare);
+			};
 			geometric_object column;
 			column.at = card.at;
 			column.bounding_centre = card.bounding_centre;
 			triangle_element element;
 			element.material = source->material;
-			for(int ring = 0; ring < 2; ring++)
+			for(const float h : heights)
 				for(int i = 0; i <= sides; i++)
 				{
 					// The front (angle 0) faces +X like the card; the seam is at the back.
 					const float angle = -3.14159265f + 6.28318531f * float(i) / float(sides);
-					const float c = std::cos(angle), s = std::sin(angle), z = ring ? z1 : z0;
-					column.vertices.push_back({ radius * c, yc + radius * s, z });
-					column.normals.push_back({ c, s, 0 });
+					const float c = std::cos(angle), s = std::sin(angle), z = z0 + h;
+					const float r = shape(angle, h);
+					column.vertices.push_back({ r * c, yc + r * s, z });
+					// Outward normal of the surface r(angle, h): the radial direction, tilted by how r
+					// changes around and along (both by small finite differences).
+					const float dr_angle = (shape(angle + 0.01f, h) - shape(angle - 0.01f, h)) / 0.02f;
+					const float dr_h = (shape(angle, h + 0.01f) - shape(angle, std::max(0.0f, h - 0.01f))) / (h > 0.01f ? 0.02f : 0.01f);
+					const vec3 radial{ c, s, 0 }, around{ -s, c, 0 };
+					vec3 n{ radial[0] - around[0] * dr_angle / r, radial[1] - around[1] * dr_angle / r, -dr_h };
+					const float length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+					column.normals.push_back({ n[0] / length, n[1] / length, n[2] / length });
 					// The strip's middle faces the front (+X) and the back, its edges the sides: no seam.
 					element.uvs.push_back({ strip_centre + strip_half * s, float(cv[0] + cv[1] * double(yc) + cv[2] * z) });
 				}
-			const auto at = [](int ring, int i) { return std::uint16_t(ring * (sides + 1) + i); };
-			for(int i = 0; i < sides; i++)
-			{
-				const float mid = -3.14159265f + 6.28318531f * (float(i) + 0.5f) / float(sides);
-				const vec3 out{ std::cos(mid), std::sin(mid), 0 }, in{ -out[0], -out[1], 0 };
-				const std::array<std::uint16_t, 3> a{ at(0, i), at(0, i + 1), at(1, i + 1) }, b{ at(0, i), at(1, i + 1), at(1, i) };
-				for(const auto& tri : { a, b })
+			const auto at = [](std::size_t ring, int i) { return std::uint16_t(ring * (sides + 1) + std::size_t(i)); };
+			for(std::size_t ring = 0; ring + 1 < heights.size(); ring++)
+				for(int i = 0; i < sides; i++)
 				{
-					element.triangles.push_back(tri);
-					element.uv_triangles.push_back(tri);
-					element.face_normals.push_back(out);
-					element.triangles.push_back({ tri[0], tri[2], tri[1] });
-					element.uv_triangles.push_back({ tri[0], tri[2], tri[1] });
-					element.face_normals.push_back(in);
+					const std::array<std::uint16_t, 3> a{ at(ring, i), at(ring, i + 1), at(ring + 1, i + 1) }, b{ at(ring, i), at(ring + 1, i + 1), at(ring + 1, i) };
+					for(const auto& tri : { a, b })
+					{
+						const vec3& p0 = column.vertices[tri[0]], & p1 = column.vertices[tri[1]], & p2 = column.vertices[tri[2]];
+						const vec3 e1{ p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] }, e2{ p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2] };
+						vec3 out{ e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
+						const float length = std::sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+						if(length > 0) { out[0] /= length; out[1] /= length; out[2] /= length; }
+						// Point it away from the axis (the winding alone doesn't say which way is out).
+						const float mx = (p0[0] + p1[0] + p2[0]) / 3.0f, my = (p0[1] + p1[1] + p2[1]) / 3.0f - yc;
+						if(out[0] * mx + out[1] * my < 0) { out[0] = -out[0]; out[1] = -out[1]; out[2] = -out[2]; }
+						const vec3 in{ -out[0], -out[1], -out[2] };
+						element.triangles.push_back(tri);
+						element.uv_triangles.push_back(tri);
+						element.face_normals.push_back(out);
+						element.triangles.push_back({ tri[0], tri[2], tri[1] });
+						element.uv_triangles.push_back({ tri[0], tri[2], tri[1] });
+						element.face_normals.push_back(in);
+					}
 				}
-			}
 			column.elements.push_back(std::move(element));
 			return column;
 		}
