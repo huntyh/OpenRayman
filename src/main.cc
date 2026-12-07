@@ -2123,7 +2123,10 @@ namespace
 			if(on && so)
 				if(auto placed = openrayman::game::global_placement(*a.live, so))
 					place = glm::vec3(placed->m[0][3], placed->m[1][3], placed->m[2][3]);
-			if(visible && !s.was_visible[i] && !cut && so != a.vm->main_actor() &&
+			// Generated actors (Rayman's shots, node 0) start wherever their maker is, far from where the
+			// slot's last one ended: that's not a stand-in (Bast_22, user, 2026-12-07).
+			const bool generated = std::ranges::find(a.generated_entry, std::optional<std::size_t>(i)) != a.generated_entry.end();
+			if(visible && !generated && !s.was_visible[i] && !cut && so != a.vm->main_actor() &&
 				place && s.last_place[i] && glm::distance(*place, *s.last_place[i]) > 2.0f)
 			{
 				s.held[i] = 1;
