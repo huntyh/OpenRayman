@@ -277,9 +277,9 @@ void main()
 		vec2 p = luv * 6.2831853;
 		float t = u_lake.y;
 		vec2 bend = vec2(sin(dot(p, vec2(2.0, 1.0)) + t * 0.6) + 0.5 * sin(dot(p, vec2(-1.0, 3.0)) + t * 0.9),
-			sin(dot(p, vec2(-3.0, 1.0)) + t * 0.5) + 0.5 * sin(dot(p, vec2(1.0, -2.0)) + t * 0.8)) * 0.02;
+			sin(dot(p, vec2(-3.0, 1.0)) + t * 0.5) + 0.5 * sin(dot(p, vec2(1.0, -2.0)) + t * 0.8)) * 0.02 * (u_well.y > 0.0 ? u_well.y : 1.0);
 		texel = textureGrad(u_texture, luv + bend, uv_dx, uv_dy);
-		texel.rgb *= 1.0 + 0.12 * sin(dot(p, vec2(2.0, 3.0)) - t * 1.1) * sin(dot(p, vec2(-3.0, 2.0)) + t * 0.7);
+		texel.rgb *= 1.0 + 0.12 * (u_well.y > 0.0 ? u_well.y : 1.0) * sin(dot(p, vec2(2.0, 3.0)) - t * 1.1) * sin(dot(p, vec2(-3.0, 2.0)) + t * 0.7);
 	}
 	else if(u_well.x > 1.5 && u_well.x < 2.5)
 		texel = lake_overlay(uv + u_uv_offset, uv_dx, uv_dy);

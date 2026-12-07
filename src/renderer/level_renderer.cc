@@ -683,7 +683,10 @@ namespace openrayman
 					// 6: the pirates' lanterns (Bast_20/22...), whose yellow holes we make glow (m_lanterns_glow).
 					: *star_name == "textures_piratebastion\\pirates_lampe01.tga" ? 6
 					// 7: the Fix tower lasers' beam texture, whose flat glow on the floor we soften (m_soft_beams).
-					: *star_name == "effets_speciaux\\faisc2_tourelle_txy_adnzw.tga" || *star_name == "effets_speciaux\\faisc2_tourelle_bleu_txy_ad.tga" ? 7 : 0;
+					: *star_name == "effets_speciaux\\faisc2_tourelle_txy_adnzw.tga" || *star_name == "effets_speciaux\\faisc2_tourelle_bleu_txy_ad.tga" ? 7
+					// 8: the forest water (Ski_10 and others), which sloshes like 5 but gently: the lily pads
+					// on it stay put, so a strong bend would make them look stuck (user, 2026-12-07).
+					: *star_name == "textures_foret\\foret_eau_anu_nzwtxy.tga" ? 8 : 0;
 				gpu_texture texture{ m_white, blend::none };
 				int animation = -1;
 				std::array<float, 2> scroll{};
@@ -1566,10 +1569,12 @@ namespace openrayman
 					m_device.set_level_well({6.0f, 0.0f, 0.0f, 0.0f});
 					m_device.set_level_lake({0.0f, float(std::fmod(m_time, 6283.1853))});
 				}
-				else if(m_liquid && b.well == 5)
+				else if(m_liquid && (b.well == 5 || b.well == 8))
 				{
-					// The green liquid drifts slowly one way while its ripples slosh (shader, u_well.x 5).
-					m_device.set_level_well({5.0f, 0.0f, float(std::fmod(m_time * 0.006, 1000.0)), float(std::fmod(m_time * 0.004, 1000.0))});
+					// The green liquid drifts slowly one way while its ripples slosh (shader, u_well.x 5); the
+					// forest water (8) does the same at 0.4 strength (u_well.y; 0 means full).
+					const double strength = b.well == 8 ? 0.4 : 1.0;
+					m_device.set_level_well({5.0f, b.well == 8 ? 0.4f : 0.0f, float(std::fmod(m_time * 0.006 * strength, 1000.0)), float(std::fmod(m_time * 0.004 * strength, 1000.0))});
 					m_device.set_level_lake({0.0f, float(std::fmod(m_time, 6283.1853))});
 				}
 				else if(m_well && b.well == 1)
