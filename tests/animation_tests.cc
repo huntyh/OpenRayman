@@ -298,3 +298,64 @@ TEST_CASE("pose: blends between keyframes, holds after the last, loops back when
 	CHECK(std::abs(halfway[0].local.m[0][0]) == doctest::Approx(std::sqrt(0.5f)));
 	CHECK(std::abs(halfway[0].local.m[1][0]) == doctest::Approx(std::sqrt(0.5f)));
 }
+
+TEST_CASE("pose: wrap_last smoothly interpolates the final fractional frame into frame 0")
+{
+	// 4-frame cyclic animation (0 -> 1 -> 2 -> 1 -> 0) whose last keyframe sits at frame 3
+	// without flag 0x200 and with hold flags 0x08/0x02, as Fix/level loops store them.
+	animation_bank bank;
+	animation a;
+	a.frames = 4;
+	a.channels = 1;
+	bank.animations.push_back(a);
+	bank.frames.resize(4);
+	bank.channels.push_back({});
+	bank.channels[0].vector = 1; // zero pivot
+	bank.ntto_choices.push_back(0);
+	bank.objects.push_back({ 0, 5 });
+	bank.frame_keys = { 0, 0, 1, 2 };
+	bank.vectors = { { 1, 1, 1 }, { 0, 0, 0 }, { 2, 0, 0 }, { 1, 0, 0 } };
+	bank.quaternions = { { 0, 0, 0, 1 } };
+	animation_keyframe k0, k2, k3;
+	k0.frame = 0; k0.position_vector = 1; k0.pivot_position = { 0, 0, 0 };
+	k2.frame = 2; k2.position_vector = 2; k2.pivot_position = { 2, 0, 0 };
+	k3.frame = 3; k3.flags = 0x80 | 0x08 | 0x02; k3.position_vector = 3; k3.pivot_position = { 1, 0, 0 };
+	bank.keyframes = { k0, k2, k3 };
+
+	// Default (wrap_last = false): holds frame 3 across (3, 4), matching the original game.
+	CHECK(pose(bank, 0, 3.0)[0].local.m[0][3] == doctest::Approx(1.0f));
+	CHECK(pose(bank, 0, 3.5)[0].local.m[0][3] == doctest::Approx(1.0f));
+	CHECK(pose(bank, 0, 3.9)[0].local.m[0][3] == doctest::Approx(1.0f));
+
+	// With wrap_last = true: integer frame 3 is unchanged, while (3, 4) blends smoothly to frame 0.
+	CHECK(pose(bank, 0, 3.0, 0, true)[0].local.m[0][3] == doctest::Approx(1.0f));
+	CHECK(pose(bank, 0, 3.25, 0, true)[0].local.m[0][3] == doctest::Approx(0.75f));
+	CHECK(pose(bank, 0, 3.5, 0, true)[0].local.m[0][3] == doctest::Approx(0.5f));
+	CHECK(pose(bank, 0, 3.9, 0, true)[0].local.m[0][3] == doctest::Approx(0.1f));
+
+	// pose_actor honours actor_set::entry::wrap_last_frame.
+	actor_set::entry actor;
+	actor.animation = 0;
+	actor.loops = true;
+	actor.wrap_last_frame = true;
+	actor.meshes.resize(6);
+	actor.scales.resize(6);
+	actor.meshes[5] = 0;
+	std::vector<posed_part> parts;
+	pose_actor(actor, bank, 3.5, parts);
+	REQUIRE(parts.size() == 1);
+	CHECK(parts[0].world.m[0][3] == doctest::Approx(0.5f));
+
+	// Parent change between frame 3 and frame 0 still holds safely.
+	bank.animations[0].channels = 2;
+	bank.channels[0].id = 12;
+	auto parent = bank.channels[0];
+	parent.id = 21;
+	parent.frame_keys = 4;
+	bank.frame_keys.insert(bank.frame_keys.end(), 4, 0);
+	bank.channels.push_back(parent);
+	bank.hierarchies = { { 12, 21 } };
+	bank.frames[3].hierarchy_count = 1;
+	bank.frames[3].hierarchy_start = 0;
+	CHECK(pose(bank, 0, 3.5, 0, true)[0].local.m[0][3] == doctest::Approx(1.0f));
+}

@@ -2453,6 +2453,7 @@ namespace
 					}
 			}
 			double frame = 0;
+			actor.wrap_last_frame = false;
 			if(actor.animation && *actor.animation < a.bank.animations.size())
 			{
 				// The animation's speed is in frames per second (mostly 30, some 25 or 60). Each actor's
@@ -2468,49 +2469,27 @@ namespace
 					std::uint32_t data = a.live->u32(a.actor_at[i]);
 					if(data)
 					{
-						std::uint8_t rate = a.live->u8(data + openrayman::game::data_3d::playback_rate);
-						frame = (a.live->u32(data + 0xC0) + a.script_clock * 1000.0) * (rate ? rate : (speed ? speed : 30)) / 1000.0;
-						// 0x40E800 holds the last frame for the script pass, including
-						// self-looping states. Extrapolating here wrapped the fish early.
-						// The tick a pass runs out, the clock (+0xC0) runs on past the end and the next tick
-						// takes it modulo the length (animation_player). When the state will play another
-						// pass (passes left, or it follows itself, and no other state is waiting), that
-						// next frame is known: carry on into the loop instead of holding the last frame,
-						// which with smooth motion stopped Rayman's vine hang for a whole tick at every
-						// loop and showed as a snap (card 214, user 2026-12-06).
-						namespace d3 = openrayman::game::data_3d;
-						const std::uint32_t playing = a.live->u32(data + d3::current_state);
-						const std::uint16_t total = a.bank.animations[*actor.animation].frames;
-						const std::uint32_t waiting = a.live->u32(data + d3::next_state);
-						const bool loops_on = a.live->u8(data + d3::reached_end) && actor.loops && total && playing &&
-							!a.live->u8(data + d3::changed) && (!waiting || waiting == playing) &&
-							(a.live->u8(data + d3::loops) || a.live->u32(playing + openrayman::game::state::after) == playing);
-						if(loops_on && frame >= total)
-							frame = std::fmod(frame, double(total));
-						else if(a.live->u8(data + openrayman::game::data_3d::reached_end))
-						{
-							const double whole = a.live->read<std::uint16_t>(data + openrayman::game::data_3d::frame);
-							// Hold what was drawn rather than step back to the whole frame: the helicopter loop
-							// went 23.98 -> 23.0 at every turn (user, 2026-11-23).
-							const auto held = a.loop_watches.find(i);
-							// Extrapolating the tick before can overshoot the end by a hair (46.009 of a 46-frame
-							// loop): that still counts, held just short of the end, or Rayman's vine hang stepped
-							// back to frame 45 at every loop (user, 2026-12-01).
-							frame = held != a.loop_watches.end() && held->second.state == actor.state
-								&& held->second.frame > whole && held->second.frame < whole + 1.25
-								? std::min(held->second.frame, whole + 0.999) : whole;
-						}
+						const auto held = a.loop_watches.find(i);
+						const std::optional<double> prev_frame = held != a.loop_watches.end() && held->second.state == actor.state
+							? std::optional<double>(held->second.frame) : std::nullopt;
+						const auto smoothed = openrayman::game::smooth_actor_frame(
+							*a.live, data, a.bank, *actor.animation, actor.loops, a.script_clock, prev_frame);
+						frame = smoothed.frame;
+						actor.wrap_last_frame = smoothed.wrap_last_frame;
 					}
-					// A state that moves on to another holds its last frame until the next tick switches.
-					std::uint16_t frames = a.bank.animations[*actor.animation].frames;
-					if(!actor.loops && frames)
-						frame = std::min(frame, double(frames - 1));
+					else
+					{
+						std::uint16_t frames = a.bank.animations[*actor.animation].frames;
+						if(!actor.loops && frames)
+							frame = std::min(frame, double(frames - 1));
+					}
 					// Our smoothing (docs/IMPROVEMENTS.md), over up to 4 frames after a switch, out of the
 					// pose drawn just before it: when a loop really started over (same state, the frame
 					// jumped back), or after a state change whose new pose starts close to the old one
 					// (a small mismatch in the data: the Jail_20 cell wake-up, card 100). Bigger changes
 					// are meant as cuts and snap, as in the game.
 					constexpr float close_enough = 0.25f; // units, the largest part move to smooth over
+					std::uint16_t frames = a.bank.animations[*actor.animation].frames;
 					auto& watch = a.loop_watches[i];
 					const double window = std::min(4.0, frames / 4.0);
 					auto last_drawn = [&](std::uint16_t from) {
@@ -2536,9 +2515,7 @@ namespace
 						// helicopter's ear spin (animation 22) flows on; blending it from the last frame
 						// stalled the ears for a moment at every turn (user, 2026-11-23).
 						const std::uint16_t loop = *actor.animation;
-						const float seam = openrayman::pose_gap(a.bank, loop, frames - 1, loop, 0);
-						const float step = frames > 2 ? openrayman::pose_gap(a.bank, loop, frames - 2, loop, frames - 1) : 0.0f;
-						if(seam > 2 * step + 0.005f)
+						if(!openrayman::game::continuous_loop_animation(a.bank, loop))
 							start_blend(loop);
 					}
 					const double into = frame - watch.start;

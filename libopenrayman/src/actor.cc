@@ -245,7 +245,7 @@ namespace openrayman
 		const channel_transforms& transforms)
 	{
 		if(!actor.animation) return {};
-		std::vector<channel_pose> channels = pose(bank, *actor.animation, frame);
+		std::vector<channel_pose> channels = pose(bank, *actor.animation, frame, 0, actor.wrap_last_frame);
 		std::vector<posed_channel> result(channels.size());
 		std::vector<std::uint8_t> visited(channels.size());
 		// Our smoothing, only AFTER a switch (a loop's restart or a state change, set by the engine):

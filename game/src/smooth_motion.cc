@@ -2,6 +2,9 @@
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 
 #include <openrayman/game/smooth_motion.h>
+#include <openrayman/game/animation_player.h>
+#include <openrayman/game/live_memory.h>
+#include <openrayman/actor.h>
 
 #include <algorithm>
 #include <array>
@@ -216,5 +219,83 @@ namespace openrayman::game
 				out.m[std::size_t(r)][std::size_t(c)] = rot[r][c] * sc;
 		}
 		return out;
+	}
+
+	bool continuous_loop_animation(const animation_bank& bank, std::uint16_t animation)
+	{
+		if(animation >= bank.animations.size())
+			return false;
+		const std::uint16_t frames = bank.animations[animation].frames;
+		if(frames <= 1)
+			return false;
+		const float seam = pose_gap(bank, animation, frames - 1, animation, 0);
+		const float step = frames > 2
+			? pose_gap(bank, animation, frames - 2, animation, frames - 1)
+			: pose_gap(bank, animation, 0, animation, 1);
+		return std::isfinite(seam) && seam <= 2.0f * step + 0.005f;
+	}
+
+	smooth_animation_frame smooth_actor_frame(
+		const live_memory& memory,
+		std::uint32_t data,
+		const animation_bank& bank,
+		std::uint16_t animation,
+		bool state_loops,
+		double script_clock_seconds,
+		std::optional<double> prev_same_state_frame)
+	{
+		if(animation >= bank.animations.size())
+			return {};
+		const auto& anim = bank.animations[animation];
+		const std::uint16_t total = anim.frames;
+		const std::uint16_t speed = anim.speed;
+		if(!data || !total)
+			return {};
+
+		const std::uint8_t rate = memory.u8(data + data_3d::playback_rate);
+		const double fps = double(rate ? rate : (speed ? speed : 30));
+		double frame = (double(memory.u32(data + data_3d::elapsed)) + script_clock_seconds * 1000.0) * fps / 1000.0;
+
+		const std::uint32_t playing = memory.u32(data + data_3d::current_state);
+		const std::uint32_t waiting = memory.u32(data + data_3d::next_state);
+		const bool reached_end = memory.u8(data + data_3d::reached_end) != 0;
+		const bool will_loop = state_loops && playing &&
+			!memory.u8(data + data_3d::changed) && (!waiting || waiting == playing) &&
+			(memory.u8(data + data_3d::loops) || memory.u32(playing + state::after) == playing);
+		// Only evaluate loop continuity when we actually need it: on the final frame interval or
+		// the reached_end wrap tick.
+		const bool check_continuous = will_loop && total > 1 && (reached_end || frame > double(total - 1));
+		const bool continuous = check_continuous && continuous_loop_animation(bank, animation);
+
+		// 0x40E800 holds the last frame for the script pass, including self-looping states. The
+		// tick a continuous loop runs out, its clock (+0xC0) runs on past the end and the next tick
+		// takes it modulo the length: carry on into the next pass instead of holding for a tick
+		// (card #214). Non-continuous self-loops (Jail_20's anim 412, card #97; Learn_10's cages)
+		// still hold until the next tick confirms the wrap so scripts can switch away cleanly.
+		if(reached_end && continuous && frame >= total)
+			frame = std::fmod(frame, double(total));
+		else if(reached_end)
+		{
+			const double whole = memory.read<std::uint16_t>(data + data_3d::frame);
+			// Hold what was drawn rather than step back to the whole frame: the helicopter loop
+			// went 23.98 -> 23.0 at every turn (user, 2026-11-23), and a slight overshoot past the
+			// end (46.009 of a 46-frame loop) still counts (user, 2026-12-01).
+			frame = prev_same_state_frame && *prev_same_state_frame > whole && *prev_same_state_frame < whole + 1.25
+				? std::min(*prev_same_state_frame, whole + 0.999) : whole;
+		}
+		else if(state_loops && frame >= total)
+		{
+			// Before reached_end fires, sub-tick extrapolation from the integer-ms clock can
+			// overshoot `total` by a hair. Clamp just short of `total` so non-continuous
+			// self-loops never flash frame 0 early and continuous loops never wrap early then step
+			// back on the reached_end tick.
+			frame = double(total) - 1e-4;
+		}
+
+		if(!state_loops)
+			frame = std::min(frame, double(total - 1));
+
+		const bool wrap_last = continuous && frame > double(total - 1);
+		return { frame, wrap_last };
 	}
 }

@@ -148,5 +148,11 @@ namespace openrayman
 	// `seam` (frames, 0 = as the game) smooths an animation that loops onto itself: over its last
 	// `seam` frames the pose glides into its first frame, hiding a mismatch between the two that the
 	// game shows as a jump (the swinging cages). Our own improvement, not the game's.
-	std::vector<channel_pose> pose(const animation_bank& bank, std::size_t animation_index, double frame, double seam = 0);
+	//
+	// `wrap_last` (false = as the game): on strictly fractional frames in (frames - 1, frames),
+	// linearly interpolates channels whose last keyframe has no 0x200 flag from their final pose
+	// back into frame 0. At integer frames (including frames - 1) the pose is unchanged; for
+	// smooth sub-frame playback of continuous loops, this prevents freezing on frame N - 1 for a
+	// full animation frame before snapping to frame 0.
+	std::vector<channel_pose> pose(const animation_bank& bank, std::size_t animation_index, double frame, double seam = 0, bool wrap_last = false);
 }

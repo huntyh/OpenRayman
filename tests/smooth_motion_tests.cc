@@ -1,11 +1,21 @@
 // OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 
+#include "test_util.h"
+
+#include <openrayman/actor.h>
+#include <openrayman/animation.h>
+#include <openrayman/game_data.h>
+#include <openrayman/memory_image.h>
+#include <openrayman/game/animation_player.h>
+#include <openrayman/game/live_memory.h>
 #include <openrayman/game/smooth_motion.h>
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 using openrayman::affine;
 using namespace openrayman::game;
@@ -143,4 +153,230 @@ TEST_CASE("placement_snapshot snaps on creation, reset and forced snap")
 	snap.reset();
 	snap.advance(p0); // newly reappeared actor snaps
 	CHECK(snap.blended(0.5f) == p0);
+}
+
+namespace
+{
+	// Minimal writable memory image holding one actor's 3D data, one state, and one animation ref.
+	struct test_anim_memory
+	{
+		openrayman::memory_image image;
+		live_memory live{ image };
+		std::uint32_t data = 0;
+		std::uint32_t state_addr = 0;
+		std::uint32_t ref_addr = 0;
+
+		test_anim_memory(std::uint16_t frames, std::uint8_t rate, bool self_loop)
+		{
+			data = live.allocate(0x200);
+			state_addr = live.allocate(0x40);
+			ref_addr = live.allocate(0x20);
+			live.write<std::uint32_t>(data + data_3d::current_state, state_addr);
+			live.write<std::uint32_t>(data + data_3d::next_state, state_addr);
+			live.write<std::uint8_t>(data + data_3d::playback_rate, rate);
+			live.write<std::uint32_t>(state_addr + state::animation, ref_addr);
+			live.write<std::uint32_t>(state_addr + state::after, self_loop ? state_addr : 0u);
+			live.write<std::uint8_t>(state_addr + state::rate, rate);
+			live.write<std::uint16_t>(ref_addr, frames);
+		}
+	};
+
+	openrayman::animation_bank cyclic_bank(std::uint16_t frames)
+	{
+		openrayman::animation_bank bank;
+		openrayman::animation a;
+		a.frames = frames;
+		a.speed = 30;
+		a.channels = 1;
+		bank.animations.push_back(a);
+		bank.frames.resize(frames);
+		bank.channels.push_back({});
+		bank.channels[0].vector = 1; // zero pivot
+		bank.ntto_choices.push_back(0);
+		bank.objects.push_back({ 0, 0 });
+		bank.quaternions = { { 0, 0, 0, 1 } };
+		bank.vectors = { { 1, 1, 1 }, { 0, 0, 0 } };
+		// Smooth triangle wave 0 -> 1 -> 0 across `frames`, last keyframe at frames - 1 without 0x200.
+		const std::uint16_t mid = frames / 2;
+		bank.vectors.push_back({ 1.0f, 0.0f, 0.0f });
+		bank.vectors.push_back({ 1.0f / float(frames - mid), 0.0f, 0.0f });
+		openrayman::animation_keyframe k0, km, ke;
+		k0.frame = 0; k0.position_vector = 1; k0.pivot_position = { 0, 0, 0 };
+		km.frame = mid; km.position_vector = 2; km.pivot_position = { 1.0f, 0, 0 };
+		ke.frame = std::uint16_t(frames - 1); ke.flags = 0x80;
+		ke.position_vector = 3; ke.pivot_position = { 1.0f / float(frames - mid), 0, 0 };
+		bank.keyframes = { k0, km, ke };
+		bank.frame_keys.resize(frames);
+		for(std::uint16_t f = 0; f < frames; ++f)
+			bank.frame_keys[f] = f < mid ? 0u : (f < frames - 1 ? 1u : 2u);
+		return bank;
+	}
+}
+
+TEST_CASE("smooth_actor_frame flows continuous loops across the wrap without freezing or snapping")
+{
+	const auto bank = cyclic_bank(46);
+	CHECK(continuous_loop_animation(bank, 0));
+
+	test_anim_memory mem(46, 40, true);
+	std::optional<double> prev_frame;
+	std::optional<float> prev_x;
+	int wrapped_draws = 0;
+	int wraps = 0;
+	// Step 90 ticks (alternating 16/17/17 ms like 60 Hz) and sample 5 sub-tick draws per tick (~300 Hz).
+	constexpr std::uint32_t tick_ms[3] = { 16, 17, 17 };
+	for(int tick = 0; tick < 90; ++tick)
+	{
+		play_animation(mem.live, mem.data, tick_ms[tick % 3]);
+		for(int sub = 0; sub < 5; ++sub)
+		{
+			const double clock = (double(sub) + 0.5) / 5.0 / 60.0;
+			const auto s = smooth_actor_frame(mem.live, mem.data, bank, 0, true, clock, prev_frame);
+			REQUIRE(s.frame >= 0.0);
+			REQUIRE(s.frame < 46.0);
+			if(s.frame > 45.0)
+			{
+				CHECK(s.wrap_last_frame);
+				wrapped_draws++;
+			}
+			if(prev_frame)
+			{
+				const bool wrapped = s.frame + 23.0 < *prev_frame;
+				if(wrapped)
+					wraps++;
+				else
+					// Allow only the sub-millisecond integer-tick jitter (~0.03 frames), never a full-frame snap back.
+					CHECK(s.frame >= *prev_frame - 0.05);
+			}
+			const float x = openrayman::pose(bank, 0, s.frame, 0, s.wrap_last_frame)[0].local.m[0][3];
+			if(prev_x && tick >= 60 && tick <= 75)
+			{
+				// Across the loop boundary: never frozen (0 move) and never a multi-frame jump.
+				// (At the exact wrap f=0 the triangle wave reverses direction, so check > 0.0002f.)
+				const float dx = std::abs(x - *prev_x);
+				CHECK(dx > 0.0002f);
+				CHECK(dx < 0.015f);
+			}
+			prev_frame = s.frame;
+			prev_x = x;
+		}
+	}
+	CHECK(wraps >= 1);
+	CHECK(wrapped_draws >= 5);
+
+	// Sub-tick overshoot before reached_end clamps just below total instead of prematurely wrapping.
+	mem.live.write<std::uint8_t>(mem.data + data_3d::reached_end, 0);
+	mem.live.write<std::uint32_t>(mem.data + data_3d::elapsed, 1134);
+	const auto over = smooth_actor_frame(mem.live, mem.data, bank, 0, true, 0.0165, 45.95);
+	CHECK(over.frame < 46.0);
+	CHECK(over.frame > 45.99);
+	CHECK(over.wrap_last_frame);
+}
+
+TEST_CASE("smooth_actor_frame holds non-continuous self-loops on reached_end without flashing frame 0")
+{
+	// One-shot animation saved on a self-looping state (like Jail_20's anim 412, card #97):
+	// big discontinuity between the last frame and frame 0.
+	openrayman::animation_bank bank;
+	openrayman::animation a;
+	a.frames = 4;
+	a.speed = 30;
+	a.channels = 1;
+	bank.animations.push_back(a);
+	bank.frames.resize(4);
+	bank.channels.push_back({});
+	bank.channels[0].vector = 1;
+	bank.ntto_choices.push_back(0);
+	bank.objects.push_back({ 0, 0 });
+	bank.quaternions = { { 0, 0, 0, 1 } };
+	bank.vectors = { { 1, 1, 1 }, { 0, 0, 0 }, { 4, 0, 0 } };
+	openrayman::animation_keyframe k0, k2;
+	k0.frame = 0; k0.position_vector = 1; k0.pivot_position = { 0, 0, 0 };
+	k2.frame = 2; k2.flags = 0x80; k2.position_vector = 2; k2.pivot_position = { 4, 0, 0 };
+	bank.keyframes = { k0, k2 };
+	bank.frame_keys = { 0, 0, 1, 1 };
+
+	CHECK_FALSE(continuous_loop_animation(bank, 0));
+
+	test_anim_memory mem(4, 30, true);
+	mem.live.write<std::uint8_t>(mem.data + data_3d::reached_end, 1);
+	mem.live.write<std::uint16_t>(mem.data + data_3d::frame, 3);
+	mem.live.write<std::uint32_t>(mem.data + data_3d::elapsed, 134);
+	const auto held = smooth_actor_frame(mem.live, mem.data, bank, 0, true, 0.008, 3.85);
+	CHECK_FALSE(held.wrap_last_frame);
+	CHECK(held.frame == doctest::Approx(3.85));
+	CHECK(openrayman::pose(bank, 0, held.frame, 0, held.wrap_last_frame)[0].local.m[0][3] == doctest::Approx(4.0f));
+}
+
+TEST_CASE("Learn_31 vine hang animation 30 wraps smoothly across sub-tick draws (#214)")
+{
+	const auto dir = real_game_dir();
+	if(!dir)
+		return;
+	const auto game = openrayman::game_data::locate(*dir);
+	REQUIRE(game);
+
+	{
+		const auto files = openrayman::load_level_files(*game, "Learn_31");
+		const auto bank = openrayman::read_animation_bank(files);
+		REQUIRE(bank.animations.size() > 30);
+		REQUIRE(bank.animations[30].frames == 46);
+		CHECK(continuous_loop_animation(bank, 30));
+
+		// Simulate Rayman's vine-hang state (state 32: anim 30, 46 frames, 40 fps, self-looping)
+		// across a full loop at 60 Hz with 5 sub-tick draws per tick (~300 Hz).
+		test_anim_memory mem(46, 40, true);
+		openrayman::actor_set::entry actor;
+		actor.animation = std::uint16_t(30);
+		actor.loops = true;
+		std::optional<double> prev_frame;
+		std::vector<openrayman::posed_channel> prev_pose;
+		int boundary_draws = 0;
+		constexpr std::uint32_t tick_ms[3] = { 16, 17, 17 };
+		for(int tick = 0; tick < 85; ++tick)
+		{
+			play_animation(mem.live, mem.data, tick_ms[tick % 3]);
+			for(int sub = 0; sub < 5; ++sub)
+			{
+				const double clock = (double(sub) + 0.5) / 5.0 / 60.0;
+				const auto s = smooth_actor_frame(mem.live, mem.data, bank, 30, true, clock, prev_frame);
+				actor.wrap_last_frame = s.wrap_last_frame;
+				const auto posed = openrayman::pose_channels(actor, bank, s.frame);
+				if(!prev_pose.empty() && prev_frame && (*prev_frame >= 44.5 || s.frame <= 1.0))
+				{
+					float max_move = 0.0f;
+					for(std::size_t c = 0; c < posed.size() && c < prev_pose.size(); ++c)
+					{
+						const float dx = posed[c].world.m[0][3] - prev_pose[c].world.m[0][3];
+						const float dy = posed[c].world.m[1][3] - prev_pose[c].world.m[1][3];
+						const float dz = posed[c].world.m[2][3] - prev_pose[c].world.m[2][3];
+						max_move = std::max(max_move, std::sqrt(dx * dx + dy * dy + dz * dz));
+					}
+					// Before #214's wrap_last fix, draws in [45, 46) froze at max_move == 0 for ~25 ms
+					// and then teleported 0.0239 units on the first draw after 0.
+					CHECK(max_move > 0.0005f);
+					CHECK(max_move < 0.006f);
+					boundary_draws++;
+				}
+				prev_frame = s.frame;
+				prev_pose = posed;
+			}
+		}
+		CHECK(boundary_draws >= 18);
+	}
+
+	// Regression guard: Jail_20's one-shot landing on a self-looping state (anim 412, card #97)
+	// and Learn_10's seamed swinging cage (anim 427) are NOT continuous loops.
+	{
+		const auto files = openrayman::load_level_files(*game, "Jail_20");
+		const auto bank = openrayman::read_animation_bank(files);
+		REQUIRE(bank.animations.size() > 412);
+		CHECK_FALSE(continuous_loop_animation(bank, 412));
+	}
+	{
+		const auto files = openrayman::load_level_files(*game, "Learn_10");
+		const auto bank = openrayman::read_animation_bank(files);
+		REQUIRE(bank.animations.size() > 427);
+		CHECK_FALSE(continuous_loop_animation(bank, 427));
+	}
 }

@@ -246,7 +246,7 @@ namespace openrayman
 		return bank;
 	}
 
-	std::vector<channel_pose> pose(const animation_bank& bank, std::size_t animation_index, double frame, double seam)
+	std::vector<channel_pose> pose(const animation_bank& bank, std::size_t animation_index, double frame, double seam, bool wrap_last)
 	{
 		auto at = [](const auto& list, std::size_t index, const char* what) -> const auto& {
 			if(index >= list.size())
@@ -350,12 +350,12 @@ namespace openrayman
 			// rotate the other way round from the textbook formula (its own matrix is the transpose),
 			// so use the inverse. Checked by eye: with the textbook rotation, characters' heads and
 			// crowns end up sideways or upside down.
-			auto part_matrix = [&](const std::array<float, 4>& rotation_q, const std::array<float, 4>& axes_q, const vec3& s) {
+			auto part_matrix_with = [&](const std::array<float, 4>& rotation_q, const std::array<float, 4>& axes_q, const vec3& s, std::uint16_t flags) {
 				std::array<float, 9> rotation = quaternion_to_matrix(-rotation_q[0], -rotation_q[1], -rotation_q[2], rotation_q[3]);
-				if((key.flags & 0x44) == 0x44)
+				if((flags & 0x44) == 0x44)
 					return rotation;
 				float stretch[9]{};
-				if(key.flags & 0x20)
+				if(flags & 0x20)
 				{
 					for(int k = 0; k < 3; k++)
 						stretch[k * 3 + k] = s[k];
@@ -375,6 +375,10 @@ namespace openrayman
 							m[r * 3 + c] += rotation[r * 3 + k] * stretch[k * 3 + c];
 				return m;
 			};
+			auto part_matrix = [&](const std::array<float, 4>& rotation_q, const std::array<float, 4>& axes_q, const vec3& s) {
+				return part_matrix_with(rotation_q, axes_q, s, key.flags);
+			};
+			std::uint16_t matrix_flags = key.flags;
 			// The stored positions follow the channel's pivot. Recover the part origin after
 			// rotating and scaling that pivot (0x419BD0); flag 8 keeps the original position.
 			if(next && !(key.flags & 0x8))
@@ -388,6 +392,61 @@ namespace openrayman
 						position[r] -= m[r * 3 + axis] * pivot[axis];
 				}
 				multiplier = 1;
+			}
+			// Smooth sub-frame wrap over the final frame interval (frames - 1, frames): the game
+			// only evaluates integer frames 0..frames-1, so looping animations put their last
+			// keyframe at frames - 1 without flag 0x200. Interpolate linearly into frame 0 here so
+			// high-refresh playback flows across the loop instead of holding pose(N-1) and snapping.
+			if(!next && wrap_last && a.frames > 1 && frame > double(a.frames - 1))
+			{
+				const std::uint32_t first = at(bank.frame_keys, channel.frame_keys, "frame key");
+				if(first != key_index)
+				{
+					const animation_keyframe& start = at(bank.keyframes, first, "keyframe");
+					if(parent == parent_at(at(bank.frames, std::size_t(a.start_frames) + start.frame, "frame"), channel.id))
+					{
+						const float wt = std::clamp(float(frame - double(a.frames - 1)), 0.0f, 1.0f);
+						const vec3& pivot = at(bank.vectors, channel.vector, "channel pivot");
+						const auto m0 = part_matrix_with(q, axes, scale, key.flags);
+						const auto& q1 = at(bank.quaternions, start.quaternion, "rotation");
+						const auto& ax1_raw = at(bank.quaternions, start.scale_axes, "scale axes");
+						const auto& sc1_raw = at(bank.vectors, start.scale_vector, "scale");
+						const auto m1 = part_matrix_with(q1, ax1_raw, sc1_raw, start.flags);
+						const auto& pos1 = at(bank.vectors, start.position_vector, "position");
+						vec3 piv0{}, piv1{};
+						for(int r = 0; r < 3; r++)
+						{
+							piv0[r] = position[r] * multiplier;
+							piv1[r] = pos1[r] * start.position_multiplier;
+							for(int axis = 0; axis < 3; axis++)
+							{
+								piv0[r] += m0[r * 3 + axis] * pivot[axis];
+								piv1[r] += m1[r * 3 + axis] * pivot[axis];
+							}
+						}
+						const bool no_scale0 = (key.flags & 0x44) == 0x44;
+						const bool no_scale1 = (start.flags & 0x44) == 0x44;
+						const bool aligned0 = no_scale0 || (key.flags & 0x20) != 0;
+						const bool aligned1 = no_scale1 || (start.flags & 0x20) != 0;
+						if(no_scale0) scale = { 1, 1, 1 };
+						const vec3 sc1 = no_scale1 ? vec3{ 1, 1, 1 } : sc1_raw;
+						if(aligned0) axes = { 0, 0, 0, 1 };
+						const std::array<float, 4> ax1 = aligned1 ? std::array<float, 4>{ 0, 0, 0, 1 } : ax1_raw;
+						for(int k = 0; k < 3; k++)
+							scale[k] += (sc1[k] - scale[k]) * wt;
+						blend(q, q1, wt);
+						blend(axes, ax1, wt);
+						matrix_flags = (no_scale0 && no_scale1) ? 0x44 : ((aligned0 && aligned1) ? 0x20 : 0);
+						const auto mt = part_matrix_with(q, axes, scale, matrix_flags);
+						for(int r = 0; r < 3; r++)
+						{
+							position[r] = piv0[r] + (piv1[r] - piv0[r]) * wt;
+							for(int axis = 0; axis < 3; axis++)
+								position[r] -= mt[r * 3 + axis] * pivot[axis];
+						}
+						multiplier = 1;
+					}
+				}
 			}
 			// Gliding into the loop's first frame over the last `seam` frames (at most a quarter of it).
 			const double window = std::min(seam, a.frames / 4.0);
@@ -427,7 +486,7 @@ namespace openrayman
 					break;
 				}
 			}
-			const std::array<float, 9> m = part_matrix(q, axes, scale);
+			const std::array<float, 9> m = part_matrix_with(q, axes, scale, matrix_flags);
 			for(int r = 0; r < 3; r++)
 			{
 				for(int k = 0; k < 3; k++)
