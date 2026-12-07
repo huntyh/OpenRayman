@@ -256,7 +256,7 @@ void main()
 			// Not perfect circles (user, 2026-12-07): each ring bends around the fall, more the
 			// further out, the bends drift over time, and its strength varies around and ring to ring.
 			float r = length(d), t = u_falls.w, a = atan(d.y, d.x);
-			float wobble = (0.15 + 0.09 * r) * (0.5 * sin(3.0 * a + 0.6 * t + 0.9 * r) + 0.3 * sin(5.0 * a - 0.9 * t - 1.3 * r) + 0.2 * sin(7.0 * a + 0.4 * t + 2.1 * r));
+			float wobble = smoothstep(0.0, 1.5, r) * (0.15 + 0.09 * r) * (0.5 * sin(3.0 * a + 0.6 * t + 0.9 * r) + 0.3 * sin(5.0 * a - 0.9 * t - 1.3 * r) + 0.2 * sin(7.0 * a + 0.4 * t + 2.1 * r));
 			float wave = r + wobble - t * 1.2, index = floor(wave / 1.6);
 			float strength = 0.45 + 0.55 * (0.5 + 0.5 * sin(2.0 * a + 1.7 * index + 1.3 * sin(2.3 * index) + 0.3 * t));
 			float ring = pow(0.5 + 0.5 * cos(wave * 6.2831853 / 1.6), 4.0) * strength;

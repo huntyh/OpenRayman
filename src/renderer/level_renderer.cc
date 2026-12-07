@@ -87,110 +87,7 @@ namespace openrayman
 		// swings about it until +X points at the camera as nearly as that axis allows. Mode bit 2
 		// set: the axis is the card's own Z (a rod, a chain link, a flame stays along its part).
 		// Bit 2 clear: the axis is the camera's up, so the card stands upright on the screen.
-		// Ours (docs/IMPROVEMENTS.md): a falling-tar card (Learn_60's mine_petrole02, look-at mode 2) as a
-		// column of the same height (shaped below). The texture is a curving stream on a black (keyed) ground that
-		// scrolls down, so its outline moves: wrapped whole, its edges became stripes and gaps. The column
-		// takes only the strip that is tar on every row (texels 25..42 of 64), mirrored front to back, and
-		// is 0.6 of the card wide (about the stream's own width). v is fitted to the card's own mapping
-		// (a linear map of y and z), so the tar flows at the card's speed. Both windings, as the card.
-		std::optional<geometric_object> tar_column(const geometric_object& card)
-		{
-			const triangle_element* source = nullptr;
-			for(const auto& e : card.elements)
-				if(e.material && !e.triangles.empty() && e.uv_triangles.size() == e.triangles.size()) { source = &e; break; }
-			if(!source || card.vertices.empty())
-				return std::nullopt;
-			// Least squares of v against (1, y, z) over the triangle corners.
-			glm::dmat3 ata(0.0);
-			glm::dvec3 atv(0.0);
-			float y0 = 1e30f, y1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
-			for(std::size_t t = 0; t < source->triangles.size(); t++)
-				for(int k = 0; k < 3; k++)
-				{
-					const vec3& p = card.vertices[source->triangles[t][k]];
-					const vec2& uv = source->uvs[source->uv_triangles[t][k]];
-					const glm::dvec3 row(1.0, p[1], p[2]);
-					ata += glm::outerProduct(row, row);
-					atv += row * double(uv[1]);
-					y0 = std::min(y0, p[1]); y1 = std::max(y1, p[1]);
-					z0 = std::min(z0, p[2]); z1 = std::max(z1, p[2]);
-				}
-			if(std::abs(glm::determinant(ata)) < 1e-9 || y1 - y0 < 1e-3f || z1 - z0 < 1e-3f)
-				return std::nullopt;
-			const glm::dvec3 cv = glm::inverse(ata) * atv;
-			const float radius = 0.3f * (y1 - y0), yc = 0.5f * (y0 + y1), height = z1 - z0;
-			constexpr float strip_centre = 33.5f / 64.0f, strip_half = 7.5f / 64.0f; // texels 26..41, a texel in from each side
-			constexpr int sides = 24;
-			// A perfect cylinder read as a pipe (user, Learn_30, card 231): the stream is lumpy and its
-			// lumps twist down its length, it thins as it falls (wider at the top), and it flares out where
-			// it lands. Rings are close together at the foot, for the flare, then about a radius apart.
-			std::vector<float> heights;
-			for(const float above : { 0.0f, 0.1f, 0.25f, 0.45f, 0.75f, 1.2f })
-				if(above * radius < height)
-					heights.push_back(above * radius);
-			const int steps = std::clamp(int(height / radius), 1, 48);
-			for(int k = 1; k <= steps; k++)
-				if(const float h = height * float(k) / float(steps); h > heights.back() + 0.5f * radius || k == steps)
-					heights.push_back(h);
-			const auto shape = [&](float angle, float h) {
-				const float t = h / height, above = h / radius, along = h / radius;
-				const float taper = 0.93f + 0.12f * t;
-				const float flare = above < 1.2f ? 0.35f * (1.0f - above / 1.2f) * (1.0f - above / 1.2f) : 0.0f;
-				const float lumps = 1.0f + 0.12f * std::sin(3.0f * angle + 1.6f * along) + 0.07f * std::sin(5.0f * angle - 2.4f * along + 1.3f);
-				return radius * (taper * lumps + flare);
-			};
-			geometric_object column;
-			column.at = card.at;
-			column.bounding_centre = card.bounding_centre;
-			triangle_element element;
-			element.material = source->material;
-			for(const float h : heights)
-				for(int i = 0; i <= sides; i++)
-				{
-					// The front (angle 0) faces +X like the card; the seam is at the back.
-					const float angle = -3.14159265f + 6.28318531f * float(i) / float(sides);
-					const float c = std::cos(angle), s = std::sin(angle), z = z0 + h;
-					const float r = shape(angle, h);
-					column.vertices.push_back({ r * c, yc + r * s, z });
-					// Outward normal of the surface r(angle, h): the radial direction, tilted by how r
-					// changes around and along (both by small finite differences).
-					const float dr_angle = (shape(angle + 0.01f, h) - shape(angle - 0.01f, h)) / 0.02f;
-					const float dr_h = (shape(angle, h + 0.01f) - shape(angle, std::max(0.0f, h - 0.01f))) / (h > 0.01f ? 0.02f : 0.01f);
-					const vec3 radial{ c, s, 0 }, around{ -s, c, 0 };
-					vec3 n{ radial[0] - around[0] * dr_angle / r, radial[1] - around[1] * dr_angle / r, -dr_h };
-					const float length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-					column.normals.push_back({ n[0] / length, n[1] / length, n[2] / length });
-					// The strip's middle faces the front (+X) and the back, its edges the sides: no seam.
-					element.uvs.push_back({ strip_centre + strip_half * s, float(cv[0] + cv[1] * double(yc) + cv[2] * z) });
-				}
-			const auto at = [](std::size_t ring, int i) { return std::uint16_t(ring * (sides + 1) + std::size_t(i)); };
-			for(std::size_t ring = 0; ring + 1 < heights.size(); ring++)
-				for(int i = 0; i < sides; i++)
-				{
-					const std::array<std::uint16_t, 3> a{ at(ring, i), at(ring, i + 1), at(ring + 1, i + 1) }, b{ at(ring, i), at(ring + 1, i + 1), at(ring + 1, i) };
-					for(const auto& tri : { a, b })
-					{
-						const vec3& p0 = column.vertices[tri[0]], & p1 = column.vertices[tri[1]], & p2 = column.vertices[tri[2]];
-						const vec3 e1{ p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] }, e2{ p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2] };
-						vec3 out{ e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
-						const float length = std::sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
-						if(length > 0) { out[0] /= length; out[1] /= length; out[2] /= length; }
-						// Point it away from the axis (the winding alone doesn't say which way is out).
-						const float mx = (p0[0] + p1[0] + p2[0]) / 3.0f, my = (p0[1] + p1[1] + p2[1]) / 3.0f - yc;
-						if(out[0] * mx + out[1] * my < 0) { out[0] = -out[0]; out[1] = -out[1]; out[2] = -out[2]; }
-						const vec3 in{ -out[0], -out[1], -out[2] };
-						element.triangles.push_back(tri);
-						element.uv_triangles.push_back(tri);
-						element.face_normals.push_back(out);
-						element.triangles.push_back({ tri[0], tri[2], tri[1] });
-						element.uv_triangles.push_back({ tri[0], tri[2], tri[1] });
-						element.face_normals.push_back(in);
-					}
-				}
-			column.elements.push_back(std::move(element));
-			return column;
-		}
-
+		// A falling-tar card (mine_petrole02): its foot is where the tar lake's rings spread from (u_falls).
 		bool is_tar(const geometric_object& object)
 		{
 			return std::ranges::any_of(object.elements, [](const triangle_element& e) {
@@ -387,7 +284,6 @@ namespace openrayman
 		}
 		m_textures.clear();
 		m_lanterns.clear();
-		m_tar_columns.clear();
 		m_tar_feet.clear();
 		m_angular_skies.clear();
 		m_lightning_textures.clear();
@@ -1031,19 +927,16 @@ namespace openrayman
 			std::optional<std::size_t> sector = g < sectors.size() ? sectors[g] : std::nullopt;
 			m_level_cards.push_back({ m_meshes.size(), to_mat4(geometry[g].world), sector });
 			add_mesh(geometry[g].object);
-			// A falling-tar card also gets its round column (drawn instead with OPENRAYMAN_TAR), and its
-			// foot is where the tar ring below it spreads from.
-			if(is_tar(geometry[g].object))
-				if(auto column = tar_column(geometry[g].object))
-				{
-					m_tar_columns.push_back({ m_level_cards.size() - 1, m_meshes.size() });
-					add_mesh(*column);
-					vec3 middle{ 0, 0, 0 };
-					for(const auto& v : column->vertices) { middle[0] += v[0]; middle[1] += v[1]; }
-					middle[0] /= float(column->vertices.size()); middle[1] /= float(column->vertices.size());
-					const auto foot = geometry[g].world.apply(middle);
-					m_tar_feet.emplace_back(foot[0], foot[1]);
-				}
+			// A falling-tar card's foot is where the tar ring below it spreads from: the middle of its
+			// vertices across (x, y), in the world.
+			if(const auto& card = geometry[g].object; is_tar(card) && !card.vertices.empty())
+			{
+				vec3 middle{ 0, 0, 0 };
+				for(const auto& v : card.vertices) { middle[0] += v[0]; middle[1] += v[1]; }
+				middle[0] /= float(card.vertices.size()); middle[1] /= float(card.vertices.size());
+				const auto foot = geometry[g].world.apply(middle);
+				m_tar_feet.emplace_back(foot[0], foot[1]);
+			}
 		}
 		stats.min = level_min;
 		stats.max = level_max;
@@ -1209,7 +1102,7 @@ namespace openrayman
 		m_well = (level == "Learn_10" || hall) && option("OPENRAYMAN_WELL");
 		m_well_depth = 1.0f;
 		m_falls_reversed = hall && option("OPENRAYMAN_FALLS");
-		m_tar = option("OPENRAYMAN_TAR"); // Learn_60's tar falls as round columns, their ring spreading out
+		m_tar = option("OPENRAYMAN_TAR"); // the tar lakes' rings spread out from the falls
 		m_liquid = option("OPENRAYMAN_LIQUID"); // the morbid green liquid sloshes
 		m_lanterns_glow = option("OPENRAYMAN_LANTERNS"); // the pirates' lanterns glow
 		m_soft_beams = option("OPENRAYMAN_SOFT_BEAMS"); // the tower lasers' glow on the floor is soft
@@ -1414,14 +1307,6 @@ namespace openrayman
 				{
 					parts.push_back(p);
 					parts.back().model = face_camera(p.model, m_meshes[p.mesh].look, camera);
-					// Ours: a falling-tar card is drawn as its round column instead (tar_column).
-					if(m_tar && list == &m_level_cards)
-						for(const auto& [card, column] : m_tar_columns)
-							if(card == i)
-							{
-								parts.back().mesh = column;
-								parts.back().model = p.model;
-							}
 				}
 			}
 		}
