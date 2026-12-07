@@ -367,7 +367,7 @@ documented this game over two decades. Thank you.
   (WTFPL/CC0 and Apache-2.0)
 - [stb_image_write](https://github.com/nothings/stb) by Sean Barrett (MIT or public domain)
 - [doctest](https://github.com/doctest/doctest) by Viktor Kirilov (MIT), for the tests
-- [Kenney Input Prompts](https://kenney.nl/assets/input-prompts) (1.5A) by [Kenney](https://www.kenney.nl) (CC0, public domain), for controller button glyphs
+- [Kenney Input Prompts](https://kenney.nl/assets/input-prompts) (1.5A) by [Kenney](https://www.kenney.nl) (CC0, public domain), for gamepad button and keyboard keycap glyphs
 
 The 2016 version also used gl3w, nlohmann json, lodepng, mingw-std-threads and FLAC; thanks to their
 authors as well. They're no longer part of the project.
