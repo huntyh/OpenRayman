@@ -264,22 +264,29 @@ If nothing happens when Steam is running, Steam Input has taken the controller: 
 disable Steam Input for this game, and start again. Our log (`SDL_Log`) prints "Gamepad 0: <name>"
 when a pad opens.
 
-### Controller button glyphs (card #224)
+### Device glyphs (card #224)
 
-Open a Murfy tutorial box (e.g. `--level Learn_10`, first stone, or `--level Bast_20` combat hint)
-or the New Game save-name screen:
+Open a Murfy tutorial box (e.g. `--level Learn_10`, first stone, or `--level Learn_10` camera stone),
+the Raycap score screen, or the New Game save-name screen:
 
-- [ ] On keyboard, texts stay exactly as the game wrote them (`A`, `Space`, `Ctrl`, arrows).
+- [ ] On keyboard, highlighted keys (`A`, `Space`, `Ctrl`/`STRG`, `Z`/`Y`, `Q`, `W`, `0`, `End`,
+      `J`, `F1`, `Enter`, `Esc`, and the arrows) render as red-gradient keycaps matching the
+      neighbouring text height.
 - [ ] Press any gamepad button or move a stick past the dead zone while a hint is on screen: key
       words and the arrows icon switch immediately to the connected pad's glyphs (Xbox, PlayStation,
       Nintendo Switch by physical position, or Steam Deck; unknown pads use Xbox).
-- [ ] Press a keyboard key while the same hint is still visible: it switches straight back to the
-      keyboard text.
+- [ ] Press a keyboard key while the same hint is still visible: it switches straight back to
+      keyboard keycaps.
+- [ ] On a pad, `Enter` (menus, Raycap score screen, save hints) and non-shooting `Space` show
+      South (`A`/`Cross`/`B`), while shooting `Space` (e.g. Learn_10 first stone, charge shot,
+      keg/plum/sphere throw, shell boost) stays East (`B`/`Circle`/`A`).
 - [ ] Multi-input controls show every bound pad input: Move shows left stick + d-pad; `Ctrl`/`Z`
-      shows West + LT + RT; `0` (Num0) shows LB + RB. Unmapped keys (`F1`, `End`) remain text.
+      shows West + LT + RT; `0` (Num0) shows LB + RB. `F1` and `End` show keycaps on keyboard and
+      remain text on gamepads.
 - [ ] Check across languages (Options -> Game -> Language): French AZERTY (`Q`/`W`/`A`/`Z`), German
-      QWERTZ (`STRG`/`Y`/`Hoch`/`Runter`), Spanish (`Intro`) and Italian (`Spazio`/`Invio`) all map
-      to the matching pad glyphs.
+      QWERTZ (`STRG`/`Y`/`Hoch`/`Runter`/`Eingabe`), Spanish (`Intro`) and Italian (`Spazio`/`Invio`)
+      all map cleanly, and redundant button words (`"the [Enter] button"`, `"le bouton [Enter]"`,
+      `"Knopf"`) are trimmed.
 - [ ] For headless captures or testing without a physical controller, set
       `OPENRAYMAN_GLYPHS=xbox|playstation|switch|steamdeck|keyboard` (for example
       `$env:OPENRAYMAN_GLYPHS = "playstation"` before running `openrayman.exe --screenshot ...`).
