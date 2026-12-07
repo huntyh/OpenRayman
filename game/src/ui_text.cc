@@ -99,10 +99,21 @@ namespace openrayman::game
 		}
 	}
 	const std::array<ui_translation, std::size_t(ui_key::count)>& ui_translations() { return translations; }
-	std::string ui_text(ui_key key, unsigned language)
+	std::string ui_text(ui_key key, unsigned language, glyph_device device)
 	{
 		constexpr unsigned columns[] = {0, 1, 3, 4, 2};
-		return encode(translations.at(std::size_t(key))[columns[language < 5 ? language : 0]]);
+		std::string result = encode(translations.at(std::size_t(key))[columns[language < 5 ? language : 0]]);
+		if(device != glyph_device::keyboard && key == ui_key::name_pad_hint)
+		{
+			auto replace_label = [&](std::string_view from, glyph_icon icon) {
+				if(auto pos = result.find(from); pos != std::string::npos)
+					result.replace(pos, from.size(), "/g" + std::to_string(int(icon)) + ":=");
+			};
+			replace_label("A=", glyph_icon::south);
+			replace_label("B=", glyph_icon::east);
+			replace_label("Start=", glyph_icon::start);
+		}
+		return result;
 	}
 	std::string ui_language_name(unsigned language)
 	{

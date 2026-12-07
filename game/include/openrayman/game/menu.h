@@ -4,6 +4,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <openrayman/game/device_glyphs.h>
 namespace openrayman::game
 {
 	class interpreter;
@@ -34,7 +35,7 @@ namespace openrayman::game
 		void show_grid(bool on) { m_grid = on; }
 		void type(std::string_view utf8);
 		void erase();
-		screen_text slots(unsigned language) const;
+		screen_text slots(unsigned language, glyph_device device = glyph_device::keyboard) const;
 		void point(int slot, bool activate);
 	private:
 		std::string_view letters() const;

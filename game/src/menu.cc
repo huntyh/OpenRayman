@@ -144,10 +144,10 @@ namespace openrayman::game
 		if(activate) activate_key();
 	}
 
-	screen_text menu_name_editor::slots(unsigned language) const
+	screen_text menu_name_editor::slots(unsigned language, glyph_device device) const
 	{
 		screen_text result;
-		auto tr = [language](ui_key key) { return ui_text(key, language); };
+		auto tr = [language, device](ui_key key) { return ui_text(key, language, device); };
 		if(!m_grid) {
 			// Keyboard: just the name and how to finish it, centred on the screen.
 			result.set(0, 500, keyboard_name_y - 80, "/C:" + tr(ui_key::name_title), 255, 16);

@@ -72,6 +72,28 @@ namespace openrayman::game
 					break;
 				case 'c': result.centred = true; break;
 				case 'l': result.width = std::max(result.width, x); x = 0; y += height; break;
+				case 'g':
+					if(n >= 0 && n < int(glyph_icon::count))
+					{
+						const auto icon = glyph_icon(n);
+						const float size = scale != 0 ? scale : dialog.scales.empty() ? 1.0f : dialog.scales[std::size_t(count) % dialog.scales.size()];
+						float advance = 0;
+						if(dialog.screen && dialog.tint)
+						{
+							const float glyph_h = dialog.z > 0 ? float(screen_slot_metrics(dialog.z).height)
+								: (dialog.line_height > 0 ? dialog.line_height : 38.0f);
+							advance = slot_glyph_advance(dialog.device, icon, glyph_h) * size;
+						}
+						else
+						{
+							advance = dialog_glyph_advance(dialog.device, icon) * size;
+						}
+						result.glyphs.push_back({-1, 0, x, y, size, advance, count < dialog.revealed, 200,
+							dialog.flash_character != 0 && unsigned(count + 1) == dialog.flash_character, icon});
+						x += advance;
+						++count;
+					}
+					break;
 				}
 				i = end + 1;
 				continue;
@@ -249,6 +271,7 @@ namespace openrayman::game
 				e.visible.default_scale = state.default_scale;
 				e.visible.screen = state.screen;
 				e.visible.x = pos.component(0); e.visible.y = pos.component(1); e.visible.z = pos.component(2);
+				e.visible.text_id = source.type == value_type::id ? source.as_int() : -1;
 				e.delay = std::max(0, timing.as_int());
 				e.last = c.vm.clock() - std::uint32_t(e.delay);
 			}
@@ -256,6 +279,7 @@ namespace openrayman::game
 			if(it == state.actors.end()) return c.args;
 			auto& e = it->second;
 			e.visible.prepared = *text;
+			e.visible.text_id = source.type == value_type::id ? source.as_int() : -1;
 			e.visible.widths = state.widths;
 			e.visible.scales = state.scales;
 			e.visible.line_height = state.line_height;
@@ -372,22 +396,25 @@ namespace openrayman::game
 		store(vm, *state, source->second, *text);
 	}
 
-	menu_rectangle screen_slot_rectangle(const screen_text::slot& slot, int width, int height)
+	menu_rectangle screen_slot_rectangle(const screen_text::slot& slot, int width, int height,
+		glyph_device device, unsigned language)
 	{
 		if(!slot.used || !slot.alpha || slot.text.empty() || width <= 0 || height <= 0) return {};
 		dialog_text text;
-		text.prepared = slot.text; text.screen = true; text.tint = std::array<float,4>{1,1,1,1};
-		auto metrics = screen_slot_metrics(slot.display_size());
+		text.prepared = slot.text; text.revealed = int(slot.text.size()); text.screen = true; text.tint = std::array<float,4>{1,1,1,1};
+		const float size = slot.display_size();
+		auto metrics = screen_slot_metrics(size);
 		text.widths.fill(float(metrics.advance)); text.widths[0] = float(metrics.space);
-		text.line_height = float(metrics.line_height); text.default_scale = 1;
+		text.line_height = float(metrics.line_height); text.default_scale = 1; text.z = size;
+		apply_device_glyphs(text, device, language);
 		auto layout = layout_dialog(text);
 		float left = layout.centred ? (1000 - layout.width) / 2 : slot.x;
 		float x0 = 100000, x1 = -100000, y0 = 100000, y1 = -100000;
 		const float pulse = slot.wobble ? 7.0f : 0;
 		for(const auto& glyph : layout.glyphs) {
-			if(glyph.byte == ' ') continue;
+			if(!glyph.icon && glyph.byte == ' ') continue;
 			x0 = std::min(x0, left + glyph.x); x1 = std::max(x1, left + glyph.x + glyph.advance);
-			float y = slot.y + glyph.y + float(screen_slot_punctuation_offset(glyph.byte, metrics.height));
+			float y = slot.y + glyph.y + (glyph.icon ? 0.0f : float(screen_slot_punctuation_offset(glyph.byte, metrics.height)));
 			y0 = std::min(y0, y - pulse); y1 = std::max(y1, y + metrics.height + pulse);
 		}
 		if(x1 <= x0 || y1 <= y0) return {};

@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <span>
+#include <openrayman/game/device_glyphs.h>
 #include <openrayman/game/screen_text.h>
 #include <vector>
 
@@ -63,6 +64,9 @@ namespace openrayman::game
 		float alpha = 1;
 		// Ours: a counter of the edge HUD (a screen slot set up by the actor that draws the gauge).
 		bool edge = false;
+		// Source string ID (-1 when not from a localized ID table) and active glyph device.
+		int text_id = -1;
+		glyph_device device = glyph_device::keyboard;
 	};
 
 	struct dialog_glyph
@@ -73,6 +77,7 @@ namespace openrayman::game
 		bool revealed = false;
 		int screen_colour = -1; // inline /O code, or slot default
 		bool flashing = false;
+		std::optional<glyph_icon> icon;
 	};
 	struct dialog_layout
 	{
@@ -86,7 +91,8 @@ namespace openrayman::game
 	struct menu_rectangle { float x, y, width, height; };
 	struct menu_target { menu_rectangle bounds; int entry; std::uint32_t owner = 0; bool value = false; };
 	struct menu_hit { std::size_t target; bool right; };
-	menu_rectangle screen_slot_rectangle(const screen_text::slot& slot, int width, int height);
+	menu_rectangle screen_slot_rectangle(const screen_text::slot& slot, int width, int height,
+		glyph_device device = glyph_device::keyboard, unsigned language = 0);
 	std::optional<menu_hit> hit_test_menu(std::span<const menu_target> targets, float x, float y);
 	bool script_menu_entry(interpreter& vm, std::uint32_t owner, int entry, bool pause);
 	bool select_script_menu_entry(interpreter& vm, std::uint32_t owner, int entry, bool pause);

@@ -2,6 +2,7 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <openrayman/game/device_glyphs.h>
 
 namespace openrayman::game
 {
@@ -15,6 +16,6 @@ namespace openrayman::game
 		name_title, name_pad_hint, name_letters, name_accents, name_space, name_delete, name_done, count };
 	using ui_translation = std::array<std::string_view, 5>;
 	const std::array<ui_translation, std::size_t(ui_key::count)>& ui_translations();
-	std::string ui_text(ui_key key, unsigned language);
+	std::string ui_text(ui_key key, unsigned language, glyph_device device = glyph_device::keyboard);
 	std::string ui_language_name(unsigned language);
 }
