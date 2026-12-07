@@ -253,6 +253,7 @@ real game data takes about a minute), and CI builds and tests on both Windows an
 | `tools/ortool/` | Data inspection tool | GPLv3 |
 | `tests/` | Unit tests (doctest) | GPLv3 |
 | `lib/` | Vendored glad (OpenGL loader) and stb_image_write | their own, see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) |
+| `data/` | Controller prompt glyphs (Kenney Input Prompts 1.5A) | CC0-1.0, see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) |
 | `android/` | The 2016 Android launcher, kept for reference until the Android port (Phase 5) | GPLv3 |
 | `docs/` | Roadmap, testing guide, [file format notes](docs/FORMATS.md) | GPLv3 |
 
@@ -358,7 +359,7 @@ documented this game over two decades. Thank you.
 - **The RaymanPC community** and everyone who documented OpenSpace on its
   [wiki](https://raymanpc.com/wiki/en/OpenSpace) and forums.
 
-### Libraries
+### Libraries and assets
 
 - [SDL 3](https://libsdl.org) by Sam Lantinga and contributors (zlib license)
 - [GLM](https://github.com/g-truc/glm) by G-Truc Creation (MIT)
@@ -366,6 +367,7 @@ documented this game over two decades. Thank you.
   (WTFPL/CC0 and Apache-2.0)
 - [stb_image_write](https://github.com/nothings/stb) by Sean Barrett (MIT or public domain)
 - [doctest](https://github.com/doctest/doctest) by Viktor Kirilov (MIT), for the tests
+- [Kenney Input Prompts](https://kenney.nl/assets/input-prompts) (1.5A) by [Kenney](https://www.kenney.nl) (CC0, public domain), for controller button glyphs
 
 The 2016 version also used gl3w, nlohmann json, lodepng, mingw-std-threads and FLAC; thanks to their
 authors as well. They're no longer part of the project.
