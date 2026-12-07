@@ -14,6 +14,7 @@ add_executable(openrayman_tests
 	level_tests.cc
 	camera_collision_tests.cc
 	actor_sweep_tests.cc
+	device_glyphs_tests.cc
 	screen_text_tests.cc
 	smooth_motion_tests.cc
 )

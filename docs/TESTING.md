@@ -264,6 +264,26 @@ If nothing happens when Steam is running, Steam Input has taken the controller: 
 disable Steam Input for this game, and start again. Our log (`SDL_Log`) prints "Gamepad 0: <name>"
 when a pad opens.
 
+### Controller button glyphs (card #224)
+
+Open a Murfy tutorial box (e.g. `--level Learn_10`, first stone, or `--level Bast_20` combat hint)
+or the New Game save-name screen:
+
+- [ ] On keyboard, texts stay exactly as the game wrote them (`A`, `Space`, `Ctrl`, arrows).
+- [ ] Press any gamepad button or move a stick past the dead zone while a hint is on screen: key
+      words and the arrows icon switch immediately to the connected pad's glyphs (Xbox, PlayStation,
+      Nintendo Switch by physical position, or Steam Deck; unknown pads use Xbox).
+- [ ] Press a keyboard key while the same hint is still visible: it switches straight back to the
+      keyboard text.
+- [ ] Multi-input controls show every bound pad input: Move shows left stick + d-pad; `Ctrl`/`Z`
+      shows West + LT + RT; `0` (Num0) shows LB + RB. Unmapped keys (`F1`, `End`) remain text.
+- [ ] Check across languages (Options -> Game -> Language): French AZERTY (`Q`/`W`/`A`/`Z`), German
+      QWERTZ (`STRG`/`Y`/`Hoch`/`Runter`), Spanish (`Intro`) and Italian (`Spazio`/`Invio`) all map
+      to the matching pad glyphs.
+- [ ] For headless captures or testing without a physical controller, set
+      `OPENRAYMAN_GLYPHS=xbox|playstation|switch|steamdeck|keyboard` (for example
+      `$env:OPENRAYMAN_GLYPHS = "playstation"` before running `openrayman.exe --screenshot ...`).
+
 ## Controller rumble (#102)
 
 Use a pad with vibration motors and the release build in `build\windows-release\bin`. Start
