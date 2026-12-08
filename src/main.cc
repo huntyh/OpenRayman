@@ -450,8 +450,10 @@ namespace
 			std::optional<std::uint16_t> animation;
 			double frame = 0;
 			bool blending = false;
+			bool looped = false;
 			std::uint16_t from_animation = 0;
 			double from_frame = 0, start = 0;
+			std::vector<openrayman::loop_channel_seam> loop_seams;
 		};
 		std::map<std::size_t, loop_watch> loop_watches;
 		// Landing cues (rumble.h, landing_cue): each watched actor's height and its drop over the last tick.
@@ -2499,6 +2501,8 @@ namespace
 			}
 			double frame = 0;
 			actor.wrap_last_frame = false;
+			actor.close_loop_seams = false;
+			actor.loop_seams.clear();
 			if(actor.animation && *actor.animation < a.bank.animations.size())
 			{
 				// The animation's speed is in frames per second (mostly 30, some 25 or 60). Each actor's
@@ -2549,12 +2553,17 @@ namespace
 					if(watch.state != actor.state)
 					{
 						watch.blending = false;
+						watch.looped = false;
+						watch.loop_seams.clear();
+						if(actor.loops && openrayman::game::continuous_loop_animation(a.bank, *actor.animation))
+							watch.loop_seams = openrayman::animation_loop_seams(a.bank, *actor.animation);
 						if(watch.state && watch.animation && *watch.animation < a.bank.animations.size() && window > 0 &&
 							openrayman::pose_gap(a.bank, *watch.animation, last_drawn(*watch.animation), *actor.animation, frame) <= close_enough)
 							start_blend(*watch.animation);
 					}
 					else if(actor.loops && frames > 1 && frame + frames / 2.0 < watch.frame)
 					{
+						watch.looped = true;
 						// Only where the loop has a seam: its last pose jumps to the first by clearly more
 						// than a step between frames (the cages' 2 degrees). A continuous loop such as the
 						// helicopter's ear spin (animation 22) flows on; blending it from the last frame
@@ -2575,6 +2584,11 @@ namespace
 					{
 						watch.blending = false;
 						actor.blend = 0;
+					}
+					if(!watch.loop_seams.empty())
+					{
+						actor.close_loop_seams = watch.looped && !watch.blending;
+						actor.loop_seams = watch.loop_seams;
 					}
 					watch.state = actor.state;
 					watch.animation = actor.animation;

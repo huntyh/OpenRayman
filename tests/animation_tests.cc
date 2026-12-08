@@ -369,6 +369,77 @@ TEST_CASE("pose: wrap_last smoothly interpolates the final fractional frame into
 	CHECK(pose(bank, 0, 3.5, 0, true)[0].local.m[0][3] == doctest::Approx(1.0f));
 }
 
+TEST_CASE("animation_loop_seams and pose_channels close per-channel local drift without stalling continuous channels")
+{
+	// 10-frame loop with 2 channels:
+	// - ch 0 (continuous body): cyclic x = 0 -> 2 -> 0 across 10 frames (last key at f=9, x=0.4).
+	// - ch 1 (drifting head, child of ch 0): 2 keys f=0 (0 deg) and f=9 (4 deg about Z), drifting
+	//   0.44 deg/frame then snapping -4 deg back at the loop wrap.
+	animation_bank bank;
+	animation a;
+	a.frames = 10;
+	a.channels = 2;
+	bank.animations.push_back(a);
+	bank.frames.resize(10);
+	for(auto& f : bank.frames) { f.hierarchy_count = 1; f.hierarchy_start = 0; }
+	bank.hierarchies = { { 1, 0 } };
+	bank.ntto_choices = { 0 };
+	bank.objects = { { 0, 0 } };
+	bank.vectors = { { 1, 1, 1 }, { 0, 0, 0 }, { 2, 0, 0 }, { 0.4f, 0, 0 } };
+	const float half_angle = 4.0f * 3.14159265f / 180.0f * 0.5f;
+	bank.quaternions = {
+		{ 0, 0, 0, 1 },
+		{ 0, 0, std::sin(half_angle), std::cos(half_angle) }
+	};
+	// Channel 0 keyframes: k0 (f0, x=0), k1 (f5, x=2), k2 (f9, x=0.4, last)
+	animation_keyframe c0_0, c0_5, c0_9;
+	c0_0.frame = 0; c0_0.position_vector = 1; c0_0.pivot_position = { 0, 0, 0 };
+	c0_5.frame = 5; c0_5.position_vector = 2; c0_5.pivot_position = { 2, 0, 0 };
+	c0_9.frame = 9; c0_9.flags = 0x80; c0_9.position_vector = 3; c0_9.pivot_position = { 0.4f, 0, 0 };
+	// Channel 1 keyframes: k3 (f0, 0 deg), k4 (f9, 4 deg, last)
+	animation_keyframe c1_0, c1_9;
+	c1_0.frame = 0; c1_0.position_vector = 1; c1_0.quaternion = 0;
+	c1_9.frame = 9; c1_9.flags = 0x80; c1_9.position_vector = 1; c1_9.quaternion = 1;
+	bank.keyframes = { c0_0, c0_5, c0_9, c1_0, c1_9 };
+
+	animation_channel ch0, ch1;
+	ch0.id = 0; ch0.vector = 1; ch0.frame_keys = 0; ch0.keyframe = 0;
+	ch1.id = 1; ch1.vector = 1; ch1.frame_keys = 10; ch1.keyframe = 3;
+	bank.channels = { ch0, ch1 };
+	bank.frame_keys.resize(20);
+	for(std::size_t f = 0; f < 10; ++f)
+	{
+		bank.frame_keys[f] = f < 5 ? 0u : (f < 9 ? 1u : 2u);
+		bank.frame_keys[10 + f] = f < 9 ? 3u : 4u;
+	}
+
+	const auto seams = animation_loop_seams(bank, 0);
+	REQUIRE(seams.size() == 1);
+	CHECK(seams[0].id == 1);
+
+	actor_set::entry actor;
+	actor.animation = std::uint16_t(0);
+	actor.loops = true;
+	actor.loop_seams = seams;
+
+	// Pass 1 on (9, 10) with wrap_last_frame: ch 0 wraps smoothly (x=0.2 at 9.5), while ch 1 holds end_local.
+	actor.wrap_last_frame = true;
+	actor.close_loop_seams = false;
+	const auto end_pose = pose_channels(actor, bank, 9.0);
+	const auto mid_wrap = pose_channels(actor, bank, 9.5);
+	CHECK(mid_wrap[0].world.m[0][3] == doctest::Approx(0.2f));
+	CHECK(mid_wrap[1].sample.local.m[0][1] == doctest::Approx(end_pose[1].sample.local.m[0][1]));
+
+	// Pass 2 after wrap (close_loop_seams = true): at f=0 ch 1 matches end_local with zero jump.
+	actor.wrap_last_frame = false;
+	actor.close_loop_seams = true;
+	const auto after_wrap = pose_channels(actor, bank, 0.0);
+	CHECK(after_wrap[0].world.m[0][3] == doctest::Approx(0.0f));
+	for(int r = 0; r < 3; ++r)
+		for(int c = 0; c < 4; ++c)
+			CHECK(after_wrap[1].sample.local.m[r][c] == doctest::Approx(end_pose[1].sample.local.m[r][c]));
+}
+
 TEST_CASE("pose_improvements: stretches an attached part only when needed and leaves other levels alone")
 {
 	animation_bank bank;

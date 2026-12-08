@@ -71,6 +71,8 @@ namespace openrayman
 			std::optional<std::uint16_t> animation; // what it plays now
 			bool loops = true;                      // whether that animation starts over at its end
 			bool wrap_last_frame = false;           // smooth sub-frame wrap over (frames - 1, frames) into frame 0
+			bool close_loop_seams = false;          // close per-channel local seams after a real loop wrap (#214)
+			std::vector<loop_channel_seam> loop_seams; // locally seamed channels of the current continuous loop
 			// Our own smoothing (docs/IMPROVEMENTS.md): just after a loop has really started over, or
 			// after a state change whose first pose is close to the last one drawn, how much of that
 			// earlier pose (an animation at a frame) still shows: 1 at the switch, fading to 0.

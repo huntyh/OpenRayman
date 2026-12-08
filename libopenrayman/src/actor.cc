@@ -246,6 +246,39 @@ namespace openrayman
 	{
 		if(!actor.animation) return {};
 		std::vector<channel_pose> channels = pose(bank, *actor.animation, frame, 0, actor.wrap_last_frame);
+		// Per-channel local loop-seam closure (card #214): on continuous loops whose body wraps
+		// smoothly across (N - 1, N) while individual channels carry an authored end-to-start
+		// local jump (e.g. Rayman's Learn_31 vine-hang head, ch 8, whose scale_axes drift 2.1 deg),
+		// hold those channels at end_local across (N - 1, N) so they don't snap in one frame, and
+		// after a real wrap close the residual linearly over [0, N - 1] so children (ears) ride
+		// rigidly without twitching.
+		if(!actor.loop_seams.empty() && *actor.animation < bank.animations.size())
+		{
+			const std::uint16_t frames = bank.animations[*actor.animation].frames;
+			if(frames > 2)
+			{
+				double f = std::fmod(frame, double(frames));
+				if(!(f >= 0))
+					f = f < 0 ? f + frames : 0;
+				const bool on_wrap = actor.wrap_last_frame && f > double(frames - 1);
+				if(on_wrap || actor.close_loop_seams)
+				{
+					const float w = on_wrap ? 0.0f : 1.0f - std::clamp(float(f / double(frames - 1)), 0.0f, 1.0f);
+					for(const loop_channel_seam& seam : actor.loop_seams)
+					{
+						auto found = std::ranges::find(channels, seam.id, &channel_pose::id);
+						if(found == channels.end())
+							continue;
+						if(on_wrap)
+							found->local = seam.end_local;
+						else if(w > 0.0f)
+							for(int r = 0; r < 3; ++r)
+								for(int k = 0; k < 4; ++k)
+									found->local.m[r][k] += (seam.end_local.m[r][k] - seam.start_local.m[r][k]) * w;
+					}
+				}
+			}
+		}
 		std::vector<posed_channel> result(channels.size());
 		std::vector<std::uint8_t> visited(channels.size());
 		// Our smoothing, only AFTER a switch (a loop's restart or a state change, set by the engine):

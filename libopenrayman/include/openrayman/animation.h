@@ -155,4 +155,19 @@ namespace openrayman
 	// smooth sub-frame playback of continuous loops, this prevents freezing on frame N - 1 for a
 	// full animation frame before snapping to frame 0.
 	std::vector<channel_pose> pose(const animation_bank& bank, std::size_t animation_index, double frame, double seam = 0, bool wrap_last = false);
+
+	// One channel of a looping animation whose final frame jumps sharply back to frame 0 in
+	// local space (for example a 2-keyframe scale_axes drift such as Rayman's Learn_31 vine-hang
+	// head, channel 8 of animation 30).
+	struct loop_channel_seam
+	{
+		std::int16_t id = 0;
+		affine start_local; // local transform at frame 0
+		affine end_local;   // local transform at frame N - 1
+	};
+
+	// Finds channels of `animation_index` whose local transform at frame N - 1 jumps to frame 0
+	// by far more than their adjacent single-frame step (capped to small seams <= 15 deg / 0.25
+	// units so intended cuts are left alone). Returns empty for animations with <= 2 frames.
+	std::vector<loop_channel_seam> animation_loop_seams(const animation_bank& bank, std::size_t animation_index);
 }

@@ -515,4 +515,60 @@ namespace openrayman
 		}
 		return result;
 	}
+
+	std::vector<loop_channel_seam> animation_loop_seams(const animation_bank& bank, std::size_t animation_index)
+	{
+		if(animation_index >= bank.animations.size())
+			return {};
+		const std::uint16_t frames = bank.animations[animation_index].frames;
+		if(frames <= 2)
+			return {};
+
+		auto max_axis_deg = [](const affine& a, const affine& b) {
+			double best = 0.0;
+			for(int col = 0; col < 3; ++col)
+			{
+				double ax = a.m[0][col], ay = a.m[1][col], az = a.m[2][col];
+				double bx = b.m[0][col], by = b.m[1][col], bz = b.m[2][col];
+				const double la = std::sqrt(ax * ax + ay * ay + az * az);
+				const double lb = std::sqrt(bx * bx + by * by + bz * bz);
+				if(la < 1e-6 || lb < 1e-6)
+					continue;
+				ax /= la; ay /= la; az /= la;
+				bx /= lb; by /= lb; bz /= lb;
+				const double cx = ay * bz - az * by;
+				const double cy = az * bx - ax * bz;
+				const double cz = ax * by - ay * bx;
+				const double angle = std::atan2(std::sqrt(cx * cx + cy * cy + cz * cz), ax * bx + ay * by + az * bz) * 57.295779513;
+				best = std::max(best, angle);
+			}
+			return best;
+		};
+		auto pos_dist = [](const affine& a, const affine& b) {
+			const double dx = double(a.m[0][3]) - double(b.m[0][3]);
+			const double dy = double(a.m[1][3]) - double(b.m[1][3]);
+			const double dz = double(a.m[2][3]) - double(b.m[2][3]);
+			return std::sqrt(dx * dx + dy * dy + dz * dz);
+		};
+
+		const auto p0 = pose(bank, animation_index, 0.0);
+		const auto p1 = pose(bank, animation_index, 1.0);
+		const auto pm2 = pose(bank, animation_index, double(frames - 2));
+		const auto pm1 = pose(bank, animation_index, double(frames - 1));
+		std::vector<loop_channel_seam> seams;
+		for(std::size_t c = 0; c < p0.size() && c < p1.size() && c < pm2.size() && c < pm1.size(); ++c)
+		{
+			if(p0[c].parent != pm1[c].parent)
+				continue;
+			const double rot_seam = max_axis_deg(pm1[c].local, p0[c].local);
+			const double rot_step = std::max(max_axis_deg(pm2[c].local, pm1[c].local), max_axis_deg(p0[c].local, p1[c].local));
+			const double pos_seam = pos_dist(pm1[c].local, p0[c].local);
+			const double pos_step = std::max(pos_dist(pm2[c].local, pm1[c].local), pos_dist(p0[c].local, p1[c].local));
+			const bool rot_jump = rot_seam > 3.0 * rot_step + 0.5 && rot_seam <= 15.0;
+			const bool pos_jump = pos_seam > 3.0 * pos_step + 0.005 && pos_seam <= 0.25;
+			if(rot_jump || pos_jump)
+				seams.push_back({ p0[c].id, p0[c].local, pm1[c].local });
+		}
+		return seams;
+	}
 }

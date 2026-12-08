@@ -323,46 +323,114 @@ TEST_CASE("Learn_31 vine hang animation 30 wraps smoothly across sub-tick draws 
 		REQUIRE(bank.animations[30].frames == 46);
 		CHECK(continuous_loop_animation(bank, 30));
 
+		// Animation 30's head (ch 8) and right hand (ch 3) have authored 2-keyframe scale_axes
+		// drift across frames 0..45 that must be closed per-channel without stalling the body.
+		const auto seams = openrayman::animation_loop_seams(bank, 30);
+		CHECK(seams.size() == 2);
+		CHECK(std::ranges::any_of(seams, [](const auto& s) { return s.id == 8; }));
+		CHECK(std::ranges::any_of(seams, [](const auto& s) { return s.id == 3; }));
+
+		auto max_axis_deg = [](const affine& a, const affine& b) {
+			double best = 0.0;
+			for(int col = 0; col < 3; ++col)
+			{
+				double ax = a.m[0][col], ay = a.m[1][col], az = a.m[2][col];
+				double bx = b.m[0][col], by = b.m[1][col], bz = b.m[2][col];
+				const double la = std::sqrt(ax * ax + ay * ay + az * az);
+				const double lb = std::sqrt(bx * bx + by * by + bz * bz);
+				ax /= la; ay /= la; az /= la;
+				bx /= lb; by /= lb; bz /= lb;
+				const double cx = ay * bz - az * by;
+				const double cy = az * bx - ax * bz;
+				const double cz = ax * by - ay * bx;
+				const double angle = std::atan2(std::sqrt(cx * cx + cy * cy + cz * cz), ax * bx + ay * by + az * bz) * 57.295779513;
+				best = std::max(best, angle);
+			}
+			return best;
+		};
+
 		// Simulate Rayman's vine-hang state (state 32: anim 30, 46 frames, 40 fps, self-looping)
-		// across a full loop at 60 Hz with 5 sub-tick draws per tick (~300 Hz).
+		// across two full loops at 60 Hz with 5 sub-tick draws per tick (~300 Hz), mirroring
+		// main.cc's loop_watch + pose_channels path.
 		test_anim_memory mem(46, 40, true);
 		openrayman::actor_set::entry actor;
 		actor.animation = std::uint16_t(30);
 		actor.loops = true;
+		actor.loop_seams = seams;
+		bool looped = false;
 		std::optional<double> prev_frame;
 		std::vector<openrayman::posed_channel> prev_pose;
 		int boundary_draws = 0;
+		double mid_head_rot = 0.0, loop_head_rot = 0.0;
+		double mid_ear4_rot = 0.0, loop_ear4_rot = 0.0;
+		double mid_ear5_rot = 0.0, loop_ear5_rot = 0.0;
+		double mid_ear4_pos = 0.0, loop_ear4_pos = 0.0;
 		constexpr std::uint32_t tick_ms[3] = { 16, 17, 17 };
-		for(int tick = 0; tick < 85; ++tick)
+		for(int tick = 0; tick < 160; ++tick)
 		{
 			play_animation(mem.live, mem.data, tick_ms[tick % 3]);
 			for(int sub = 0; sub < 5; ++sub)
 			{
 				const double clock = (double(sub) + 0.5) / 5.0 / 60.0;
 				const auto s = smooth_actor_frame(mem.live, mem.data, bank, 30, true, clock, prev_frame);
+				if(prev_frame && s.frame + 23.0 < *prev_frame)
+					looped = true;
 				actor.wrap_last_frame = s.wrap_last_frame;
+				actor.close_loop_seams = looped;
 				const auto posed = openrayman::pose_channels(actor, bank, s.frame);
-				if(!prev_pose.empty() && prev_frame && (*prev_frame >= 44.5 || s.frame <= 1.0))
+				if(!prev_pose.empty() && prev_frame)
 				{
-					float max_move = 0.0f;
-					for(std::size_t c = 0; c < posed.size() && c < prev_pose.size(); ++c)
+					const bool at_boundary = (*prev_frame >= 44.5 || s.frame <= 1.0);
+					const double r8 = max_axis_deg(prev_pose[8].world, posed[8].world);
+					const double r4 = max_axis_deg(prev_pose[4].world, posed[4].world);
+					const double r5 = max_axis_deg(prev_pose[5].world, posed[5].world);
+					const double dx4 = posed[4].world.m[0][3] - prev_pose[4].world.m[0][3];
+					const double dy4 = posed[4].world.m[1][3] - prev_pose[4].world.m[1][3];
+					const double dz4 = posed[4].world.m[2][3] - prev_pose[4].world.m[2][3];
+					const double p4 = std::sqrt(dx4 * dx4 + dy4 * dy4 + dz4 * dz4);
+					if(at_boundary)
 					{
-						const float dx = posed[c].world.m[0][3] - prev_pose[c].world.m[0][3];
-						const float dy = posed[c].world.m[1][3] - prev_pose[c].world.m[1][3];
-						const float dz = posed[c].world.m[2][3] - prev_pose[c].world.m[2][3];
-						max_move = std::max(max_move, std::sqrt(dx * dx + dy * dy + dz * dz));
+						loop_head_rot = std::max(loop_head_rot, r8);
+						loop_ear4_rot = std::max(loop_ear4_rot, r4);
+						loop_ear5_rot = std::max(loop_ear5_rot, r5);
+						loop_ear4_pos = std::max(loop_ear4_pos, p4);
+
+						float max_move = 0.0f;
+						for(std::size_t c = 0; c < posed.size() && c < prev_pose.size(); ++c)
+						{
+							const float dx = posed[c].world.m[0][3] - prev_pose[c].world.m[0][3];
+							const float dy = posed[c].world.m[1][3] - prev_pose[c].world.m[1][3];
+							const float dz = posed[c].world.m[2][3] - prev_pose[c].world.m[2][3];
+							max_move = std::max(max_move, std::sqrt(dx * dx + dy * dy + dz * dz));
+						}
+						// Before #214's wrap_last fix, draws in [45, 46) froze at max_move == 0 for ~25 ms
+						// and then teleported 0.0239 units on the first draw after 0.
+						CHECK(max_move > 0.0005f);
+						CHECK(max_move < 0.006f);
+						boundary_draws++;
 					}
-					// Before #214's wrap_last fix, draws in [45, 46) froze at max_move == 0 for ~25 ms
-					// and then teleported 0.0239 units on the first draw after 0.
-					CHECK(max_move > 0.0005f);
-					CHECK(max_move < 0.006f);
-					boundary_draws++;
+					else if(s.frame >= 2.0 && s.frame <= 44.0)
+					{
+						mid_head_rot = std::max(mid_head_rot, r8);
+						mid_ear4_rot = std::max(mid_ear4_rot, r4);
+						mid_ear5_rot = std::max(mid_ear5_rot, r5);
+						mid_ear4_pos = std::max(mid_ear4_pos, p4);
+					}
 				}
 				prev_frame = s.frame;
 				prev_pose = posed;
 			}
 		}
-		CHECK(boundary_draws >= 18);
+		CHECK(looped);
+		CHECK(boundary_draws >= 36);
+		// The head's (and ears') per-draw rotation at the loop must be no bigger than mid-animation,
+		// and the ears' per-draw translation stays small (before #214's per-channel seam closure,
+		// ch 8 jumped ~0.35 deg/draw and ch 4/5 jumped ~0.0035 u/draw across [45, 46)).
+		CHECK(mid_head_rot > 0.03);
+		CHECK(loop_head_rot <= mid_head_rot);
+		CHECK(loop_ear4_rot <= mid_ear4_rot);
+		CHECK(loop_ear5_rot <= mid_ear5_rot);
+		CHECK(loop_ear4_pos < 0.001);
 	}
 
 	// Regression guard: Jail_20's one-shot landing on a self-looping state (anim 412, card #97)
