@@ -4,8 +4,10 @@ OpenRayman aims to play like Rayman 2, but where the original shows a limit of 1
 glitch, we may do better. Every such change is listed here, so it's always clear what is the game
 and what is ours. When reporting a difference from the game, check this list first.
 
-Some changes are switches (L for the lighting); a "faithful mode" that turns all of them off may
-come later.
+Options -> Graphics -> **Visual improvements** turns off every graphical change in the table under
+"Visual improvements" below in one go. A few other changes have their own switch in Options (cutscene
+skip, rumble). The rest are fixes and conveniences that stay on: menu and save additions such as
+Continue, and pad controls such as A on the score screen.
 
 ## Graphics
 
