@@ -66,7 +66,7 @@ with **Options → Graphics → Visual improvements**. A few highlights:
 - Gamepad rumble on hits, freed cages, explosions, landings and key cutscene moments.
 - Cutscenes can be skipped (hold Enter), and loading screens fade in and out.
 - Soft leaf edges, no shadow limit, far backdrops in cutscenes, flowing water and liquids, glowing
-  lanterns, round tar falls in Learn_60.
+  lanterns, rippling tar lakes.
 - Fixes for glitches the original has: stray frames before a cutscene cut, black squares on some
   textures, snapping animation loops.
 
