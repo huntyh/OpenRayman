@@ -4197,7 +4197,8 @@ namespace openrayman::game
 					continue;
 				std::uint32_t other_set = collision_set(c.vm, other);
 				std::uint32_t other_standard = actor_part(c.vm, other, actor_field::standard_game);
-				if(!other_set || !other_standard)
+				// 0x40CD30, 0x40CFA0: only active in-world actors (standard game +0x29 bit 2) participate.
+				if(!other_set || !other_standard || !m.contains(other_standard + 0x29) || !(m.u8(other_standard + 0x29) & 4))
 					continue;
 				// 0x40CD30, 0x4179B0: two filters that keep each other out (custom bit 0x8 on one side,
 				// collision set +0x42 bit 0x40 on the other).

@@ -107,8 +107,18 @@ where the pool's capacity comes from (we use Learn_10's 40).
 
 The procedure 22 query (0x4837A0, 0x40CCA0 and 0x40CD30) compares a kind-2 zone
 (collision set +0x04, modes at +0x34) against other actors' kind-2 zones, with a
-material flag mask and the source/target exclusion flags. Sphere and box entries
-participate. OpenRayman tests all actors rather than sector lists, checks mode 0 against the selected group, and omits box-box and part geometry tests.
+material flag mask and the source/target exclusion flags. Both 0x40CD30 (at
+0x40CD98 and 0x40CE72) and 0x40CFA0 require standard game +0x29 bit 2 (`0x04`,
+in-world/active) on every candidate actor. Deactivated actors (such as Ski_10
+node 18, the rideable Sam snake, switched off by node 50 via procedure 85 /
+0x4061B0 with +0x29 = `0x08`) therefore do not intercept shots in flight, even
+though function 113 (0x476300) checks only bit 0 (`& 1 == 0`) and can still
+home toward them. Sphere and box entries participate. OpenRayman tests all
+actors rather than sector lists, checks mode 0 against the selected group, and
+omits box-box and part geometry tests. (In-world gate verified from own reading
+of the installed GOG `Rayman2.exe` disassembly at 0x40CD98/0x40CE72 and Ghidra
+decompile of 0x40CD30, 0x40CFA0, 0x4061B0 and 0x476300, plus Ski_10 level data
+and F10 recording `rec_20261207_153321`; card #236.)
 
 The shot template's kind-2 collection selects a group containing zone 0 in both of its states.
 Selecting that group on creation and state changes enables the zone when its 2-bit state is 0

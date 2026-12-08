@@ -8245,3 +8245,147 @@ TEST_CASE("real data: Bast_20 piranha makes a circular ripple ring on both take-
 	CHECK(takeoff_rings == takeoffs);
 	CHECK(landing_rings == landings);
 }
+
+TEST_CASE("procedure 22 skips actors without the in-world flag")
+{
+	handler_fixture f;
+	auto make_sphere_zone = [&]() {
+		auto zone = f.m.allocate(0x30), vertices = f.m.allocate(12), kinds = f.m.allocate(2), elements = f.m.allocate(4);
+		auto element = f.m.allocate(8), sphere = f.m.allocate(12), material = f.m.allocate(16), collide = f.m.allocate(4);
+		f.m.write(zone, vertices); f.m.write(zone + 0x10, kinds); f.m.write(zone + 0x14, elements);
+		f.m.write<std::uint16_t>(zone + 0x2E, 1); f.m.write<std::uint16_t>(kinds, 7);
+		f.m.write(elements, element); f.m.write(element, sphere); f.m.write<std::uint16_t>(element + 4, 1);
+		f.m.write<float>(sphere, 1.0f); f.m.write(sphere + 4, material); f.m.write(material + 0xC, collide);
+		f.m.write<std::uint16_t>(collide + 2, 1);
+		return zone;
+	};
+	auto zone = make_sphere_zone();
+	auto head = f.m.allocate(12), link = f.m.allocate(8);
+	f.m.write(f.collision + 4, head); f.m.write(head, link); f.m.write<std::uint32_t>(head + 8, 1);
+	f.m.write(link + 4, zone); f.m.write<std::uint32_t>(f.collision + 0x34, 1);
+
+	auto make_target = [&](std::uint8_t flags) {
+		auto so = f.m.allocate(0x48), actor = f.m.allocate(0x38), standard = f.m.allocate(0x34), transform = f.m.allocate(0x58);
+		f.m.write<std::uint32_t>(so, 2); f.m.write(so + 4, actor); f.m.write(so + 0x24, transform);
+		f.m.write(actor + 4, standard); f.m.write(actor + 0x14, f.collision);
+		f.m.write<std::uint8_t>(standard + 0x29, flags);
+		affine identity; game::set_global_placement(f.m, so, identity);
+		return std::pair{ so, standard };
+	};
+	auto self_transform = f.m.allocate(0x58);
+	f.m.write(f.so + 0x24, self_transform);
+	affine identity; game::set_global_placement(f.m, f.so, identity);
+	auto [inactive_so, inactive_std] = make_target(0x08); // deactivated via procedure 85 (bit 2 clear)
+	auto [active_so, active_std] = make_target(0x0E);     // active in-world (bit 2 set)
+	f.vm.set_actors({ f.so, inactive_so, active_so });
+
+	auto list = f.m.allocate(4 + 4 * 4);
+	f.m.write<std::uint8_t>(list + 1, 4); // capacity
+	auto query = [&]() {
+		f.procedure(22, { f.integer(std::int32_t(list)), f.integer(1), f.integer(1) });
+		return f.m.u8(list);
+	};
+	CHECK(query() == 1);
+	CHECK(f.m.u32(list + 4) == active_so);
+
+	// Activating the first target (setting standard +0x29 bit 2) admits it.
+	f.m.write<std::uint8_t>(inactive_std + 0x29, 0x0E);
+	CHECK(query() == 2);
+	CHECK(f.m.u32(list + 4) == inactive_so);
+	CHECK(f.m.u32(list + 8) == active_so);
+
+	// Deactivating the second target excludes it.
+	f.m.write<std::uint8_t>(active_std + 0x29, 0x08);
+	CHECK(query() == 1);
+	CHECK(f.m.u32(list + 4) == inactive_so);
+}
+
+TEST_CASE("real data: shots from multiple dock angles break Ski_10's Sam cage")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Ski_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	// Five positions spanning the wooden dock (including the recording's spots) facing cage node 6.
+	struct vantage { const char* name; vec3 pos; };
+	constexpr vantage vantages[] = {
+		{ "front (recording)",     {  7.16f, -21.56f, -27.75f } },
+		{ "right (recording)",     {  8.85f, -19.77f, -27.75f } },
+		{ "left (recording)",      {  4.22f, -22.88f, -27.75f } },
+		{ "far left dock edge",    {  2.60f, -24.80f, -27.75f } },
+		{ "far right dock",        { 12.00f, -17.50f, -27.75f } },
+	};
+	constexpr vec3 cage_pos{ 8.71f, -32.06f, -27.03f };
+
+	for(const vantage& v : vantages)
+	{
+		CAPTURE(v.name);
+		game::live_memory m(files.memory);
+		const std::uint32_t rayman = header.placements.at(0).super_object.address();
+		game::interpreter vm(m, rayman);
+		game::register_handlers(vm);
+		game::register_dialog_handlers(vm);
+		game::set_dialog_resolver(vm, files);
+		vm.set_world(world);
+		vm.set_animations(&bank);
+		game::install_level_events(m, bank);
+		std::vector<std::uint32_t> actors;
+		for(const scene_node& n : tree.nodes())
+			if(n.type == super_object_type::actor)
+				actors.push_back(n.at.address());
+		vm.set_actors(actors);
+		for(const actor_set::entry& e : initial_actors.actors)
+			game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+		game::input keys(m, actions);
+		const std::uint32_t cage_so = tree.node(6).at.address(), cage = vm.actor_of(cage_so);
+		const std::uint32_t cage_standard = m.u32(cage + 4), cage_data = m.u32(cage);
+		const std::uint32_t snake_so = tree.node(18).at.address(), snake = vm.actor_of(snake_so);
+		const std::uint32_t snake_standard = m.u32(snake + 4), snake_set = m.u32(snake + 0x14);
+		const float yaw = std::atan2(cage_pos[1] - v.pos[1], cage_pos[0] - v.pos[0]);
+		const float c = std::cos(yaw), s = std::sin(yaw);
+
+		std::uint32_t waiting_state = 0;
+		bool damaged = false, broken = false, snake_hit = false;
+		std::size_t errors = 0;
+		for(int tick = 0; tick < 400; ++tick)
+		{
+			if(tick == 240)
+			{
+				// Actor front is -Y, so facing yaw has Y = (-cos, -sin, 0), X = (-sin, cos, 0).
+				game::write_transform(m, rayman, { v.pos[0], v.pos[1], v.pos[2] }, { -s, c, 0, -c, -s, 0, 0, 0, 1 });
+				waiting_state = m.u32(cage_data + 4);
+				// Node 50 switched off the rideable Sam snake (node 18) via procedure 85.
+				CHECK((m.u8(snake_standard + 0x29) & 4) == 0);
+				CHECK(m.u8(cage_standard + 0x21) == 2);
+			}
+			keys.set_key(0x39, (tick >= 280 && tick < 285) || (tick >= 340 && tick < 345)); // two Space shots
+			keys.step();
+			vm.update_activation(actors);
+			game::step(vm, actors, [&](std::uint32_t, const std::exception& e) {
+				if(errors++ == 0) MESSAGE(e.what());
+			});
+			// Headless test: keep cage in view by clearing fresh-wake bit 0x800.
+			m.write<std::uint32_t>(cage_standard + 0x24, m.u32(cage_standard + 0x24) & ~0x800u);
+			if(tick > 240)
+			{
+				if(m.u8(snake_set + 0x65) != 0) snake_hit = true;
+				const std::uint8_t hp = m.u8(cage_standard + 0x21);
+				if(hp == 1) damaged = true;
+				if(hp == 0 && m.u32(cage_data + 4) != waiting_state) broken = true;
+			}
+		}
+		CHECK(errors == 0);
+		CHECK_FALSE(snake_hit);
+		CHECK(damaged);
+		CHECK(broken);
+	}
+}
