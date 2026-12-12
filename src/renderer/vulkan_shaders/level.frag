@@ -274,7 +274,7 @@ void main()
 		// drifts instead of lying still: a slow drift (u_well.zw), a larger, slower cousin of the
 		// Hall of Doors lake's ripple bending it, and a faint glow that swells and fades.
 		vec2 luv = uv + u_uv_offset + u_well.zw;
-		vec2 p = luv * 6.2831853;
+		vec2 p = u_well.y > 0.0 ? v_world_position.xy * (6.2831853 / 8.0) : luv * 6.2831853; // gentle water: world-space phase, so neighbouring pieces and layers match
 		float t = u_lake.y;
 		vec2 bend = vec2(sin(dot(p, vec2(2.0, 1.0)) + t * 0.6) + 0.5 * sin(dot(p, vec2(-1.0, 3.0)) + t * 0.9),
 			sin(dot(p, vec2(-3.0, 1.0)) + t * 0.5) + 0.5 * sin(dot(p, vec2(1.0, -2.0)) + t * 0.8)) * 0.02 * (u_well.y > 0.0 ? u_well.y : 1.0);

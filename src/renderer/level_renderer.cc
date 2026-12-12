@@ -688,7 +688,8 @@ namespace openrayman
 					// hiding textures at the user's spot, 2026-12-12), which sloshes like 5 but gently: the
 					// lily pads on it stay put, so a strong bend would make them look stuck. Not foret_eau:
 					// that is the pause swirl's texture, and the slosh broke the swirl (user, 2026-12-12).
-					: *star_name == "textures_marais\\lentille+trsp03_tx.tga" ? 8 : 0;
+					// Its opaque base under the see-through patches, marais_lentille02, moves the same way.
+					: *star_name == "textures_marais\\lentille+trsp03_tx.tga" || *star_name == "textures_marais\\marais_lentille02_txy.tga" ? 8 : 0;
 				gpu_texture texture{ m_white, blend::none };
 				int animation = -1;
 				std::array<float, 2> scroll{};
@@ -1575,8 +1576,11 @@ namespace openrayman
 				{
 					// The green liquid drifts slowly one way while its ripples slosh (shader, u_well.x 5); the
 					// forest water (8) does the same at 0.4 strength (u_well.y; 0 means full).
-					const double strength = b.well == 8 ? 0.4 : 1.0;
-					m_device.set_level_well({5.0f, b.well == 8 ? 0.4f : 0.0f, float(std::fmod(m_time * 0.006 * strength, 1000.0)), float(std::fmod(m_time * 0.004 * strength, 1000.0))});
+					// Ski_10's duckweed water (8) is two layers on many differently mapped pieces: no drift (it
+					// pushed neighbouring pieces apart into visible lines), a world-space bend so pieces and
+					// layers move together, at 0.25 strength (user, 2026-12-12).
+					const bool gentle = b.well == 8;
+					m_device.set_level_well({5.0f, gentle ? 0.25f : 0.0f, gentle ? 0.0f : float(std::fmod(m_time * 0.006, 1000.0)), gentle ? 0.0f : float(std::fmod(m_time * 0.004, 1000.0))});
 					m_device.set_level_lake({0.0f, float(std::fmod(m_time, 6283.1853))});
 				}
 				else if(m_well && b.well == 1)
