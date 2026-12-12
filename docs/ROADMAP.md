@@ -364,7 +364,7 @@ Everything the PC game has, working before we port it anywhere.
   uneven tar lake ripple rings (a 3D fall column was tried and dropped, `35dc05e`), fading green
   mist, lantern halos and laser floor/wall glow (#221, `9009680`,
   `b61d8d5`, `07b46c5`, `820b9ce`, `1b5c527`, `9a525d4`); Learn_30's bellows pleats stay tucked
-  under the top plate (`2de6849`); forest water sloshes gently (`b83ffd6`); jumping piranhas keep
+  under the top plate (`2de6849`); Ski_10's duckweed water sloshes gently (`f2bfd20`); jumping piranhas keep
   their splash rings (`e7b7ae2`)
 - Menus, saves and gamepad polish: a plain start opens the main menu (`ba441cf`); a plain
   `--level Learn_10` starts as a first visit so exiting records counters (#122, `3c62162`); save

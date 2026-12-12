@@ -684,11 +684,11 @@ namespace openrayman
 					: *star_name == "textures_piratebastion\\pirates_lampe01.tga" ? 6
 					// 7: the Fix tower lasers' beam texture, whose flat glow on the floor we soften (m_soft_beams).
 					: *star_name == "effets_speciaux\\faisc2_tourelle_txy_adnzw.tga" || *star_name == "effets_speciaux\\faisc2_tourelle_bleu_txy_ad.tga" ? 7
-					// 8: the forest water (Ski_10 and others), which sloshes like 5 but gently: the lily pads
-					// on it stay put, so a strong bend would make them look stuck (user, 2026-12-07).
-					// Ski_10's swamp water itself is the see-through duckweed texture lentille+trsp03
-					// (found by hiding textures at the user's spot, 2026-12-12).
-					: *star_name == "textures_foret\\foret_eau_anu_nzwtxy.tga" || *star_name == "textures_marais\\lentille+trsp03_tx.tga" ? 8 : 0;
+					// 8: Ski_10's swamp water, the see-through duckweed texture lentille+trsp03 (found by
+					// hiding textures at the user's spot, 2026-12-12), which sloshes like 5 but gently: the
+					// lily pads on it stay put, so a strong bend would make them look stuck. Not foret_eau:
+					// that is the pause swirl's texture, and the slosh broke the swirl (user, 2026-12-12).
+					: *star_name == "textures_marais\\lentille+trsp03_tx.tga" ? 8 : 0;
 				gpu_texture texture{ m_white, blend::none };
 				int animation = -1;
 				std::array<float, 2> scroll{};
