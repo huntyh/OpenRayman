@@ -236,7 +236,7 @@ alongside it, the menu and the pirate ship's two intro levels first.
   Options -> Game -> Rumble on/off and strength, default on at 50%, five languages, saved in
   `openrayman.cfg` (`fcfef0c`, `6ecaa26`, `b143f86`, `af24c39`, `290addd`, `1129304`, `6608c54`,
   `b8272a2`, `7ff208e`, `37a38fd`). F10 recordings log every pulse in `sounds.txt`.
-- ✅ **Camera, slopes, climbing and combat polish** (2026-11-26 to 2026-12-07): exe camera orbit
+- ✅ **Camera, slopes, climbing and combat polish** (2026-11-26 to 2026-12-08): exe camera orbit
   search, obstacle transitions, dynamic occluders, cutscene mode 4 and review fixes (#13, #14,
   `ce14081`, `3a115ac`), stairs cutscene camera (#215, `a6a1326`); slope slide gravity fix (#1,
   `f84e831`); purple Lum swing (#217, `3f333b4`); laser doors shove Rayman back (#222, `1a66055`,
@@ -244,7 +244,8 @@ alongside it, the menu and the pirate ship's two intro levels first.
   carry face normals (#208, `feb7dc8`, `bbd4996`); climbable faces on actors (`b614b4c`) and
   facing-only vine grabs (`89104a7`, `4a9fed1`); Bast_22 Ly cutscene wake region (#213, `64770e2`)
   and cutscene stand-ins appearing with the cut (`4ea29b5`); Learn_31 piranha floating (`9533593`);
-  generated actors inherit their family's bounding sphere (`8115298`).
+  generated actors inherit their family's bounding sphere (`8115298`); procedure 22 (touching
+  actors) skips deactivated actors, so Ski_10's cage shots pass the hidden snake (#236, `ba5aed6`).
 - ✅ **Script handler names and variables**: original handler names from Rayman 3's debug info
   confirmed against the exe (#211, `c5b39ba`, `6b55795`, `bb61c8e`), and the shared-buffer
   variable fallback verified by live read (#202, `a8c302f`).
@@ -355,11 +356,16 @@ Everything the PC game has, working before we port it anywhere.
   cut-outs, Options -> Graphics -> Antialiasing, default 2x (`e966ee5`, `d2181b8`, user,
   2026-11-25)
 - Smooth motion and visual improvements: actors and the camera interpolate between 60 Hz ticks
-  (#214, `5db1f49`, `466bccf`); Hall of Doors star lake twinkles without a checkerboard (#206,
+  (#214, `5db1f49`, `466bccf`), and continuous loops interpolate across their final wrap and close
+  per-channel local seams, so the Learn_31 vine-hang head no longer snaps (#214, `e3ac606`,
+  `b845a33`); Hall of Doors star lake twinkles without a checkerboard (#206,
   `8532be0`, `fd1697c`, `6d0a669`); wading foot rings (#53, `3e80e4d`, `331e8f3`, `092f0a7`);
   Ly's cage electric arcs (#220, `b3fbd2e`..`9dcd45f`); sloshing green liquid and swamp water,
-  round tar columns, fading green mist, lantern halos and laser floor/wall glow (#221, `9009680`,
-  `b61d8d5`, `07b46c5`, `820b9ce`, `1b5c527`, `9a525d4`)
+  uneven tar lake ripple rings (a 3D fall column was tried and dropped, `35dc05e`), fading green
+  mist, lantern halos and laser floor/wall glow (#221, `9009680`,
+  `b61d8d5`, `07b46c5`, `820b9ce`, `1b5c527`, `9a525d4`); Learn_30's bellows pleats stay tucked
+  under the top plate (`2de6849`); forest water sloshes gently (`b83ffd6`); jumping piranhas keep
+  their splash rings (`e7b7ae2`)
 - Menus, saves and gamepad polish: a plain start opens the main menu (`ba441cf`); a plain
   `--level Learn_10` starts as a first visit so exiting records counters (#122, `3c62162`); save
   names up to 12 characters with accents (#210, `748511d`, `bda9f9d`); saves ordered newest-first
@@ -370,6 +376,10 @@ Everything the PC game has, working before we port it anywhere.
   page turns (`65310f7`, `51c32cb`); Hall shows door counts on arrival and carries cage counters
   across levels (`14525a9`, `29b4de9`); hang watchdog `hangs.txt` (`0ec234e`); parallel ctest per
   test file (`224a29e`)
+- Device glyphs and menu Continue (2026-12-07): highlighted control words in all five languages
+  render as the active device's glyphs, keyboard keycaps and pad Select for F1 included (#224,
+  `e3f8921`..`f66d307`); a localized Continue entry at the top of the main menu loads the newest
+  save (#147, `75c4768`); pad A continues Raycap's score screen (`793fb76`)
 
 **Open**, in the order the user set (2026-11-02):
 
@@ -413,8 +423,7 @@ Vikunja is the source of truth for the open work; the card numbers point to the 
 - Smoother cut-out textures (#52): colour-keyed and alpha-tested textures have jagged, "cut out
   with scissors" edges (Globox's eyes); smoothing their edges, as we did for the leaves in 2c.
   The menu's foliage has the same kind of edge (#60)
-- Ultrawide (21:9 and beyond, #94), and a Continue entry that loads the latest save (#147; longer
-  save names up to 12 characters landed in `748511d`, #210)
+- Ultrawide (21:9 and beyond, #94)
 - An optional modern free camera for the right stick, and handling what the guided camera hides (#22)
 - On Linux with AMD Vega cards, black bars sweep over far-away textures (gone up close) (#151)
 - Gyro fun: tilting the controller sways the menu butterfly and the pause menu's big Lum (#145)
