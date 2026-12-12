@@ -377,6 +377,32 @@ namespace openrayman
 		return &*it->second;
 	}
 
+	void dialog_renderer::preload_device_glyphs()
+	{
+		// glyph_device has no count sentinel, so the devices are listed here. Icons that belong to
+		// the keyboard (and the keyboard asked for a pad icon) are folded onto another device by
+		// device_glyph_for, so repeats simply hit the cache. Missing files are cached as empty.
+		static constexpr game::glyph_device devices[] = {
+			game::glyph_device::keyboard,
+			game::glyph_device::xbox,
+			game::glyph_device::playstation,
+			game::glyph_device::nintendo_switch,
+			game::glyph_device::steam_deck,
+		};
+		const std::uint64_t start = SDL_GetTicksNS();
+		int loaded = 0;
+		for(const auto device : devices)
+			for(int i = 0; i < int(game::glyph_icon::count); ++i)
+				if(device_glyph_for(device, static_cast<game::glyph_icon>(i)))
+					++loaded;
+		// One texture per distinct (device, icon) pair actually found on disk.
+		const int textures = int(std::ranges::count_if(m_device_glyphs, [](const auto& entry)
+			{ return entry.second && entry.second->texture; }));
+		SDL_Log("Device glyphs preloaded: %d of %d device/icon slots, %d textures, %llu ms",
+			loaded, int(std::size(devices)) * int(game::glyph_icon::count), textures,
+			static_cast<unsigned long long>((SDL_GetTicksNS() - start) / 1000000ull));
+	}
+
 	void dialog_renderer::draw(std::span<const game::dialog_text> dialogs,
 		std::span<const game::particles::screen_rectangle> boxes,
 		std::span<const game::particles::screen_image> images,

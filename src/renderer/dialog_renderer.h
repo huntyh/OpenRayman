@@ -31,6 +31,10 @@ namespace openrayman
 		~dialog_renderer();
 		dialog_renderer(const dialog_renderer&) = delete;
 		dialog_renderer& operator=(const dialog_renderer&) = delete;
+		// Loads every device glyph (all devices x all icons) now instead of while a dialog is on
+		// screen, so no PNG decoding or texture creation happens during gameplay. Missing assets are
+		// cached as empty, exactly like the lazy path.
+		void preload_device_glyphs();
 		void draw(std::span<const game::dialog_text> dialogs,
 			std::span<const game::particles::screen_rectangle> boxes,
 			std::span<const game::particles::screen_image> images,

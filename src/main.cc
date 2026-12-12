@@ -3595,6 +3595,9 @@ namespace
 			a.screen_font_actor = game::screen_slot_font_actor(files);
 			a.dialog_memory = std::make_unique<memory_image>(std::move(files.memory));
 			a.dialog_overlay = std::make_unique<dialog_renderer>(*a.dialog_memory, a.archives, *a.device);
+			// Every controller glyph is loaded with the level, on this thread with the render
+			// context current, so the first dialog of a game needs no PNG work (card: glyph stutter).
+			a.dialog_overlay->preload_device_glyphs();
 			SDL_Log("%s: %zu meshes, %zu triangles, %zu textures (%zu missing), %llu ms", levels[index].c_str(),
 				a.level_stats.meshes, a.level_stats.triangles, a.level_stats.textures, a.level_stats.missing_textures,
 				static_cast<unsigned long long>(SDL_GetTicks() - start));
