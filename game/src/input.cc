@@ -247,6 +247,8 @@ namespace openrayman::game
 			m_analog_action = 0;
 			for(const auto& extra : m_extra)
 				down = down || (extra.action == i && m_pad_now[extra.pad][extra.button]);
+			for(const auto& extra : m_extra_keys)
+				down = down || (extra.action == i && m_now[extra.scan_code]);
 			std::int32_t counter = m_memory.read<std::int32_t>(a + input_action::counter);
 			if(down && counter > 0)
 				counter = counter == std::numeric_limits<std::int32_t>::max() ? counter : counter + 1;
@@ -265,5 +267,12 @@ namespace openrayman::game
 		std::erase_if(m_extra, [&](const extra_button& e) { return e.action == index && e.pad == pad && e.button == button; });
 		if(on && pad < pad_count && button < pad_button_count)
 			m_extra.push_back({ index, pad, button });
+	}
+
+	void input::set_extra_key(std::size_t index, std::uint8_t scan_code, bool on)
+	{
+		std::erase_if(m_extra_keys, [&](const extra_key& e) { return e.action == index && e.scan_code == scan_code; });
+		if(on)
+			m_extra_keys.push_back({ index, scan_code });
 	}
 }

@@ -30,7 +30,7 @@ namespace openrayman::game
 		camera_left,   // Q (A in French)
 		camera_right,  // W (Z in French)
 		camera_look,   // Num0 (LB + RB together)
-		camera_end,    // End / Ende / fine (keyboard keycap; text on pad)
+		camera_end,    // End / Ende / fine (End + E on keyboard; Right Stick click on pad)
 		j_action,      // J
 		help,          // F1 (keyboard keycap; Select / View / Create / Minus on pad)
 		move,          // /o800:p (arrows)
@@ -47,7 +47,7 @@ namespace openrayman::game
 
 	enum class glyph_icon : std::uint8_t
 	{
-		// Gamepad icons (0..20)
+		// Gamepad icons (0..21)
 		south = 0,
 		east,
 		west,
@@ -69,7 +69,8 @@ namespace openrayman::game
 		dpad_left,
 		dpad_right,
 		plus,
-		// Keyboard keycap icons (21..38)
+		stick_r_press,
+		// Keyboard keycap icons (22..40)
 		key_a,
 		key_q,
 		key_w,
@@ -82,6 +83,7 @@ namespace openrayman::game
 		key_enter,
 		key_escape,
 		key_end,
+		key_e,
 		key_f1,
 		key_arrows,
 		key_arrow_up,

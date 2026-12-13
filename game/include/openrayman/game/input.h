@@ -22,6 +22,8 @@ namespace openrayman::game
 		static constexpr std::size_t pad_button_count = 42;
 		// Ours (user, 2026-12-07): unused pad button slot for SDL Back / Select -> F1 (actions 22, 23).
 		static constexpr std::size_t select_button = 40;
+		// Ours (user, 2026-12-13): unused pad button slot for SDL Right Stick click -> End (actions 19, 120: snap camera behind Rayman).
+		static constexpr std::size_t camera_reset_button = 41;
 		static constexpr std::size_t pad_first_axis = 4;
 		static constexpr std::size_t pad_axis_count = 6;
 
@@ -63,6 +65,11 @@ namespace openrayman::game
 		void set_extra_button(std::size_t index, std::size_t pad, std::size_t button, bool on);
 		void clear_extra_buttons() { m_extra.clear(); }
 
+		// Ours: while set, action `index` is also down whenever this keyboard scan code is down
+		// (e.g. E -> End for actions 19/120 on keyboards without a dedicated End key).
+		void set_extra_key(std::size_t index, std::uint8_t scan_code, bool on);
+		void clear_extra_keys() { m_extra_keys.clear(); }
+
 	private:
 		bool evaluate(std::uint32_t& at, std::uint32_t end);
 		bool pad_button_test(std::uint8_t kind, std::int16_t pad, std::int16_t button, std::uint8_t lo, std::uint8_t hi) const;
@@ -85,6 +92,8 @@ namespace openrayman::game
 		std::array<std::array<bool, pad_button_count>, pad_count> m_pad_now{};
 		struct extra_button { std::size_t action, pad, button; };
 		std::vector<extra_button> m_extra;
+		struct extra_key { std::size_t action; std::uint8_t scan_code; };
+		std::vector<extra_key> m_extra_keys;
 		std::array<std::array<bool, pad_button_count>, pad_count> m_pad_before{};
 		std::array<std::array<std::uint8_t, pad_button_count>, pad_count> m_pad_frames{};
 		std::array<std::array<std::int32_t, pad_axis_count>, pad_count> m_pad_axes{};

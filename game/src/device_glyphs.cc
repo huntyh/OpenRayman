@@ -18,6 +18,7 @@ namespace openrayman::game
 		constexpr glyph_icon icons_camera_left[] = { glyph_icon::lb };
 		constexpr glyph_icon icons_camera_right[] = { glyph_icon::rb };
 		constexpr glyph_icon icons_camera_look[] = { glyph_icon::lb, glyph_icon::plus, glyph_icon::rb };
+		constexpr glyph_icon icons_camera_end[] = { glyph_icon::stick_r_press };
 		constexpr glyph_icon icons_j_action[] = { glyph_icon::north };
 		constexpr glyph_icon icons_help[] = { glyph_icon::select };
 		constexpr glyph_icon icons_move[] = { glyph_icon::stick_l, glyph_icon::dpad };
@@ -37,7 +38,7 @@ namespace openrayman::game
 			icons_camera_left,
 			icons_camera_right,
 			icons_camera_look,
-			{},                 // camera_end: no pad equivalent, keep as text on pads
+			icons_camera_end,   // camera_end (End): Right Stick click on pad (ours, user, 2026-12-13)
 			icons_j_action,
 			icons_help,         // help (F1): Select / View / Create / Minus on pad (ours, user, 2026-12-07)
 			icons_move,
@@ -63,7 +64,7 @@ namespace openrayman::game
 		constexpr glyph_icon kb_ctrl[] = { glyph_icon::key_ctrl };
 		constexpr glyph_icon kb_enter[] = { glyph_icon::key_enter };
 		constexpr glyph_icon kb_escape[] = { glyph_icon::key_escape };
-		constexpr glyph_icon kb_end[] = { glyph_icon::key_end };
+		constexpr glyph_icon kb_end[] = { glyph_icon::key_end, glyph_icon::key_e };
 		constexpr glyph_icon kb_f1[] = { glyph_icon::key_f1 };
 		constexpr glyph_icon kb_arrows[] = { glyph_icon::key_arrows };
 		constexpr glyph_icon kb_arrow_up[] = { glyph_icon::key_arrow_up };
@@ -85,12 +86,13 @@ namespace openrayman::game
 			{"keyboard/keyboard_z.png", 1.0000f},
 			{"keyboard/keyboard_y.png", 1.0000f},
 			{"keyboard/keyboard_j.png", 1.0000f},
-			{"keyboard/keyboard_0.png", 1.0000f},
+			{"keyboard/keyboard_num0.png", 1.0000f},
 			{"keyboard/keyboard_space.png", 1.6250f},
 			{"keyboard/keyboard_ctrl.png", 1.3000f},
 			{"keyboard/keyboard_enter.png", 1.0000f},
 			{"keyboard/keyboard_escape.png", 1.0000f},
 			{"keyboard/keyboard_end.png", 1.0000f},
+			{"keyboard/keyboard_e.png", 1.0000f},
 			{"keyboard/keyboard_f1.png", 1.0000f},
 			{"keyboard/keyboard_arrows.png", 1.4706f},
 			{"keyboard/keyboard_arrow_up.png", 1.0000f},
@@ -121,6 +123,7 @@ namespace openrayman::game
 			{"xbox/xbox_dpad_left_outline.png", 1.0000f},
 			{"xbox/xbox_dpad_right_outline.png", 1.0000f},
 			{"flair_plus.png", 0.4615f},
+			{"xbox/xbox_stick_r_press.png", 1.0000f},
 		}};
 
 		constexpr family_assets playstation_assets{{
@@ -145,6 +148,7 @@ namespace openrayman::game
 			{"playstation/playstation_dpad_left_outline.png", 1.0000f},
 			{"playstation/playstation_dpad_right_outline.png", 1.0000f},
 			{"flair_plus.png", 0.4615f},
+			{"playstation/playstation_stick_r_press.png", 1.0000f},
 		}};
 
 		// Switch buttons mapped by physical position: south=B, east=A, west=Y, north=X.
@@ -170,6 +174,7 @@ namespace openrayman::game
 			{"switch/switch_dpad_left_outline.png", 1.0000f},
 			{"switch/switch_dpad_right_outline.png", 1.0000f},
 			{"flair_plus.png", 0.4615f},
+			{"switch/switch_stick_r_press.png", 1.0000f},
 		}};
 
 		constexpr family_assets steam_deck_assets{{
@@ -194,6 +199,7 @@ namespace openrayman::game
 			{"steamdeck/steamdeck_dpad_left_outline.png", 1.0000f},
 			{"steamdeck/steamdeck_dpad_right_outline.png", 1.0000f},
 			{"flair_plus.png", 0.4615f},
+			{"steamdeck/steamdeck_stick_r_press.png", 1.0000f},
 		}};
 
 		// Lowercase single-byte Latin-1 (game string encoding).
@@ -439,6 +445,16 @@ namespace openrayman::game
 	{
 		if(prepared.empty())
 			return {std::string(prepared), revealed};
+
+		// Shipped German string 390 omits the colon in "/O400Enter"; normalize here so turning
+		// Button prompts Off leaves the shipped game text completely unmodified.
+		std::string fixed_storage;
+		if(const auto at = prepared.find("/O400Enter"); at != std::string_view::npos)
+		{
+			fixed_storage.assign(prepared);
+			fixed_storage.insert(at + 5, 1, ':');
+			prepared = fixed_storage;
+		}
 
 		std::string out;
 		out.reserve(prepared.size() + 32);

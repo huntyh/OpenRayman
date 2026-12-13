@@ -54,7 +54,7 @@ SOFTWARE.
 
 ## Kenney Input Prompts (1.5A)
 
-Gamepad button and keyboard keycap glyphs in `data/glyphs/` are from [Kenney's Input Prompts](https://kenney.nl/assets/input-prompts) (1.5A), created and distributed by Kenney (`www.kenney.nl`) under Creative Commons Zero (CC0 1.0 Universal, public domain).
+Gamepad button and keyboard keycap glyphs in `data/glyphs/` are from [Kenney's Input Prompts](https://kenney.nl/assets/input-prompts) (1.5A), created and distributed by Kenney (`www.kenney.nl`) under Creative Commons Zero (CC0 1.0 Universal, public domain). `data/glyphs/keyboard/keyboard_num0.png` is composed from Kenney's CC0 `keyboard_numlock.png` and `keyboard_0.png` keycaps.
 
 ```
 Input Prompts (1.5A)
