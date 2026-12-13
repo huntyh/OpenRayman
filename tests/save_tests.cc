@@ -1460,3 +1460,129 @@ TEST_CASE("short black fade for save loads and picture-less transitions (#239)")
  fade.reset();
  CHECK_FALSE(fade.active());
 }
+
+TEST_CASE("real data: Continue appears on the very first tick the main menu entries exist (#147)")
+{
+ auto dir = real_game_dir(); if(!dir) return;
+ auto data = game_data::locate(*dir); REQUIRE(data);
+ auto files = load_level_files(*data, "Menu");
+ auto header = read_level_header(files);
+ scene tree(files.memory, header);
+
+ for(bool saved_language : {false, true})
+ {
+  INFO("saved_language ", saved_language);
+  game::live_memory memory(files.memory);
+  game::interpreter vm(memory, header.main_actor->address());
+  game::register_handlers(vm);
+  game::register_dialog_handlers(vm);
+  game::set_dialog_resolver(vm, files);
+  auto root = (std::filesystem::temp_directory_path() / "openrayman-tests")
+   / ("continue-first-tick-" + std::to_string(saved_language) + "-" + std::to_string(std::random_device{}()));
+  game::write_save_slot(root, *dir, 1, {}, {}, "ONE", 100, true);
+  vm.save_folder = root.string();
+  auto session = std::make_shared<game::save_session>();
+  game::install_save_handlers(vm, files, header, tree, *dir, session);
+  std::vector<std::uint32_t> actors;
+  for(const auto& n : tree.nodes()) if(n.type == super_object_type::actor) actors.push_back(n.at.address());
+  if(saved_language)
+  {
+   std::vector<std::uint32_t> fix;
+   for(const auto& placed : header.placements) fix.push_back(placed.super_object.address());
+   REQUIRE(vm.set_story_bit(fix, 1006));
+  }
+  vm.set_actors(actors);
+  game::input keys(memory, read_input_actions(files));
+  const auto controller = tree.node(6).at.address();
+  game::menu_back_entry back;
+  game::menu_continue_entry cont;
+  game::install_menu_back_routing(vm, keys, controller);
+  vm.before_think = [&](std::uint32_t actor) {
+   if(actor != controller) return false;
+   if(back.update(vm, keys, controller)) return true;
+   return cont.update(vm, keys, controller);
+  };
+  auto main_menu_visible = [&] {
+   const auto& slot0 = vm.screen_text().at(0);
+   return slot0.used && slot0.alpha != 0 && slot0.text == "/C:NEW GAME";
+  };
+  auto tick = [&] {
+   keys.step();
+   game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+   game::drop_site_entry(vm, controller, false);
+   cont.sync(vm, controller);
+  };
+
+  // 1. Initial main menu appearance (behaviour 1 -> 11 or behaviour 0 -> 11):
+  // on the very first tick NEW GAME exists, Continue must already exist and be selected.
+  bool saw_initial = false;
+  for(int i = 0; i < 450; ++i)
+  {
+   keys.set_key(0x1C, !saved_language && i == 240);
+   tick();
+   if(main_menu_visible())
+   {
+    const auto& cslot = vm.screen_text().at(game::menu_continue_entry::slot);
+    if(!saw_initial)
+    {
+     saw_initial = true;
+     CHECK(cont.active);
+     CHECK(cont.selected);
+     CHECK(cslot.used);
+     CHECK(cslot.alpha == 255);
+     CHECK(cslot.text == "/C:Continue");
+     CHECK(cslot.y == doctest::Approx(250.0f));
+     CHECK(cslot.colour == 3);
+     CHECK(vm.screen_text().at(0).y == doctest::Approx(350.0f));
+     CHECK(vm.screen_text().at(0).colour == 1);
+     CHECK(vm.get_variable(controller, 54).as_int() == 250);
+    }
+    // Never drops out on any subsequent tick (including across meta_action_0 -> behaviour 11).
+    CHECK(cslot.used);
+    CHECK(cslot.alpha == 255);
+   }
+  }
+  REQUIRE(saw_initial);
+
+  // 2. Open Load submenu, then press Esc to return to the main menu (behaviour 10 -> 11).
+  REQUIRE(cont.select(vm, controller, false));
+  REQUIRE(game::select_script_menu_entry(vm, controller, 1, false));
+  keys.pulse_key(0x1C);
+  for(int i = 0; i < 60; ++i) tick();
+  REQUIRE(back.active);
+  REQUIRE_FALSE(main_menu_visible());
+  REQUIRE_FALSE(vm.screen_text().at(game::menu_continue_entry::slot).used);
+
+  keys.pulse_key(1); // Esc from Load
+  bool saw_return = false;
+  for(int i = 0; i < 60; ++i)
+  {
+   tick();
+   if(main_menu_visible())
+   {
+    const auto& cslot = vm.screen_text().at(game::menu_continue_entry::slot);
+    if(!saw_return)
+    {
+     saw_return = true;
+     CHECK(cont.active);
+     CHECK_FALSE(cont.selected);
+     CHECK(cslot.used);
+     CHECK(cslot.alpha == 255);
+     CHECK(cslot.text == "/C:Continue");
+     CHECK(cslot.y == doctest::Approx(250.0f));
+     CHECK(cslot.colour == 1);
+     CHECK(vm.screen_text().at(0).y == doctest::Approx(350.0f));
+     CHECK(vm.screen_text().at(1).y == doctest::Approx(450.0f));
+     CHECK(vm.screen_text().at(1).colour == 3);
+     CHECK(vm.screen_text().at(game::menu_back_entry::slot).alpha == 0);
+    }
+    CHECK(cslot.used);
+    CHECK(cslot.alpha == 255);
+   }
+  }
+  REQUIRE(saw_return);
+
+  std::error_code ignored;
+  std::filesystem::remove_all(root, ignored);
+ }
+}

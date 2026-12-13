@@ -385,7 +385,10 @@ namespace openrayman::game
 				vm.set_variable(controller, 30, value::integer(saves >= 1 ? (saves - 1) / 5 : 0));
 			}
 		}
-		active = page && ready;
+		const auto texts_var = vm.get_variable(controller, 11);
+		const bool main_menu_drawn = texts_var.type == value_type::buffer && m.contains(texts_var.word(), 12)
+			&& m.u32(texts_var.word() + 8) == 0x166u;
+		active = page && ready && !main_menu_drawn;
 		if(!active) { selected = false; hold_until_released = false; vm.screen_text().set_field(slot, 0, 0); return false; }
 		if(hold_until_released) {
 			if(up || down) return true;
@@ -428,40 +431,63 @@ namespace openrayman::game
 
 	namespace
 	{
-		bool main_menu_with_saves(interpreter& vm, std::uint32_t controller)
+		struct menu_controller_state
+		{
+			std::uint32_t list = 0;
+			std::uint32_t reflexes = 0;
+			std::uint32_t current = 0;
+			std::uint32_t reflex = 0;
+		};
+
+		menu_controller_state read_menu_controller(interpreter& vm, std::uint32_t controller)
 		{
 			auto& m = vm.memory();
 			auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
 			auto field = [&](std::uint32_t base, std::uint32_t offset) { return base ? word(base + offset) : 0u; };
 			const auto actor = field(controller, 4), brain = field(actor, 0xC), mind = word(brain), model = word(mind);
-			if(!model) return false;
-			const auto list = word(word(model)), reflexes = word(field(model, 4));
-			const auto current = field(field(mind, 4), 8), reflex = field(field(mind, 8), 8);
-			if(!list || !reflexes) return false;
-			if(current != list + 11 * 12 || reflex != reflexes || vm.get_variable(controller, 21).as_int() != 6)
-				return false;
+			if(!model) return {};
+			return {
+				word(word(model)),
+				word(field(model, 4)),
+				field(field(mind, 4), 8),
+				field(field(mind, 8), 8),
+			};
+		}
+
+		// True as soon as the main menu's entries are visibly drawn on screen (including during
+		// the 100 ms meta_action_0(var4) wait in behaviours 1, 3, 10 and 14 before they switch
+		// to behaviour 11 / reflex 0, card #147), except while the confirmation overlay (behaviour 9)
+		// leaves the entries behind it.
+		bool main_menu_entries_with_saves(interpreter& vm, std::uint32_t controller, const menu_controller_state& st)
+		{
+			if(!st.list || !st.reflexes) return false;
+			if(st.current == st.list + 9 * 12) return false;
+			if(vm.get_variable(controller, 21).as_int() != 6) return false;
+			auto& m = vm.memory();
 			const auto texts = vm.get_variable(controller, 11);
-			if(texts.type != value_type::buffer || !m.contains(texts.word(), 12) || m.u32(texts.word() + 8) != 0x166u)
+			if(texts.type != value_type::buffer || !m.contains(texts.word(), 16)
+				|| m.u32(texts.word() + 8) != 0x166u || m.u32(texts.word() + 12) != 0x167u)
 				return false;
 			if(!vm.screen_text().at(0).used || vm.screen_text().at(0).alpha == 0)
 				return false;
 			return !vm.save_folder.empty() && !save_order(vm.save_folder).empty();
+		}
+
+		// True once the main menu is actually accepting input in behaviour 11 / reflex 0.
+		bool main_menu_interactive(const menu_controller_state& st)
+		{
+			return st.list && st.reflexes && st.current == st.list + 11 * 12 && st.reflex == st.reflexes;
 		}
 	}
 
 	bool menu_continue_entry::sync(interpreter& vm, std::uint32_t controller)
 	{
 		if(!controller) return false;
-		auto& m = vm.memory();
-		auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
-		auto field = [&](std::uint32_t base, std::uint32_t offset) { return base ? word(base + offset) : 0u; };
-		const auto actor = field(controller, 4), brain = field(actor, 0xC), mind = word(brain), model = word(mind);
-		const auto list = model ? word(word(model)) : 0u;
-		const auto current = mind ? field(field(mind, 4), 8) : 0u;
-		const bool show = main_menu_with_saves(vm, controller);
-		const bool entered = current != behaviour;
+		const auto st = read_menu_controller(vm, controller);
+		const bool show = main_menu_entries_with_saves(vm, controller, st);
+		const bool entered = st.current != behaviour;
 		const std::uint32_t previous = behaviour;
-		behaviour = current;
+		behaviour = st.current;
 		if(!show)
 		{
 			active = false;
@@ -472,10 +498,15 @@ namespace openrayman::game
 		}
 		const bool became_active = !active;
 		active = true;
+		// Returning from Load/Delete draws the main menu before switching out of behaviour 10/14;
+		// clear the sub-page's Back row immediately so it doesn't linger during meta_action_0(var4).
+		if(vm.screen_text().at(menu_back_entry::slot).used)
+			vm.screen_text().set_field(menu_back_entry::slot, 0, 0);
 		const float y = vm.screen_text().at(0).used ? vm.screen_text().at(0).y - float(entry_step) : 250.0f;
 		// Select Continue by default whenever the main menu opens fresh (var17 == 0 and not
 		// returning from New Game's Back, which leaves the cursor on New Game).
-		if((entered || became_active) && vm.get_variable(controller, 17).as_int() == 0 && previous != list + 8 * 12)
+		const bool from_name_back = previous == st.list + 8 * 12 || st.current == st.list + 8 * 12;
+		if((entered || became_active) && vm.get_variable(controller, 17).as_int() == 0 && !from_name_back)
 		{
 			selected = true;
 			vm.screen_text().set_field(0, 7, 1.0f);
@@ -519,6 +550,9 @@ namespace openrayman::game
 		confirm_down = confirm;
 
 		if(!sync(vm, controller)) return false;
+		// While the previous behaviour is still finishing meta_action_0(var4) before switching
+		// to behaviour 11 / reflex 0, keep Continue displayed without blocking the script tick.
+		if(!main_menu_interactive(read_menu_controller(vm, controller))) return false;
 
 		if(hold_until_released)
 		{
