@@ -1306,8 +1306,15 @@ including priority in overlapping boxes. When an actor crosses out of the curren
 region, 0x4128D0 clears its active mask unless standard mask 0x10/0x40 exempts it; runtime
 sector information is kept in live memory too. The existing `follow` fallback outside all
 boxes (keep current/nearest) differs from the executable's last-sector fallback.
-Standard mask 0x40 supplies additional always-wake
-candidates (0x419BA0 tests that flag); detached super objects carry mask 0x20. These extra
+`0x419BC0`'s always-wake list (`0x50056C`, read from `level.gpt` at `world_header + 0x258`)
+is walked in GPT order before the standard-mask `0x40` fallback (used by synthetic tests);
+because `Fix.sna` is shared, Fix actors such as Rayman and Global in `Ski_10` (and Rayman
+in `Chase_10`/`Chase_22`) rely on this GPT list rather than bit `0x40` in `standard + 0x29`.
+In `0x40A5C0`, live sector following skips only explicitly detached super objects (`+0x30`
+mask `0x20`) and fixed cameras — never super-object flag `8` — so when procedure 83 swaps
+`main_actor` to a ride actor (`Ski_10` / `Ski_60`), Rayman still follows his live sector as
+the ride carries him. Own analysis of the GOG executable (`0x403730`, `0x40A5C0`, `0x40B620`,
+`0x419BC0`), 2026-12-13 (card #240). Detached super objects carry mask 0x20. These extra
 lists are reconstructed in file order. The existing camera-last policy remains. Generated
 actors made during a tick can still update that tick; +0x18 prevents duplicate updates
 when a generated actor is also reached through the active list.

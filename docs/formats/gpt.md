@@ -46,6 +46,15 @@ The player super object is read separately at +0xCA0 relative to the GPT's world
 the first Fix placement must not be used as an implicit player selector. Checked against all
 70 installed GPTs; see [the Hall notes](scripts.md#hall-of-doors-selected-player-and-entry-context-card-39-2026-11-14).
 
+The level's **always-wake super-object list** (`0x50056C`, returned by `0x419BC0` and walked by
+`0x40B620` on every sector change) sits at +0x258 relative to the world-root header (+0x1EC inside
+the 0xC30-byte global block read into `0x500380..0x500FB0` from `world_header + 0x6C`). Each node
+holds a super-object pointer at +0 and the next link at +4. Because `Fix.sna` is shared across all
+70 levels, Fix actors that must stay active throughout a specific level (for example Rayman
+`0x021515A0` and Global `0x02175A64` in `Ski_10`, and Rayman in `Chase_10`/`Chase_22`) do not
+carry bit `0x40` in `standard_game + 0x29`; instead, the level GPT lists them here. Own analysis of
+the GOG executable (`0x403730`, `0x40B620`, `0x419BC0`) and all 70 installed GPTs, 2026-12-13.
+
 The world roots sit at the same offsets in every level (block `05/02`, +0x108, +0x1B0, +0x258,
 +0x300), and the actual world's 3 children are the other three.
 

@@ -98,6 +98,25 @@ namespace openrayman
 		{
 			header.always_actors.clear();
 		}
+		// 0x403730 reads the 0xC30-byte global block (0x500380..0x500FB0) starting at
+		// world_header + 0x6C. The always-wake super-object list head (0x50056C, 0x419BC0) sits at
+		// +0x1EC inside that block (world_header + 0x258); each link holds a super object at +0 and
+		// next at +4.
+		try
+		{
+			stream.skip_to(world_header + 0x258);
+			auto element = stream.pointer();
+			for(int guard = 0; element && guard < 10000; guard++)
+			{
+				if(auto so = memory.follow(*element))
+					header.always_wake.push_back(*so);
+				element = memory.follow(*element + 4);
+			}
+		}
+		catch(const format_error&)
+		{
+			header.always_wake.clear();
+		}
 		// 0x403730 reads the selected player after the world lists and the 0xC30-byte
 		// global block. It need not be Fix's Rayman: hubs use their own player actor.
 		stream.skip_to(world_header + 0xCA0);

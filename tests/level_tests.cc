@@ -8389,3 +8389,196 @@ TEST_CASE("real data: shots from multiple dock angles break Ski_10's Sam cage")
 		CHECK(broken);
 	}
 }
+
+TEST_CASE("always-wake list and flag-8 sector tracking survive main actor swap")
+{
+	handler_fixture f;
+	auto root = f.m.allocate(0x48);
+	auto a = f.m.allocate(0x48), b = f.m.allocate(0x48);
+	auto ad = f.m.allocate(0x88), bd = f.m.allocate(0x88);
+	f.m.write<std::uint32_t>(a, 4); f.m.write(a + 4, ad);
+	f.m.write<std::uint32_t>(b, 4); f.m.write(b + 4, bd);
+	f.m.write(root + 8, a); f.m.write(a + 0x14, b);
+	f.m.write(a + 0x1C, root); f.m.write(b + 0x1C, root);
+	f.m.write(f.so + 0x1C, root);
+	f.m.write(ad + 0x60, vec3{ 0.0f, -5.0f, -5.0f }); f.m.write(ad + 0x6C, vec3{ 9.0f, 5.0f, 5.0f });
+	f.m.write(bd + 0x60, vec3{ 10.0f, -5.0f, -5.0f }); f.m.write(bd + 0x6C, vec3{ 20.0f, 5.0f, 5.0f });
+
+	auto ray_t = f.m.allocate(0x58);
+	f.m.write(f.so + 0x24, ray_t);
+	f.m.write<std::uint32_t>(f.so + 0x30, 8); // Rayman carries super-object flag 8
+	f.m.write<std::uint8_t>(f.standard + 0x29, 0x0A); // no bit 0x40 in Fix.sna
+
+	auto ride = f.m.allocate(0x48), ride_actor = f.m.allocate(0x38), ride_std = f.m.allocate(0x34), ride_t = f.m.allocate(0x58);
+	f.m.write<std::uint32_t>(ride, 2); f.m.write(ride + 4, ride_actor); f.m.write(ride_actor + 4, ride_std);
+	f.m.write(ride + 0x24, ride_t); f.m.write(ride + 0x1C, root);
+	f.m.write<std::uint8_t>(ride_std + 0x29, 0x02);
+
+	auto place = [&](std::uint32_t so, float x) {
+		affine p; p.m[0][3] = x;
+		game::set_global_placement(f.m, so, p);
+	};
+	place(f.so, 1.0f);
+	place(ride, 1.0f);
+
+	std::vector<std::uint32_t> actors{ f.so, ride };
+	f.vm.set_actors(actors);
+
+	SUBCASE("GPT always-wake list (0x50056C) keeps Rayman active even if left in old sector")
+	{
+		f.vm.set_always_wake({ f.so });
+		f.vm.update_activation(actors);
+		CHECK(f.vm.active(f.so));
+		f.vm.request_main_actor(ride);
+		f.vm.apply_pending_main_actor();
+		place(ride, 15.0f); // ride crosses into sector B while f.so stays in sector A
+		f.vm.update_activation(actors);
+		CHECK(f.vm.active(ride));
+		CHECK(f.vm.active(f.so));
+	}
+
+	SUBCASE("flag-8 actor without always-wake still updates live sector when carried after swap")
+	{
+		f.vm.update_activation(actors);
+		CHECK(f.vm.active(f.so));
+		f.vm.request_main_actor(ride);
+		f.vm.apply_pending_main_actor();
+		place(ride, 15.0f);
+		place(f.so, 15.0f); // carried along with ride (e.g. Ski_60)
+		f.vm.update_activation(actors);
+		CHECK(f.vm.active(ride));
+		CHECK(f.vm.active(f.so));
+	}
+}
+
+TEST_CASE("real data: GPT always-wake list (0x50056C) parses across all 70 levels")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	for(const std::string& level : game->game_dsb().levels)
+	{
+		CAPTURE(level);
+		level_files files = load_level_files(*game, level);
+		level_header header = read_level_header(files);
+		for(const memory_location& so : header.always_wake)
+			CHECK(files.memory.read_u32(so) == 2);
+		if(level == "Ski_10")
+		{
+			REQUIRE(header.main_actor);
+			CHECK(header.always_wake.size() == 12);
+			CHECK(std::ranges::find(header.always_wake, *header.main_actor) != header.always_wake.end());
+			CHECK(std::ranges::find(header.always_wake, header.placements.at(2).super_object) != header.always_wake.end());
+		}
+		else if(level == "Chase_10" || level == "Chase_22")
+		{
+			REQUIRE(header.main_actor);
+			CHECK(std::ranges::find(header.always_wake, *header.main_actor) != header.always_wake.end());
+		}
+	}
+}
+
+TEST_CASE("real data: falling off Ssssam in Ski_10 plays water death and respawns Rayman")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Ski_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	{
+		std::vector<std::uint32_t> always_wake;
+		always_wake.reserve(header.always_wake.size());
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(world);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+	// Story bit 852 marks Sam freed from the dock cage (node 50 removes itself and leaves node 18 active).
+	REQUIRE(vm.set_story_bit(actors, 852));
+
+	game::input keys(m, actions);
+	const std::uint32_t cage_so = tree.node(6).at.address();
+	const std::uint32_t sam_so = tree.node(18).at.address();
+	const std::uint32_t ski_so = tree.node(24).at.address();
+	const std::uint32_t rayman_actor = vm.actor_of(rayman);
+	const std::uint32_t rayman_data = m.u32(rayman_actor);
+	const std::uint32_t rayman_std = m.u32(rayman_actor + 4);
+	constexpr float yaw = -79.0f * 3.14159265f / 180.0f;
+	const float c = std::cos(yaw), s = std::sin(yaw);
+
+	bool started_ride = false, rayman_ever_slept = false, returned_to_rayman = false;
+	bool saw_water_death = false, respawned_idle = false;
+	std::size_t errors = 0;
+	for(int tick = 0; tick < 1200; ++tick)
+	{
+		if(tick == 240)
+			vm.remove(cage_so);
+		if(tick == 250)
+			game::write_transform(m, rayman, { 7.51f, -20.90f, -27.75f }, { -s, c, 0, -c, -s, 0, 0, 0, 1 });
+		keys.set_key(0x39, tick >= 260 && tick < 275); // Space shot to grab Sam
+		keys.step();
+		game::step(vm, actors, [&](std::uint32_t, const std::exception& e) {
+			if(errors++ == 0) MESSAGE(e.what());
+		});
+		// Headless test: clear fresh-wake bit 0x800 on active actors, matching ortool run.
+		for(std::uint32_t so : actors)
+			if(vm.active(so))
+				if(auto a = vm.actor_of(so); a && m.contains(a + 4, 4))
+					if(auto st = m.u32(a + 4); st && m.contains(st + 0x24, 4))
+						m.write<std::uint32_t>(st + 0x24, m.u32(st + 0x24) & ~0x800u);
+
+		if(vm.main_actor() == ski_so)
+			started_ride = true;
+		if(started_ride && (m.u8(rayman_std + 0x29) & 4) == 0)
+			rayman_ever_slept = true;
+		if(started_ride && vm.main_actor() == rayman)
+		{
+			returned_to_rayman = true;
+			const std::uint32_t state = m.u32(rayman_data + 4);
+			if(state == 0x001A9538u) // water death state
+				saw_water_death = true;
+			if(saw_water_death && state == 0x001A2510u) // standing idle back at the dock
+			{
+				auto p = game::global_placement(m, rayman);
+				if(p && std::hypot(p->m[0][3] - 4.13f, p->m[1][3] - (-21.88f)) < 2.0f)
+				{
+					respawned_idle = true;
+					break;
+				}
+			}
+		}
+	}
+	CHECK(errors == 0);
+	CHECK(started_ride);
+	CHECK_FALSE(rayman_ever_slept);
+	CHECK(returned_to_rayman);
+	CHECK(saw_water_death);
+	CHECK(respawned_idle);
+	auto sam_pos = game::global_placement(m, sam_so);
+	REQUIRE(sam_pos);
+	CHECK(std::hypot(sam_pos->m[0][3] - 8.93f, sam_pos->m[1][3] - (-28.47f)) < 1.0f);
+}

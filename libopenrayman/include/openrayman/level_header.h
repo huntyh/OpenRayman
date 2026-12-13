@@ -53,6 +53,11 @@ namespace openrayman
 		// (0x40BC80). Empty if the list couldn't be read.
 		std::vector<memory_location> always_actors;
 
+		// The level's always-wake super-object list (0x50056C, returned by 0x419BC0 and walked
+		// by 0x40B620 on every sector change). Includes Fix actors (such as Rayman in Ski_10 or
+		// Chase_10) whose shared Fix standard_game +0x29 does not carry bit 0x40.
+		std::vector<memory_location> always_wake;
+
 		// The level's default sound event, when enabled by the final GPT flag (0x403730).
 		std::optional<std::uint32_t> startup_sound;
 

@@ -3138,6 +3138,12 @@ namespace
 			a.live = std::make_unique<openrayman::game::live_memory>(files.memory);
 			std::uint32_t main_actor = header.main_actor ? header.main_actor->address() : 0;
 			a.vm = std::make_unique<openrayman::game::interpreter>(*a.live, main_actor);
+			{
+				std::vector<std::uint32_t> always_wake;
+				always_wake.reserve(header.always_wake.size());
+				for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+				a.vm->set_always_wake(std::move(always_wake));
+			}
 			// Fix's first actor is Rayman. The level-selected player can also be a menu actor.
 			if(!header.fix_actors.empty() && main_actor && a.vm->actor_of(main_actor) == header.fix_actors.front().address())
 				a.rumble_rayman = main_actor;

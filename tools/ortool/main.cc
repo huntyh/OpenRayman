@@ -1687,6 +1687,12 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 		std::cout << std::format(" {:08X}", memory.u32(main_actor + i * 4));
 	std::cout << "\n";
 	game::interpreter vm(memory, main_actor);
+	{
+		std::vector<std::uint32_t> always_wake;
+		always_wake.reserve(header.always_wake.size());
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
 	game::register_handlers(vm);
 	game::install_exe_reads(vm, folder);
 	game::register_dialog_handlers(vm);

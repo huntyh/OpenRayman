@@ -381,6 +381,8 @@ namespace openrayman::game
 		// The level's actors (super objects), for queries over the world such as procedure 22.
 		void set_actors(std::vector<std::uint32_t> actors);
 		const std::vector<std::uint32_t>& actors() const { return m_actors; }
+		// The level's always-wake super-object list from GPT (0x50056C, 0x419BC0 -> 0x40B620).
+		void set_always_wake(std::vector<std::uint32_t> super_objects) { m_always_wake = std::move(super_objects); }
 		// Spatial query used by script handlers. The activation pass separately retains ordered
 		// sector membership and follows live positions with sector neighbours and priorities.
 		std::uint32_t sector_at(const std::array<float, 3>& position) const;
@@ -611,6 +613,7 @@ namespace openrayman::game
 		std::uint32_t m_last_node = 0;
 		std::uint32_t m_clock = 0;
 		std::vector<std::uint32_t> m_actors;
+		std::vector<std::uint32_t> m_always_wake;
 		std::vector<std::uint32_t> m_sectors;
 		level_lights m_activation_sectors;
 		std::map<std::uint32_t, std::vector<std::uint32_t>> m_sector_members;

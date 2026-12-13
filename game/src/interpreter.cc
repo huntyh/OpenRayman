@@ -218,6 +218,7 @@ namespace openrayman::game
 	{
 		const auto actor = actor_of(self), standard = actor ? m_memory.u32(actor + 4) : 0;
 		if(standard && !(m_memory.u8(standard + 0x29) & 0x50) &&
+			std::ranges::find(m_always_wake, self) == m_always_wake.end() &&
 			std::ranges::find(m_wake_sectors, actor_sector(self)) == m_wake_sectors.end())
 		{
 			m_memory.write<std::uint8_t>(standard + 0x29, m_memory.u8(standard + 0x29) & ~4);
@@ -336,7 +337,10 @@ namespace openrayman::game
 		for(auto self : m_generated.alive()) live_actors.push_back(self);
 		for(auto self : live_actors)
 		{
-			if((self != m_main_actor && (m.u32(self + 0x30) & (8 | 0x20))) || camera(self)) continue;
+			// 0x40A5C0 skips sector following only for explicitly detached actors (so +0x30 mask
+			// 0x20) and cameras, not mask 8: when procedure 83 hands main_actor to a ride actor
+			// (Ski_10 / Ski_60), Rayman still has mask 8 and must follow his live position.
+			if((self != m_main_actor && (m.u32(self + 0x30) & 0x20)) || camera(self)) continue;
 			if(actor_sector(self) && follows_sector_after_update(self)) continue;
 			auto p = global_placement(m, self);
 			if(p && follow_actor_sector(self, {p->m[0][3], p->m[1][3], p->m[2][3]}, false))
@@ -415,8 +419,11 @@ namespace openrayman::game
 		};
 		for(auto so : wake_sectors)
 			for(auto self : m_sector_members[so]) wake(self, fresh(so));
-		// 0x419BC0's always-wake list: standard flag 0x40. The list remains in
-		// file order; already woken entries do not get relinked.
+		// 0x419BC0's always-wake list (0x50056C from the level GPT), walked in list order by
+		// 0x40B620. Includes Fix actors whose shared Fix standard +0x29 does not set bit 0x40
+		// (e.g. Rayman and Global in Ski_10). Retain the flag-0x40 scan for synthetic tests
+		// constructed without a GPT header.
+		for(auto self : m_always_wake) wake(self, first);
 		for(auto self : actors)
 			if(auto s = standard_of(self); s && (m.u8(s + 0x29) & 0x40)) wake(self, first);
 		for(auto self : m_generated.alive())
