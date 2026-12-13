@@ -10,6 +10,7 @@
 #include <string_view>
 #include <span>
 #include <openrayman/game/device_glyphs.h>
+#include <openrayman/game/particles.h>
 #include <openrayman/game/screen_text.h>
 #include <vector>
 
@@ -67,6 +68,10 @@ namespace openrayman::game
 		// Source string ID (-1 when not from a localized ID table) and active glyph device.
 		int text_id = -1;
 		glyph_device device = glyph_device::keyboard;
+		// Optional bounding box constraints (local units for generated dialogs, slot units for tinted
+		// screen slots). 0 leaves that axis unconstrained. Filled by fit_dialog_to_boxes().
+		float max_width = 0;
+		int max_lines = 0;
 	};
 
 	struct dialog_glyph
@@ -88,11 +93,15 @@ namespace openrayman::game
 	// Layout is in the text actor's local units. The renderer supplies the screen projection.
 	dialog_layout layout_dialog(const dialog_text& text);
 
+	// Set max_width / max_lines for a screen dialog from its enclosing screen rectangle (or screen
+	// bounds when no box encloses it). No-op for world-space dialogs.
+	void fit_dialog_to_boxes(dialog_text& text, std::span<const particles::screen_rectangle> boxes);
+
 	struct menu_rectangle { float x, y, width, height; };
 	struct menu_target { menu_rectangle bounds; int entry; std::uint32_t owner = 0; bool value = false; };
 	struct menu_hit { std::size_t target; bool right; };
 	menu_rectangle screen_slot_rectangle(const screen_text::slot& slot, int width, int height,
-		glyph_device device = glyph_device::keyboard, unsigned language = 0);
+		glyph_device device = glyph_device::keyboard, unsigned language = 0, bool use_glyphs = true);
 	std::optional<menu_hit> hit_test_menu(std::span<const menu_target> targets, float x, float y);
 	bool script_menu_entry(interpreter& vm, std::uint32_t owner, int entry, bool pause);
 	bool select_script_menu_entry(interpreter& vm, std::uint32_t owner, int entry, bool pause);

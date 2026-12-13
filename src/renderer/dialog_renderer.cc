@@ -577,8 +577,10 @@ namespace openrayman
 						x0 = dialog.edge && !layout.centred ? to_edge(x0, (left + layout.width * 0.5f) * 0.64f) : block(x0);
 						const float x1 = x0 + quad_w * 0.64f * area;
 						const float pulse = dialog.flash_character ? (item.flashing ? dialog.flash_pulse : 0) : dialog.pulse;
-						const float base_y0 = dialog.y + item.y - pulse;
-						const float base_h = float(glyph_height) + 2.0f * pulse;
+						const float scaled_h = float(glyph_height) * item.scale;
+						const float y_off = (float(glyph_height) - scaled_h) * 0.5f;
+						const float base_y0 = dialog.y + item.y + y_off - pulse;
+						const float base_h = scaled_h + 2.0f * pulse;
 						const float y0 = (base_y0 + dg->top_rel * base_h) * 0.48f;
 						const float y1 = (base_y0 + dg->bottom_rel * base_h) * 0.48f;
 						const SDL_FColor top{1, 1, 1, alpha};
@@ -596,7 +598,9 @@ namespace openrayman
 					if(item.screen_colour == 0 || item.screen_colour == 600) tint = {110/255.0f, 190/255.0f, 1, tint[3]};
 					else if(item.screen_colour == 200) tint = {250/255.0f, 70/255.0f, 70/255.0f, tint[3]};
 					else if(item.screen_colour == 400) tint = {1, 1, 120/255.0f, tint[3]};
-					float offset = float(game::screen_slot_punctuation_offset(item.byte, glyph_height));
+					const float scaled_h = float(glyph_height) * item.scale;
+					const float y_off = (float(glyph_height) - scaled_h) * 0.5f;
+					float offset = float(game::screen_slot_punctuation_offset(item.byte, int(scaled_h + 0.5f)));
 					// The HUD's counters keep to their screen edge, next to the Lum and cage icons; centred
 					// slots never do (the pause menu is drawn by the HUD's own actor), nor any other slot.
 					float x0 = (left + item.x) * 0.64f;
@@ -604,8 +608,8 @@ namespace openrayman
 					float x1 = x0 + item.advance * 0.64f * area;
 					// 0x4660B0 retains the slot's floating-point coordinates on both axes.
 					float pulse = dialog.flash_character ? (item.flashing ? dialog.flash_pulse : 0) : dialog.pulse;
-					float y0 = (dialog.y + item.y + offset - pulse) * 0.48f;
-					float y1 = (dialog.y + item.y + offset + glyph_height + pulse) * 0.48f;
+					float y0 = (dialog.y + item.y + y_off + offset - pulse) * 0.48f;
+					float y1 = (dialog.y + item.y + y_off + offset + scaled_h + pulse) * 0.48f;
 					// 0x429670 passes white at the upper corners and the slot colour
 					// at the lower corners to GLI_DRV_vSendSpriteToClipWithCol.
 					SDL_FColor top{1, 1, 1, tint[3] * dialog.alpha}, bottom{tint[0], tint[1], tint[2], tint[3] * dialog.alpha};

@@ -41,7 +41,19 @@ namespace openrayman::game
 		dialog_layout result;
 		float x = 0, y = 0, height = dialog.line_height, width = 0, scale = dialog.default_scale;
 		int offset = 0, count = 0, screen_colour = -1;
+		bool has_device_glyph = false;
 		const auto& text = dialog.prepared;
+		struct authored_line
+		{
+			std::size_t start = 0;
+			std::size_t end = 0;
+			float y = 0;
+			float width = 0;
+			float line_height = 0;
+			bool blank_before = false;
+		};
+		std::vector<authored_line> lines;
+		lines.push_back({0, 0, 0, 0, height, false});
 		for(std::size_t i = 0; i < text.size();)
 		{
 			if(text[i] == '/')
@@ -71,7 +83,18 @@ namespace openrayman::game
 					offset = n;
 					break;
 				case 'c': result.centred = true; break;
-				case 'l': result.width = std::max(result.width, x); x = 0; y += height; break;
+				case 'l':
+				{
+					lines.back().end = result.glyphs.size();
+					lines.back().width = x;
+					lines.back().line_height = height;
+					const bool was_empty = (lines.back().start == lines.back().end);
+					result.width = std::max(result.width, x);
+					x = 0;
+					y += height;
+					lines.push_back({result.glyphs.size(), result.glyphs.size(), y, 0, height, was_empty});
+					break;
+				}
 				case 'g':
 					if(n >= 0 && n < int(glyph_icon::count))
 					{
@@ -91,6 +114,7 @@ namespace openrayman::game
 						result.glyphs.push_back({-1, 0, x, y, size, advance, count < dialog.revealed, 200,
 							dialog.flash_character != 0 && unsigned(count + 1) == dialog.flash_character, icon});
 						x += advance;
+						has_device_glyph = true;
 						++count;
 					}
 					break;
@@ -110,8 +134,246 @@ namespace openrayman::game
 			}
 			++count;
 		}
+		lines.back().end = result.glyphs.size();
+		lines.back().width = x;
+		lines.back().line_height = height;
 		result.width = std::max(result.width, x);
+
+		// Re-wrap or shrink lines that overflow dialog.max_width because device glyphs are wider
+		// than the text they replaced (card #224).
+		if(dialog.max_width > 0 && has_device_glyph && result.width > dialog.max_width + 1e-4f)
+		{
+			const int authored_lines = int(lines.size());
+			const int max_lines = dialog.max_lines > 0 ? std::max(dialog.max_lines, authored_lines) : 0;
+			const float step_y = dialog.line_height > 0 ? dialog.line_height : 0.45f;
+			auto is_space = [](const dialog_glyph& g) { return !g.icon && g.byte == ' '; };
+
+			// Wrap a stream of tokens (preserving blank lines and optional hard breaks) into lines
+			// bounded by max_width. Returns the wrapped glyphs and line count, plus whether every
+			// single line fits within max_width.
+			struct wrap_result
+			{
+				std::vector<dialog_glyph> glyphs;
+				int line_count = 0;
+				float max_line_w = 0;
+				bool all_fit = true;
+			};
+
+			auto try_wrap = [&](bool keep_single_breaks) -> wrap_result {
+				wrap_result w;
+				w.glyphs.reserve(result.glyphs.size());
+				float cur_x = 0;
+				float cur_y = 0;
+				int line_num = 1;
+				bool line_has_content = false;
+
+				auto start_new_line = [&](float dy) {
+					w.max_line_w = std::max(w.max_line_w, cur_x);
+					if(cur_x > dialog.max_width + 1e-4f) w.all_fit = false;
+					cur_x = 0;
+					cur_y += dy;
+					++line_num;
+					line_has_content = false;
+				};
+
+				// Collect word tokens across a range of glyphs [start, end)
+				auto emit_words = [&](std::size_t start, std::size_t end, float dy, bool need_join_space, const dialog_glyph* join_space_tpl) {
+					std::size_t idx = start;
+					while(idx < end && is_space(result.glyphs[idx])) ++idx;
+					bool prepend_space = need_join_space && line_has_content;
+					while(idx < end)
+					{
+						// Gather leading space (if any) before this word
+						const dialog_glyph* sp = nullptr;
+						if(prepend_space)
+						{
+							sp = join_space_tpl;
+							prepend_space = false;
+						}
+						std::size_t wstart = idx;
+						while(idx < end && !is_space(result.glyphs[idx])) ++idx;
+						std::size_t wend = idx;
+						float word_w = 0;
+						for(std::size_t k = wstart; k < wend; ++k) word_w += result.glyphs[k].advance;
+						const float sp_w = sp ? sp->advance : 0.0f;
+						if(line_has_content && cur_x + sp_w + word_w > dialog.max_width + 1e-4f)
+						{
+							start_new_line(dy);
+							sp = nullptr;
+						}
+						if(sp)
+						{
+							dialog_glyph g = *sp;
+							g.x = cur_x; g.y = cur_y;
+							cur_x += g.advance;
+							w.glyphs.push_back(g);
+						}
+						for(std::size_t k = wstart; k < wend; ++k)
+						{
+							dialog_glyph g = result.glyphs[k];
+							g.x = cur_x; g.y = cur_y;
+							cur_x += g.advance;
+							w.glyphs.push_back(g);
+						}
+						line_has_content = true;
+						// Remember the first space following this word for the next word on this line.
+						if(idx < end && is_space(result.glyphs[idx]))
+						{
+							join_space_tpl = &result.glyphs[idx];
+							while(idx < end && is_space(result.glyphs[idx])) ++idx;
+							if(idx < end) prepend_space = true;
+						}
+					}
+				};
+
+				// Build a synthetic space template in case reflow joins two lines without a trailing space.
+				dialog_glyph synth_space{};
+				if(dialog.screen && dialog.tint)
+				{
+					auto m = screen_slot_metrics(dialog.z > 0 ? dialog.z : 15.0f);
+					synth_space.index = 0;
+					synth_space.byte = ' ';
+					synth_space.scale = 1.0f;
+					synth_space.advance = float(m.space);
+				}
+				else
+				{
+					synth_space.index = 0;
+					synth_space.byte = ' ';
+					synth_space.scale = dialog.default_scale != 0 ? dialog.default_scale : 1.0f;
+					synth_space.advance = dialog.widths[0] * synth_space.scale;
+				}
+				synth_space.revealed = true;
+
+				for(std::size_t li = 0; li < lines.size(); ++li)
+				{
+					const auto& ln = lines[li];
+					const float dy = ln.line_height > 0 ? ln.line_height : step_y;
+					if(li > 0)
+					{
+						if(ln.blank_before || keep_single_breaks)
+							start_new_line(dy);
+					}
+					if(ln.start == ln.end) continue;
+					const dialog_glyph* space_tpl = &synth_space;
+					for(std::size_t k = ln.start; k < ln.end; ++k)
+						if(is_space(result.glyphs[k])) { space_tpl = &result.glyphs[k]; break; }
+					emit_words(ln.start, ln.end, dy, li > 0 && !keep_single_breaks && !ln.blank_before, space_tpl);
+				}
+				w.max_line_w = std::max(w.max_line_w, cur_x);
+				if(cur_x > dialog.max_width + 1e-4f) w.all_fit = false;
+				w.line_count = line_num;
+				return w;
+			};
+
+			auto accept_wrap = [&](wrap_result&& w) {
+				result.glyphs = std::move(w.glyphs);
+				result.width = w.max_line_w;
+			};
+
+			// Pass A1: wrap within each authored line (keeps authored /L: breaks when vertical room exists).
+			auto a1 = try_wrap(true);
+			if(a1.all_fit && (max_lines == 0 || a1.line_count <= max_lines))
+			{
+				accept_wrap(std::move(a1));
+			}
+			else
+			{
+				// Pass A2: reflow words across single /L: breaks (preserving /L:/L: blank lines).
+				auto a2 = try_wrap(false);
+				if(a2.all_fit && (max_lines == 0 || a2.line_count <= max_lines))
+				{
+					accept_wrap(std::move(a2));
+				}
+				else
+				{
+					// Pass B: page would exceed box line limit — shrink overflowing lines in place so
+					// every line stays within max_width without adding extra lines.
+					float new_max_w = 0;
+					for(const auto& ln : lines)
+					{
+						if(ln.start == ln.end) continue;
+						// Ignore trailing spaces when checking overflow width.
+						std::size_t trim_end = ln.end;
+						while(trim_end > ln.start && is_space(result.glyphs[trim_end - 1])) --trim_end;
+						float line_w = 0;
+						for(std::size_t k = ln.start; k < trim_end; ++k) line_w += result.glyphs[k].advance;
+						if(line_w > dialog.max_width + 1e-4f)
+						{
+							const float factor = dialog.max_width / line_w;
+							float cur_x = 0;
+							for(std::size_t k = ln.start; k < ln.end; ++k)
+							{
+								auto& g = result.glyphs[k];
+								g.scale *= factor;
+								g.advance *= factor;
+								g.x = cur_x;
+								cur_x += g.advance;
+							}
+							line_w = dialog.max_width;
+						}
+						new_max_w = std::max(new_max_w, line_w);
+					}
+					result.width = new_max_w;
+				}
+			}
+		}
 		return result;
+	}
+
+	void fit_dialog_to_boxes(dialog_text& text, std::span<const particles::screen_rectangle> boxes)
+	{
+		if(!text.screen) return;
+		bool centred = false;
+		for(std::size_t i = 0; i + 2 < text.prepared.size(); ++i)
+			if(text.prepared[i] == '/' && (text.prepared[i + 1] == 'c' || text.prepared[i + 1] == 'C') && text.prepared[i + 2] == ':')
+			{
+				centred = true;
+				break;
+			}
+		if(text.tint)
+		{
+			text.max_width = centred ? 960.0f : std::max(0.0f, 980.0f - text.x);
+			const float lh = text.line_height > 0 ? text.line_height : 46.0f;
+			text.max_lines = std::max(1, int((980.0f - text.y) / lh));
+			return;
+		}
+		const auto p = project_dialog_screen(text.x, text.y, text.z);
+		if(p.unit_x <= 0 || p.unit_y <= 0) return;
+
+		const particles::screen_rectangle* enclosing = nullptr;
+		float best_area = 1e30f;
+		for(const auto& b : boxes)
+		{
+			if(b.alpha <= 0) continue;
+			if(b.first[0] <= 0.5f && b.second[0] >= 99.5f && b.first[1] <= 0.5f && b.second[1] >= 99.5f) continue;
+			const float bx0 = b.first[0] * 6.4f, bx1 = b.second[0] * 6.4f;
+			const float by0 = b.first[1] * 4.8f, by1 = b.second[1] * 4.8f;
+			if(bx1 <= bx0 || by1 <= by0) continue;
+			if(p.x >= bx0 - 12.0f && p.x < bx1 && p.y >= by0 - 12.0f && p.y <= by1 + 12.0f)
+			{
+				const float area = (bx1 - bx0) * (by1 - by0);
+				if(area < best_area) { best_area = area; enclosing = &b; }
+			}
+		}
+		if(enclosing)
+		{
+			const float bx0 = enclosing->first[0] * 6.4f, bx1 = enclosing->second[0] * 6.4f;
+			const float by1 = enclosing->second[1] * 4.8f;
+			text.max_width = centred ? std::max(0.0f, (bx1 - bx0 - 12.0f) / p.unit_x)
+				: std::max(0.0f, (bx1 - 6.0f - p.x) / p.unit_x);
+			const float step_px = std::max(0.1f, text.line_height) * p.unit_y;
+			const float half_h = 0.22f * p.unit_y;
+			int lines_fit = 1;
+			while(p.y + float(lines_fit) * step_px + half_h <= by1 + 2.0f && lines_fit < 32)
+				++lines_fit;
+			text.max_lines = lines_fit;
+		}
+		else
+		{
+			text.max_width = centred ? (624.0f / p.unit_x) : std::max(0.0f, (632.0f - p.x) / p.unit_x);
+			text.max_lines = 0;
+		}
 	}
 
 	namespace
@@ -397,7 +659,7 @@ namespace openrayman::game
 	}
 
 	menu_rectangle screen_slot_rectangle(const screen_text::slot& slot, int width, int height,
-		glyph_device device, unsigned language)
+		glyph_device device, unsigned language, bool use_glyphs)
 	{
 		if(!slot.used || !slot.alpha || slot.text.empty() || width <= 0 || height <= 0) return {};
 		dialog_text text;
@@ -406,7 +668,7 @@ namespace openrayman::game
 		auto metrics = screen_slot_metrics(size);
 		text.widths.fill(float(metrics.advance)); text.widths[0] = float(metrics.space);
 		text.line_height = float(metrics.line_height); text.default_scale = 1; text.z = size;
-		apply_device_glyphs(text, device, language);
+		if(use_glyphs) apply_device_glyphs(text, device, language);
 		auto layout = layout_dialog(text);
 		float left = layout.centred ? (1000 - layout.width) / 2 : slot.x;
 		float x0 = 100000, x1 = -100000, y0 = 100000, y1 = -100000;
@@ -600,12 +862,10 @@ namespace openrayman::game
 		}
 
 		// Typos in the game's own text, corrected (docs/IMPROVEMENTS.md). English 390..392 read
-		// "Err. The gale can't be Saved/Loaded/Deleted" (user, 2026-11-30); German 390 omits
-		// the colon in "/O400Enter".
+		// "Err. The gale can't be Saved/Loaded/Deleted" (user, 2026-11-30).
 		std::string fix_text(std::string text)
 		{
 			if(const auto at = text.find("The gale can't"); at != std::string::npos) text.replace(at + 4, 4, "game");
-			if(const auto at = text.find("/O400Enter"); at != std::string::npos) text.insert(at + 5, 1, ':');
 			return text;
 		}
 	}
