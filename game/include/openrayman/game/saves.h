@@ -54,6 +54,13 @@ namespace openrayman::game
 	// the slot folder itself, so the choice lives next to it).
 	// A slot's name in menu encoding and completion (0..1000) from slot.txt; "RAY" and 0 without one.
 	std::pair<std::string, unsigned> save_slot_label(const std::filesystem::path& folder, unsigned slot);
+	// The level name recorded on the optional third line of slot.txt, or empty for older/new-game slots.
+	std::string save_slot_level(const std::filesystem::path& folder, unsigned slot);
+	// The Hall of Doors portal id (Mapmonde node 5 behaviour 1's var0, stored in global actor var67)
+	// for a level reached from the Hall once it is unlocked (story bit 1133 set), or nullopt for
+	// pre-Hall / menu / hub / non-door levels. Shared cutscenes (Batam_10, nego_10) pick the next
+	// unvisited door from the story bits checked by Mapmonde node 5 behaviour 0.
+	std::optional<std::int32_t> hall_portal_for_level(std::string_view level, std::span<const std::uint32_t> story_words);
 	std::optional<bool> read_autosave(const std::filesystem::path& folder, unsigned slot);
 	bool write_autosave(const std::filesystem::path& folder, unsigned slot, bool enabled);
 	void forget_autosave(const std::filesystem::path& folder, unsigned slot);
@@ -65,7 +72,7 @@ namespace openrayman::game
 	void write_save_slot(const std::filesystem::path& root, const std::filesystem::path& game_folder,
 		unsigned slot, std::span<const std::byte> general,
 		const std::map<std::string, std::vector<std::byte>>& levels, const std::string& name, unsigned completion,
-		bool fresh = false);
+		bool fresh = false, std::string_view saved_level = {});
 	std::filesystem::path save_root();
 	// The game's list of saves (0x410A80 sorting with 0x410C50): slots holding a General.sav, newest
 	// written first. The scripts' slot numbers (functions 90..95, 215..217) are positions in it, from 1.

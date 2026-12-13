@@ -1168,3 +1168,224 @@ TEST_CASE("real data: moving past Continue reaches New Game, Load and other entr
  std::error_code ignored;
  std::filesystem::remove_all(root, ignored);
 }
+
+TEST_CASE("Hall of Doors portal mapping covers mid-level, shared-cutscene and pre-Hall levels (#238)")
+{
+ auto with_bits = [](std::initializer_list<std::uint32_t> bits) {
+  std::vector<std::uint32_t> words(45, 0);
+  for(auto bit : bits)
+   if(bit >= 1 && (bit - 1) / 32 < words.size())
+    words[(bit - 1) / 32] |= 1u << ((bit - 1) % 32);
+  return words;
+ };
+ const auto pre_hall = with_bits({1089, 1091});
+ const auto unlocked = with_bits({1133});
+
+ // Pre-Hall: no level maps to a Hall portal until bit 1133 is set.
+ CHECK_FALSE(game::hall_portal_for_level("Jail_10", pre_hall));
+ CHECK_FALSE(game::hall_portal_for_level("Jail_20", pre_hall));
+ CHECK_FALSE(game::hall_portal_for_level("Learn_10", pre_hall));
+ CHECK_FALSE(game::hall_portal_for_level("Ski_10", pre_hall));
+
+ // Non-door levels stay unmapped even after the Hall is unlocked.
+ CHECK_FALSE(game::hall_portal_for_level("Jail_10", unlocked));
+ CHECK_FALSE(game::hall_portal_for_level("Jail_20", unlocked));
+ CHECK_FALSE(game::hall_portal_for_level("Menu", unlocked));
+ CHECK_FALSE(game::hall_portal_for_level("Mapmonde", unlocked));
+ CHECK_FALSE(game::hall_portal_for_level("Bonux", unlocked));
+ CHECK_FALSE(game::hall_portal_for_level("Raycap", unlocked));
+
+ // Direct Hall-door levels (case-insensitive) and their sub-levels.
+ CHECK(game::hall_portal_for_level("Learn_10", unlocked) == 3);
+ CHECK(game::hall_portal_for_level("learn_30", unlocked) == 10);
+ CHECK(game::hall_portal_for_level("Bast_22", unlocked) == 10);
+ CHECK(game::hall_portal_for_level("Learn_60", unlocked) == 10);
+ CHECK(game::hall_portal_for_level("Ski_10", unlocked) == 25);
+ CHECK(game::hall_portal_for_level("Ski_60", unlocked) == 25);
+ CHECK(game::hall_portal_for_level("Vulca_20", unlocked) == 135);
+ CHECK(game::hall_portal_for_level("Chase_22", unlocked) == 15);
+ CHECK(game::hall_portal_for_level("Ly_10", unlocked) == 20);
+ CHECK(game::hall_portal_for_level("poloc_10", unlocked) == 160);
+ CHECK(game::hall_portal_for_level("Rodeo_60", unlocked) == 55);
+ CHECK(game::hall_portal_for_level("Bast_09", unlocked) == 130);
+ CHECK(game::hall_portal_for_level("Cask_30", unlocked) == 130);
+ CHECK(game::hall_portal_for_level("GLob_20", unlocked) == 210);
+ CHECK(game::hall_portal_for_level("Whale_10", unlocked) == 45);
+ CHECK(game::hall_portal_for_level("Plum_20", unlocked) == 195);
+ CHECK(game::hall_portal_for_level("poloc_20", unlocked) == 195);
+ CHECK(game::hall_portal_for_level("Nave_20", unlocked) == 80);
+ CHECK(game::hall_portal_for_level("Seat_11", unlocked) == 40);
+ CHECK(game::hall_portal_for_level("Earth_30", unlocked) == 95);
+ CHECK(game::hall_portal_for_level("Ly_20", unlocked) == 115);
+ CHECK(game::hall_portal_for_level("Helic_30", unlocked) == 105);
+ CHECK(game::hall_portal_for_level("poloc_30", unlocked) == 105);
+ CHECK(game::hall_portal_for_level("Morb_20", unlocked) == 118);
+ CHECK(game::hall_portal_for_level("Ball", unlocked) == 12);
+ CHECK(game::hall_portal_for_level("Mine_10", unlocked) == 12);
+ CHECK(game::hall_portal_for_level("poloc_40", unlocked) == 12);
+ CHECK(game::hall_portal_for_level("Batam_20", unlocked) == 140);
+ CHECK(game::hall_portal_for_level("Astro_10", unlocked) == 140);
+ CHECK(game::hall_portal_for_level("Rhop_10", unlocked) == 145);
+
+ // Shared cutscenes follow Mapmonde node 5 behaviour 0's story-bit routing.
+ CHECK(game::hall_portal_for_level("Batam_10", with_bits({1133})) == 15);
+ CHECK(game::hall_portal_for_level("Batam_10", with_bits({1133, 1097})) == 80);
+ CHECK(game::hall_portal_for_level("Batam_10", with_bits({1133, 1097, 1131})) == 118);
+ CHECK(game::hall_portal_for_level("nego_10", with_bits({1133})) == 160);
+ CHECK(game::hall_portal_for_level("nego_10", with_bits({1133, 1008})) == 195);
+ CHECK(game::hall_portal_for_level("nego_10", with_bits({1133, 1008, 1010})) == 105);
+ CHECK(game::hall_portal_for_level("nego_10", with_bits({1133, 1008, 1010, 1011})) == 12);
+}
+
+TEST_CASE("real data: mid-level and Hall saves load into Mapmonde at the right portal; Jail_20 keeps jail_10 (#238)")
+{
+ auto dir = real_game_dir(); if(!dir) return;
+ auto data = game_data::locate(*dir); REQUIRE(data);
+ auto root = (std::filesystem::temp_directory_path() / "openrayman-tests")
+  / ("hall-portal-load-" + std::to_string(std::random_device{}()));
+ std::filesystem::create_directories(root);
+
+ auto invoke_save = [&](const std::string& level_name, unsigned slot, bool set_hall_unlocked, std::size_t mapmonde_door_node = 0) {
+  auto files = load_level_files(*data, level_name);
+  auto header = read_level_header(files);
+  scene tree(files.memory, header);
+  game::live_memory memory(files.memory);
+  game::interpreter vm(memory, header.main_actor->address());
+  game::register_handlers(vm);
+  game::register_dialog_handlers(vm);
+  game::set_dialog_resolver(vm, files);
+  vm.save_folder = root.string();
+  auto session = std::make_shared<game::save_session>();
+  session->slot = slot;
+  session->name = "TST";
+  game::install_save_handlers(vm, files, header, tree, *dir, session);
+  const auto global = vm.super_object_of(header.fix_actors[2].address());
+  REQUIRE(global != 0);
+  if(set_hall_unlocked)
+   REQUIRE(vm.set_story_bit(std::span{&global, 1}, 1133));
+  vm.set_variable(global, 67, game::value::integer(0)); // stale/unset portal before saving
+  if(mapmonde_door_node)
+   vm.set_variable(tree.node(90).at.address(), 5, game::value::of(game::value_type::actor, tree.node(mapmonde_door_node).data->address()));
+  auto script = memory.allocate(24);
+  memory.write<std::uint32_t>(script, 90);
+  memory.write<std::uint8_t>(script + 7, std::uint8_t(node_type::function));
+  memory.write<std::uint32_t>(script + 8, 0); // active slot
+  memory.write<std::uint8_t>(script + 14, 1);
+  memory.write<std::uint8_t>(script + 15, std::uint8_t(node_type::integer));
+  game::value out;
+  REQUIRE(vm.eval(header.main_actor->address(), script, out) == script + 16);
+  REQUIRE(out.as_int() == 1);
+  return vm.get_variable(global, 67).as_int();
+ };
+
+ // Run Menu's Continue (load_save_position) or Load (function 91 -> behaviour 15) for slot 1.
+ auto run_menu_load = [&](bool use_continue) {
+  auto files = load_level_files(*data, "Menu");
+  auto header = read_level_header(files);
+  scene tree(files.memory, header);
+  game::live_memory memory(files.memory);
+  game::interpreter vm(memory, header.main_actor->address());
+  game::register_handlers(vm);
+  game::register_dialog_handlers(vm);
+  game::set_dialog_resolver(vm, files);
+  vm.save_folder = root.string();
+  auto session = std::make_shared<game::save_session>();
+  game::install_save_handlers(vm, files, header, tree, *dir, session);
+  std::vector<std::uint32_t> actors;
+  for(const auto& n : tree.nodes()) if(n.type == super_object_type::actor) actors.push_back(n.at.address());
+  vm.set_actors(actors);
+  game::input keys(memory, read_input_actions(files));
+  const auto controller = tree.node(6).at.address();
+  game::menu_back_entry back;
+  game::menu_continue_entry cont;
+  game::install_menu_back_routing(vm, keys, controller);
+  vm.before_think = [&](std::uint32_t actor) {
+   if(actor != controller) return false;
+   if(back.update(vm, keys, controller)) return true;
+   return cont.update(vm, keys, controller);
+  };
+  auto tick = [&] {
+   keys.step();
+   game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+   game::drop_site_entry(vm, controller, false);
+   cont.sync(vm, controller);
+  };
+  for(int i = 0; i < 450; ++i) { keys.set_key(0x1C, i == 240); tick(); }
+  REQUIRE(cont.active);
+  if(use_continue)
+  {
+   REQUIRE(cont.selected);
+   keys.pulse_key(0x1C);
+   for(int i = 0; i < 20 && vm.level_request.empty(); ++i) tick();
+  }
+  else
+  {
+   // Move from Continue -> New Game -> Load, open Load list, confirm slot 1.
+   REQUIRE(cont.select(vm, controller, false));
+   REQUIRE(game::select_script_menu_entry(vm, controller, 1, false));
+   keys.pulse_key(0x1C);
+   for(int i = 0; i < 60; ++i) tick();
+   REQUIRE(back.active);
+   keys.pulse_key(0x1C);
+   for(int i = 0; i < 60 && vm.level_request.empty(); ++i) tick();
+  }
+  return std::pair{vm.level_request, vm.menu_request[0]};
+ };
+
+ // 1. Mid-level save in Ski_10 writes var67 = 25 (Marshes of Awakening) and loads Mapmonde at portal 25.
+ CHECK(invoke_save("Ski_10", 1, true) == 25);
+ CHECK(game::save_slot_level(root, 1) == "Ski_10");
+ {
+  const auto [level, portal] = run_menu_load(true);
+  CHECK(level == "mapmonde");
+  CHECK(portal == 25);
+ }
+ {
+  const auto [level, portal] = run_menu_load(false);
+  CHECK(level == "mapmonde");
+  CHECK(portal == 25);
+ }
+
+ // 2. Older/synthetic Learn_30 save with stale var67 = 0 in General.sav still loads Mapmonde at portal 10 via slot.txt.
+ {
+  auto files = load_level_files(*data, "Menu");
+  auto header = read_level_header(files);
+  scene tree(files.memory, header);
+  auto registry = read_save_registry(files.memory, header, tree);
+  game::live_memory tmp(files.memory);
+  game::interpreter tmp_vm(tmp, header.main_actor->address());
+  const auto global = tmp_vm.super_object_of(header.fix_actors[2].address());
+  REQUIRE(tmp_vm.set_story_bit(std::span{&global, 1}, 1133));
+  tmp_vm.set_variable(global, 67, game::value::integer(0));
+  auto general = game::capture_save_entries(tmp, registry.general, registry.general_size);
+  game::write_save_slot(root, *dir, 1, general, {}, "OLD", 150, true, "Learn_30");
+  const auto [level, portal] = run_menu_load(true);
+  CHECK(level == "mapmonde");
+  CHECK(portal == 10);
+ }
+
+ // 3. Save in Mapmonde (arrival/autosave) stores the active door (actor 90.var5 = door 9, Marshes) in var67.
+ CHECK(invoke_save("Mapmonde", 1, true, 9) == 25);
+ {
+  const auto [level, portal] = run_menu_load(true);
+  CHECK(level == "mapmonde");
+  CHECK(portal == 25);
+ }
+
+ // 4. Pre-Hall save in Jail_20 (bit 1133 clear) keeps loading jail_10 and does not redirect to mapmonde.
+ CHECK(invoke_save("Jail_20", 1, false) == 0);
+ CHECK(game::save_slot_level(root, 1) == "Jail_20");
+ {
+  const auto [level, portal] = run_menu_load(true);
+  CHECK(level == "jail_10");
+  CHECK(portal == 0);
+ }
+ {
+  const auto [level, portal] = run_menu_load(false);
+  CHECK(level == "jail_10");
+  CHECK(portal == 0);
+ }
+
+ std::error_code ignored;
+ std::filesystem::remove_all(root, ignored);
+}

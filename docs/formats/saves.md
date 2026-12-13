@@ -403,3 +403,70 @@ or an I/O failure, returns 0; the original list removal assumes a valid menu
 selection. Renames are staged within the save root and reversed on failure;
 an interrupted process or failed rollback can leave a `.Slot-delete-*` folder
 for recovery. No game save files were accessed for this investigation.
+
+## Mid-level and Hall saves return to the right Hall portal (#238)
+
+Both `Menu` node 6 behaviour 15 (`0d/01 +0x2C534`) and the Fix pause controller behaviour 13
+(`0d/00 +0x37B70`) load a save with the same rule: if story bit `1133` (Woods of Light completed,
+Hall of Doors unlocked) is set, they call `procedure_343(global.var67, 99)` and
+`procedure_87("mapmonde")`; otherwise they call `procedure_87("jail_10")`.
+
+In the shipped scripts across all 70 levels, only `Mapmonde` node 5 behaviour 1 (`0d/01 +0xE8C`,
+pressing Esc in the Hall of Doors) ever writes `global.var67`. Neither `Mapmonde` node 89 (the
+Hall arrival save prompt) nor OpenRayman's mid-level "Save before abandoning?" path updated it, so
+loading a mid-level or arrival save could return Rayman to Woods of Light (`0`) or an older door.
+
+OpenRayman derives the canonical `var0` portal id (`global.var67`) for every level reached from
+the Hall of Doors once bit `1133` is set (`hall_portal_for_level` in `game/src/saves.cc`):
+
+- **Save time:** `save_game` writes the current level's Hall portal into `global.var67` before
+  capturing `General.sav`, and records the non-Menu level name on an optional third line of
+  `SlotN/slot.txt`. Inside `Mapmonde` (arrival prompt / autosave), `save_game` reads the active
+  door actor from `actor 90.var5` using `Mapmonde` node 5 behaviour 1's door table and writes that
+  door's `var0` into `global.var67`.
+- **Load time:** `load_position` (used by both Load / function 91 and main-menu Continue) also
+  maps `slot.txt`'s third line through `hall_portal_for_level` when present, so saves whose
+  `General.sav` still held a stale `var67` still open the Hall at that level's portal. Legacy
+  two-line `slot.txt` files keep `General.sav`'s stored `var67`.
+- **Pre-Hall saves:** Levels reached before bit `1133` is set (`Jail_10`, `Jail_20`, and the
+  first visit to `Learn_10`) return no portal and keep the scripts' existing `jail_10` load path.
+
+### Level → Hall portal table (all 70 `Game.dsb` levels)
+
+| Door node | Portal `var0` (`var67`) | Hall door (English) | Entry `var8` | Levels mapped |
+| --- | ---: | --- | --- | --- |
+| 7 | `3` | The Woods of Light | `Learn_10` | `Learn_10` *(only when bit `1133` is set)* |
+| 8 | `10` | The Fairy Glade | `Learn_30` | `Learn_30`, `Learn_31`, `Bast_20`, `Bast_22`, `Learn_60` |
+| 9 | `25` | The Marshes of Awakening | `Ski_10` | `Ski_10`, `Ski_60` |
+| 10 | `135` | The Cave of Bad Dreams | `Vulca_10` | `Vulca_10`, `Vulca_20` |
+| 11 | `15` | The Bayou | `Chase_10` | `Chase_10`, `Chase_22`, `Batam_10` *(`!bit 1097`)* |
+| 12 | `20` | The Walk of Life | `Ly_10` | `Ly_10` |
+| 13 | `160` | The Sanctuary of Water and Ice | `Water_10` | `Water_10`, `Water_20`, `poloc_10`, `nego_10` *(`!bit 1008`)* |
+| 14 | `55` | The Menhir Hills | `Rodeo_10` | `Rodeo_10`, `Rodeo_40`, `Rodeo_60` |
+| 15 | `130` | The Echoing Caves | `Bast_10` | `Bast_09` *(`!bit 1093`)*, `Bast_10`, `Cask_10`, `Cask_30` |
+| 16 | `210` | The Canopy | `Glob_30` | `GLob_30`, `GLob_10`, `GLob_20` |
+| 17 | `45` | Whale Bay | `Whale_00` | `Whale_00`, `Whale_05`, `Whale_10` |
+| 18 | `195` | The Sanctuary of Stone and Fire | `Plum_00$01$00` | `Plum_00`, `Plum_10`, `Plum_20`, `poloc_20`, `nego_10` *(`bit 1008 && !bit 1010`)* |
+| 19 | `80` | The Precipice | `Nave_10` | `Nave_10`, `Nave_15`, `Nave_20`, `Batam_10` *(`bit 1097 && !bit 1131`)* |
+| 20 | `40` | The Top of the World | `Seat_10` | `Seat_10`, `Seat_11` |
+| 21 | `95` | The Sanctuary of Rock and Lava | `Earth_10` | `Earth_10`, `Earth_20`, `Earth_30` |
+| 22 | `115` | The Walk of Power | `Ly_20` | `Ly_20` |
+| 23 | `105` | Beneath the Sanctuary of Rock and Lava | `Helic_10` | `Helic_10`, `Helic_20`, `Helic_30`, `poloc_30`, `nego_10` *(`bit 1008 && bit 1010 && !bit 1011`)* |
+| 74 | `118` | Tomb of the Ancients | `Morb_00` | `Morb_00`, `Morb_10`, `Morb_20`, `Batam_10` *(`bit 1097 && bit 1131`)* |
+| 24 | `12` | The Iron Mountains | `Learn_40` | `Learn_40`, `Ball`, `ile_10`, `Mine_10`, `poloc_40`, `nego_10` *(`bit 1008 && bit 1010 && bit 1011`)* |
+| 25 | `140` | The Prison Ship | `Boat01` | `Batam_20` *(`!bit 1108`)*, `Boat01`, `Boat02`, `Astro_00`, `Astro_10` |
+| 26 | `145` | The Crow's Nest | `Rhop_10` | `Rhop_10` |
+
+Door node 27 (`Astro_20`, unlock `(99, 99)`) is unused and absent from both `Mapmonde` node 5
+behaviour 1 and node 90 behaviour 0. The remaining 8 levels (`Menu`, `Mapmonde`, `Jail_10`,
+`Jail_20`, `Bonux`, `Raycap`, `end_10`, `staff_10`) have no fixed door override.
+
+**Where this came from (#238):** Own analysis of all 70 installed GOG levels on 2026-12-13 using
+`ortool brain`, `ortool info`, `ortool run` (`ORTOOL_VARS`), and headless level-script scans:
+`Mapmonde` node 5 behaviour 0 (`0d/01 +0x7B0..+0x7D0`, shared cutscene routing) and behaviour 1
+(`0d/01 +0xE8C`, canonical `var0` → `actor 3.var67`), `Mapmonde` node 90 behaviour 0
+(`0d/01 +0x7868`, all accepted `var0` IDs per door), `Mapmonde` door actors nodes 7..27 and 74
+(variables `var0..var8` and Fix strings `0x5044..0x505E`), `Menu` node 6 behaviour 15
+(`0d/01 +0x2C534`), Fix pause controller behaviour 13 (`0d/00 +0x37B70`), and every level's
+connector (`Learn_30` node 61 model), exit-portal (`Learn_30` node 63 model), and `procedure_86`/
+`87`/`343` calls. No installed save files were read.

@@ -4,6 +4,7 @@
 #include <charconv>
 #include <openrayman/input.h>
 #include <openrayman/game/dialog.h>
+#include <openrayman/game/first_visit.h>
 #include <openrayman/game/ui_text.h>
 #include <cctype>
 #include <random>
@@ -207,6 +208,43 @@ namespace openrayman::game
 			return std::string(trim_menu_name(text).substr(0, menu_name_limit));
 		}
 
+		bool valid_level_name(std::string_view level)
+		{
+			return !level.empty() && std::ranges::all_of(level, [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+		}
+
+		bool same_level(std::string_view a, std::string_view b)
+		{
+			return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+		}
+
+		// Mapmonde node 5 behaviour 1 (0d/01 +0xE8C): each of the 21 playable Hall doors maps its
+		// scene node to the canonical var0 value written into global actor var67 on Esc.
+		std::optional<std::int32_t> hall_portal_for_mapmonde_door(interpreter& vm, const scene& tree)
+		{
+			if(tree.nodes().size() <= 90) return std::nullopt;
+			const auto selector = tree.node(90).at.address();
+			if(!selector) return std::nullopt;
+			std::uint32_t door_actor = 0;
+			try
+			{
+				const auto current = vm.get_variable(selector, 5);
+				if(current.type != value_type::actor) return std::nullopt;
+				door_actor = current.word();
+			}
+			catch(const std::exception&) { return std::nullopt; }
+			if(!door_actor) return std::nullopt;
+			constexpr std::pair<std::size_t, std::int32_t> doors[] = {
+				{7, 3}, {8, 10}, {9, 25}, {10, 135}, {11, 15}, {12, 20}, {13, 160},
+				{14, 55}, {15, 130}, {16, 210}, {17, 45}, {18, 195}, {19, 80}, {20, 40},
+				{21, 95}, {22, 115}, {23, 105}, {74, 118}, {24, 12}, {25, 140}, {26, 145},
+			};
+			for(const auto& [node, portal] : doors)
+				if(node < tree.nodes().size() && tree.node(node).data && tree.node(node).data->address() == door_actor)
+					return portal;
+			return std::nullopt;
+		}
+
 		std::pair<std::string, unsigned> slot_info(const std::filesystem::path& root, unsigned slot)
 		{
 			std::ifstream in(root / ("Slot" + std::to_string(slot)) / "slot.txt");
@@ -306,7 +344,8 @@ namespace openrayman::game
 	// Build a complete replacement beside the slot; a failed encode/write never touches it.
 	void write_save_slot(const std::filesystem::path& root, const std::filesystem::path& game_folder,
 		unsigned slot, std::span<const std::byte> general,
-		const std::map<std::string, std::vector<std::byte>>& levels, const std::string& name, unsigned completion, bool fresh)
+		const std::map<std::string, std::vector<std::byte>>& levels, const std::string& name, unsigned completion,
+		bool fresh, std::string_view saved_level)
 	{
 		namespace fs = std::filesystem;
 		auto protected_folder = game_folder;
@@ -315,8 +354,10 @@ namespace openrayman::game
 		auto dest = root / ("Slot" + std::to_string(slot));
 		if(inside(root, protected_folder) || inside(dest, protected_folder)) throw format_error("save destination must be outside the game folder");
 		for(const auto& [level, bytes] : levels)
-			if(level.empty() || !std::ranges::all_of(level, [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
+			if(!valid_level_name(level))
 				throw format_error("invalid save level name");
+		if(!saved_level.empty() && !valid_level_name(saved_level))
+			throw format_error("invalid save level name");
 		fs::create_directories(root);
 		auto stage = root / (".Slot" + std::to_string(slot) + "-" + std::to_string(std::random_device{}()));
 		auto backup = stage; backup += ".previous";
@@ -337,6 +378,7 @@ namespace openrayman::game
 			const auto label = save_name(name);
 			const auto utf8 = menu_name_utf8(label);
 			info << (filter_menu_name(utf8) == label ? utf8 : label) << '\n' << std::min(1000u, completion) << '\n';
+			if(!saved_level.empty()) info << saved_level << '\n';
 			info.close();
 			if(!info) throw format_error("cannot write slot metadata");
 			if(fs::exists(dest)) { fs::rename(dest, backup); moved = true; }
@@ -365,6 +407,63 @@ namespace openrayman::game
 	std::pair<std::string, unsigned> save_slot_label(const std::filesystem::path& folder, unsigned slot)
 	{
 		return slot_info(folder, slot);
+	}
+
+	std::string save_slot_level(const std::filesystem::path& folder, unsigned slot)
+	{
+		std::ifstream in(folder / ("Slot" + std::to_string(slot)) / "slot.txt");
+		std::string name, completion, level;
+		if(!std::getline(in, name) || !std::getline(in, completion) || !std::getline(in, level)) return {};
+		if(!level.empty() && level.back() == '\r') level.pop_back();
+		return valid_level_name(level) ? level : std::string{};
+	}
+
+	// Level -> Hall of Doors portal id (Mapmonde node 5 behaviour 1's var0, stored in global actor
+	// var67). Derived from Mapmonde nodes 5, 7..26, 74 and 90 plus every level's connector and
+	// exit-portal scripts (docs/formats/saves.md).
+	std::optional<std::int32_t> hall_portal_for_level(std::string_view level, std::span<const std::uint32_t> story_words)
+	{
+		if(!story_has(story_words, 1133)) return std::nullopt; // Hall of Doors not unlocked yet
+		constexpr std::pair<std::string_view, std::int32_t> table[] = {
+			{"Learn_10", 3},
+			{"Learn_30", 10}, {"Learn_31", 10}, {"Bast_20", 10}, {"Bast_22", 10}, {"Learn_60", 10},
+			{"Ski_10", 25}, {"Ski_60", 25},
+			{"Vulca_10", 135}, {"Vulca_20", 135},
+			{"Chase_10", 15}, {"Chase_22", 15},
+			{"Ly_10", 20},
+			{"Water_10", 160}, {"Water_20", 160}, {"poloc_10", 160},
+			{"Rodeo_10", 55}, {"Rodeo_40", 55}, {"Rodeo_60", 55},
+			{"Bast_09", 130}, {"Bast_10", 130}, {"Cask_10", 130}, {"Cask_30", 130},
+			{"GLob_30", 210}, {"GLob_10", 210}, {"GLob_20", 210},
+			{"Whale_00", 45}, {"Whale_05", 45}, {"Whale_10", 45},
+			{"Plum_00", 195}, {"Plum_10", 195}, {"Plum_20", 195}, {"poloc_20", 195},
+			{"Nave_10", 80}, {"Nave_15", 80}, {"Nave_20", 80},
+			{"Seat_10", 40}, {"Seat_11", 40},
+			{"Earth_10", 95}, {"Earth_20", 95}, {"Earth_30", 95},
+			{"Ly_20", 115},
+			{"Helic_10", 105}, {"Helic_20", 105}, {"Helic_30", 105}, {"poloc_30", 105},
+			{"Morb_00", 118}, {"Morb_10", 118}, {"Morb_20", 118},
+			{"Learn_40", 12}, {"Ball", 12}, {"ile_10", 12}, {"Mine_10", 12}, {"poloc_40", 12},
+			{"Batam_20", 140}, {"Boat01", 140}, {"Boat02", 140}, {"Astro_00", 140}, {"Astro_10", 140},
+			{"Rhop_10", 145},
+		};
+		for(const auto& [name, portal] : table)
+			if(same_level(level, name)) return portal;
+		// Shared cutscenes routed by Mapmonde node 5 behaviour 0 (0d/01 +0x7B0..+0x7D0).
+		if(same_level(level, "Batam_10"))
+		{
+			if(!story_has(story_words, 1097)) return 15;  // The Bayou (door 11)
+			if(!story_has(story_words, 1131)) return 80;  // The Precipice (door 19)
+			return 118;                                    // Tomb of the Ancients (door 74)
+		}
+		if(same_level(level, "nego_10"))
+		{
+			if(!story_has(story_words, 1008)) return 160; // Sanctuary of Water and Ice (door 13)
+			if(!story_has(story_words, 1010)) return 195; // Sanctuary of Stone and Fire (door 18)
+			if(!story_has(story_words, 1011)) return 105; // Beneath Rock and Lava (door 23)
+			return 12;                                     // The Iron Mountains (door 24)
+		}
+		return std::nullopt;
 	}
 
 	std::optional<bool> read_autosave(const std::filesystem::path& folder, unsigned slot)
@@ -509,7 +608,11 @@ namespace openrayman::game
 		auto registry = read_save_registry(files.memory, header, tree);
 		auto level = files.name;
 		auto root = std::filesystem::path(vm.save_folder);
-		const bool menu = std::ranges::equal(level, std::string_view("Menu"), [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
+		const bool menu = same_level(level, "Menu");
+		const bool mapmonde = same_level(level, "Mapmonde");
+		const std::uint32_t global_controller = header.fix_actors.size() >= 3
+			? vm.super_object_of(header.fix_actors[2].address()) : 0;
+		auto shared_tree = std::make_shared<scene>(tree);
 		// The autosave choice of the slot being played (reloaded when the slot changes).
 		auto settings = [=] {
 			if(session->slot && session->settings_slot != session->slot)
@@ -533,12 +636,24 @@ namespace openrayman::game
 					.value_or(std::pair{session->name, session->completion});
 				try
 				{
+					// Card #238: store the Hall of Doors return portal in global var67 before
+					// capturing General.sav, for both mid-level saves and Hall arrival/autosaves
+					// (Mapmonde node 89 leaves var67 untouched; only Esc in node 5 writes it).
+					if(index != 93 && global_controller)
+					{
+						const auto story = vm.story_words(std::span{&global_controller, 1});
+						const auto portal = mapmonde
+							? (story_has(story, 1133) ? hall_portal_for_mapmonde_door(vm, *shared_tree) : std::nullopt)
+							: hall_portal_for_level(level, story);
+						if(portal) vm.set_variable(global_controller, 67, value::integer(*portal));
+					}
 					auto general = index == 93 ? new_game_general(vm, registry)
 						: capture_save_entries(vm.memory(), registry.general, registry.general_size);
 
 					auto levels = index == 93 ? std::map<std::string, std::vector<std::byte>>{} : session->levels;
 					levels[level] = capture_save_entries(vm.memory(), registry.level, registry.level_size);
-					write_save_slot(root, game_folder, slot, general, levels, name, completion, index == 93);
+					const std::string_view saved_level = (index == 93 || menu) ? std::string_view{} : std::string_view(level);
+					write_save_slot(root, game_folder, slot, general, levels, name, completion, index == 93, saved_level);
 					session->slot = slot;
 					session->name = std::move(name);
 					session->completion = completion;
@@ -772,7 +887,7 @@ namespace openrayman::game
 		// 91: 0x47D830 case 0x5B. Load a slot: 0x410F20 copies it to the working slot, 0x410410
 		// reads its General.sav into memory, and the level files apply at the next level change.
 		// A slot of 0 does nothing and fails.
-		auto load_position = [=, &vm, tree = std::make_shared<scene>(tree)](int position) -> bool {
+		auto load_position = [=, &vm, tree = shared_tree](int position) -> bool {
 			// A list position (0x410F20 maps it through 0x4081D0).
 			const unsigned slot = slot_at(root, position);
 			if(slot < 1 || slot > max_save_slots) return false;
@@ -792,6 +907,19 @@ namespace openrayman::game
 					levels[name.substr(0, name.size() - 6)] = level_save.bytes; // each level checks its own size
 				}
 				apply_save_entries(vm, *tree, registry.general, general.bytes, registry.general_size);
+				// Card #238: if slot.txt names a Hall-reachable level (e.g. a mid-level save made
+				// before save-time var67 tracking), select its Hall of Doors portal in global var67
+				// before Menu beh 15 / Pause beh 13 calls procedure_343(var67, 99); procedure_87("mapmonde").
+				if(global_controller)
+				{
+					const auto saved_level = save_slot_level(root, slot);
+					if(!saved_level.empty())
+					{
+						const auto story = vm.story_words(std::span{&global_controller, 1});
+						if(auto portal = hall_portal_for_level(saved_level, story))
+							vm.set_variable(global_controller, 67, value::integer(*portal));
+					}
+				}
 				session->slot = slot;
 				settings();
 				session->levels = std::move(levels);
