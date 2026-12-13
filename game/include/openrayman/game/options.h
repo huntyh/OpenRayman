@@ -12,7 +12,7 @@ namespace openrayman::game
 		int fullscreen = 0; // 0 windowed, 1 borderless, 2 exclusive (old 1 stays borderless)
 		int display_width = 0, display_height = 0, refresh_millihz = 0;
 		bool loading_screens = true, visual_improvements = true;
-		bool cutscene_skip = true, rumble = true;
+		bool cutscene_skip = true, rumble = true, button_prompts = true;
 		int rumble_strength = 5;
 		int antialiasing = 2; // requested MSAA sample count; 2x by default (user, 2026-11-25)
 		int renderer = 0; // 0 OpenGL, 1 Vulkan (taken at the next start; --renderer and OPENRAYMAN_RENDERER override it)
@@ -22,7 +22,7 @@ namespace openrayman::game
 	engine_options read_options(const std::filesystem::path& root);
 	bool write_options(const std::filesystem::path& root, const engine_options& options);
 
-	enum class option_id { sound, display, game, back, music, effects, fullscreen, display_mode, vsync, fps, loading, language, autosave, visual_improvements, cutscene_skip, rumble, rumble_strength, antialiasing, renderer, graphics };
+	enum class option_id { sound, display, game, back, music, effects, fullscreen, display_mode, vsync, fps, loading, language, autosave, visual_improvements, cutscene_skip, rumble, rumble_strength, antialiasing, renderer, graphics, button_prompts };
 	struct option_entry { option_id id; };
 	// Future entries belong here: cutscene bars #5, widescreen/HDR #43, controller #101.
 	class options_page

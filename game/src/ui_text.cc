@@ -25,6 +25,8 @@ namespace openrayman::game
 			{{"Antialiasing", "Anticrénelage", "Kantenglättung", "Suavizado de bordes", "Antialiasing"}},
 			{{"Renderer", "Rendu", "Renderer", "Renderizador", "Renderer"}},
 			{{"Graphics", "Graphismes", "Grafik", "Gráficos", "Grafica"}},
+			// French omits the circumflex on 'o' because the shipped menu font has no glyph for 0xF4 (ô).
+			{{"Button prompts", "Icones de boutons", "Tastensymbole", "Iconos de botones", "Icone dei tasti"}},
 			{{"Options", "Options", "Optionen", "Opciones", "Opzioni"}},
 			{{"Options - Sound", "Options - Son", "Optionen - Ton", "Opciones - Sonido", "Opzioni - Audio"}},
 			{{"Options - Display", "Options - Affichage", "Optionen - Anzeige", "Opciones - Pantalla", "Opzioni - Schermo"}},

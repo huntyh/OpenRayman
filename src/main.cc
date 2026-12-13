@@ -743,6 +743,11 @@ namespace
 		}
 	}
 
+	bool button_prompts_enabled(const app& a)
+	{
+		return a.forced_glyph_device.has_value() || a.options.button_prompts;
+	}
+
 	game::glyph_device current_glyph_device(const app& a)
 	{
 		return a.forced_glyph_device ? *a.forced_glyph_device : a.active_device;
@@ -751,7 +756,7 @@ namespace
 	game::screen_text menu_text_now(const app& a)
 	{
 		if(a.saves->confirmation) return game::confirmation_slots(*a.saves, a.vm->language);
-		if(editing_save_name(a)) return a.name_editor.slots(a.vm->language, current_glyph_device(a));
+		if(editing_save_name(a)) return a.name_editor.slots(a.vm->language, button_prompts_enabled(a) ? current_glyph_device(a) : game::glyph_device::keyboard);
 		return a.vm->screen_text();
 	}
 
@@ -765,7 +770,7 @@ namespace
 		if(a.saves->question || a.saves->explaining) {
 			slots.clear();
 			if(a.saves->question) { slots.set(2,390,580,game::ui_text(game::ui_key::yes,a.vm->language),255,14); slots.set(3,560,580,game::ui_text(game::ui_key::no,a.vm->language),255,14); }
-			else slots.set(2,500,660,"/C:" + game::ui_text(game::ui_key::continue_hint,a.vm->language,current_glyph_device(a)),255,10);
+			else slots.set(2,500,660,"/C:" + game::ui_text(game::ui_key::continue_hint,a.vm->language,button_prompts_enabled(a) ? current_glyph_device(a) : game::glyph_device::keyboard),255,10);
 		}
 		for(std::size_t i = 0; i < game::screen_text::slot_count; ++i) {
 			const auto& slot = slots.at(i);
@@ -783,7 +788,7 @@ namespace
 			else if(a.menu_back.active && i == game::menu_back_entry::slot) {}
 			else if(a.menu_continue.active && i == game::menu_continue_entry::slot) {}
 			else if(!game::script_menu_entry(*a.vm, slot.owner, int(i), a.vm->paused())) continue;
-			targets.push_back({game::screen_slot_rectangle(slot,w,h,current_glyph_device(a),a.vm->language),int(i),slot.owner,values});
+			targets.push_back({game::screen_slot_rectangle(slot,w,h,current_glyph_device(a),a.vm->language,button_prompts_enabled(a)),int(i),slot.owner,values});
 		}
 		return targets;
 	}
@@ -1155,7 +1160,9 @@ namespace
 			{ SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 12 },  // camera left (Q)
 			{ SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 13 }, // camera right (W); both: action 18 (Num0)
 			{ SDL_GAMEPAD_BUTTON_LEFT_STICK, 14 },     // action 12
-			{ SDL_GAMEPAD_BUTTON_RIGHT_STICK, 14 },
+			// Ours (user, 2026-12-13): Right Stick click -> End (actions 19, 120: snap camera behind Rayman).
+			// Reassigned from action 12 (which already has West, LT, RT and Left Stick click).
+			{ SDL_GAMEPAD_BUTTON_RIGHT_STICK, openrayman::game::input::camera_reset_button },
 			// Ours (user, 2026-12-07): Select / Back / View / Share / Create / Minus -> F1 (Murfy help, Knowledge of the World).
 			{ SDL_GAMEPAD_BUTTON_BACK, openrayman::game::input::select_button },
 		};
@@ -1247,6 +1254,8 @@ namespace
 		{
 			a.input->set_extra_button(22, p.pad, openrayman::game::input::select_button, true);
 			a.input->set_extra_button(23, p.pad, openrayman::game::input::select_button, true);
+			a.input->set_extra_button(19, p.pad, openrayman::game::input::camera_reset_button, true);
+			a.input->set_extra_button(120, p.pad, openrayman::game::input::camera_reset_button, true);
 		}
 		auto axis = [&](SDL_GamepadAxis sdl) { return std::int32_t(SDL_GetGamepadAxis(p.handle, sdl)); };
 		// Our choice, as in most games: the right stick pushed past half way left or right turns
@@ -3237,6 +3246,10 @@ namespace
 			try
 			{
 				a.input = std::make_unique<openrayman::game::input>(*a.live, read_input_actions(files));
+				// Ours (user, 2026-12-13): E (DirectInput 0x12) acts as End (actions 19, 120: snap camera
+				// behind Rayman) for keyboards without a dedicated End key (Num1 shoots even with Num Lock off).
+				a.input->set_extra_key(19, 0x12, true);
+				a.input->set_extra_key(120, 0x12, true);
 			}
 			catch(const std::exception& e)
 			{
@@ -3900,8 +3913,9 @@ namespace
 				// world; only the pause menu's text shows (user, 2026-11-15, card 38).
 				if(a.vm->paused() || a.saves->confirmation)
 					dialogs.clear();
+				const bool prompts_on = button_prompts_enabled(a);
 				const auto glyph_dev = current_glyph_device(a);
-				auto tr = [&](game::ui_key key) { return game::ui_text(key, a.vm->language, glyph_dev); };
+				auto tr = [&](game::ui_key key) { return game::ui_text(key, a.vm->language, prompts_on ? glyph_dev : game::glyph_device::keyboard); };
 				auto menu_slots = menu_text_now(a);
 				if(a.saves->question) {
 					menu_slots.clear();
@@ -3990,9 +4004,13 @@ namespace
 						add_overlay_text(".", 755 + 18.0f * float(tr(game::ui_key::saving).size() + dot), 920 + bob - 14.0f * hop * hop, 8, saving, true);
 					}
 				}
-				for(auto& d : dialogs)
-					game::apply_device_glyphs(d, glyph_dev, a.vm->language);
 				const auto& boxes = a.vm->particles().screen_rectangles();
+				if(prompts_on)
+					for(auto& d : dialogs)
+					{
+						game::apply_device_glyphs(d, glyph_dev, a.vm->language);
+						game::fit_dialog_to_boxes(d, boxes);
+					}
 				const auto images = a.vm->particles().screen_draw_images(a.vm->paused());
 				// OPENRAYMAN_OVERLAY_LOG: with a screenshot, what is on the screen and each piece's class
 				// (edge HUD or the centred block), for tools/text_pictures.py.
