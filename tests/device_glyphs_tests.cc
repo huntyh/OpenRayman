@@ -2,6 +2,7 @@
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #include <openrayman/game/device_glyphs.h>
 #include <openrayman/game/dialog.h>
+#include <openrayman/game/input.h>
 #include <openrayman/game/live_memory.h>
 #include <openrayman/game/menu.h>
 #include <openrayman/game/screen_text.h>
@@ -9,10 +10,19 @@
 #include <openrayman/game_data.h>
 #include <openrayman/memory_image.h>
 
+#include <cmath>
 #include <cstdlib>
 #include <doctest/doctest.h>
 
 using namespace openrayman::game;
+
+namespace
+{
+	std::string tok(glyph_icon icon)
+	{
+		return "/g" + std::to_string(int(icon)) + ":";
+	}
+}
 
 TEST_CASE("device glyphs: control words map across all five languages")
 {
@@ -126,7 +136,7 @@ TEST_CASE("device glyphs: control sequences and per-device assets")
 	REQUIRE(control_glyphs(control_action::shoot, glyph_device::xbox).size() == 1);
 	CHECK(control_glyphs(control_action::shoot, glyph_device::xbox)[0] == glyph_icon::east);
 
-	// F1 maps to Select on gamepads and F1 keycap on keyboard; End stays text on gamepads.
+	// F1 maps to Select on gamepads and F1 keycap on keyboard; End maps to Right Stick click on gamepads and [End][E] on keyboard.
 	REQUIRE(control_glyphs(control_action::help, glyph_device::xbox).size() == 1);
 	CHECK(control_glyphs(control_action::help, glyph_device::xbox)[0] == glyph_icon::select);
 	REQUIRE(control_glyphs(control_action::help, glyph_device::playstation).size() == 1);
@@ -135,11 +145,18 @@ TEST_CASE("device glyphs: control sequences and per-device assets")
 	CHECK(control_glyphs(control_action::help, glyph_device::nintendo_switch)[0] == glyph_icon::select);
 	REQUIRE(control_glyphs(control_action::help, glyph_device::steam_deck).size() == 1);
 	CHECK(control_glyphs(control_action::help, glyph_device::steam_deck)[0] == glyph_icon::select);
-	CHECK(control_glyphs(control_action::camera_end, glyph_device::playstation).empty());
+	for(auto dev : {glyph_device::xbox, glyph_device::playstation, glyph_device::nintendo_switch, glyph_device::steam_deck})
+	{
+		auto cam_end = control_glyphs(control_action::camera_end, dev);
+		REQUIRE(cam_end.size() == 1);
+		CHECK(cam_end[0] == glyph_icon::stick_r_press);
+	}
 	REQUIRE(control_glyphs(control_action::help, glyph_device::keyboard).size() == 1);
 	CHECK(control_glyphs(control_action::help, glyph_device::keyboard)[0] == glyph_icon::key_f1);
-	REQUIRE(control_glyphs(control_action::camera_end, glyph_device::keyboard).size() == 1);
-	CHECK(control_glyphs(control_action::camera_end, glyph_device::keyboard)[0] == glyph_icon::key_end);
+	auto kb_end = control_glyphs(control_action::camera_end, glyph_device::keyboard);
+	REQUIRE(kb_end.size() == 2);
+	CHECK(kb_end[0] == glyph_icon::key_end);
+	CHECK(kb_end[1] == glyph_icon::key_e);
 
 	// Keyboard letter keycaps follow per-language layouts (EN QWERTY, FR AZERTY, DE QWERTZ).
 	CHECK(control_glyphs(control_action::jump, glyph_device::keyboard, 0)[0] == glyph_icon::key_a);
@@ -165,6 +182,12 @@ TEST_CASE("device glyphs: control sequences and per-device assets")
 	CHECK_FALSE(glyph_asset_for(glyph_device::keyboard, glyph_icon::south));
 	CHECK_FALSE(glyph_asset_for(glyph_device::keyboard, glyph_icon::select));
 	CHECK_FALSE(glyph_asset_for(glyph_device::xbox, glyph_icon::key_a));
+	CHECK(glyph_asset_for(glyph_device::keyboard, glyph_icon::key_0)->path == "keyboard/keyboard_num0.png");
+	CHECK(glyph_asset_for(glyph_device::keyboard, glyph_icon::key_e)->path == "keyboard/keyboard_e.png");
+	CHECK(glyph_asset_for(glyph_device::xbox, glyph_icon::stick_r_press)->path == "xbox/xbox_stick_r_press.png");
+	CHECK(glyph_asset_for(glyph_device::playstation, glyph_icon::stick_r_press)->path == "playstation/playstation_stick_r_press.png");
+	CHECK(glyph_asset_for(glyph_device::nintendo_switch, glyph_icon::stick_r_press)->path == "switch/switch_stick_r_press.png");
+	CHECK(glyph_asset_for(glyph_device::steam_deck, glyph_icon::stick_r_press)->path == "steamdeck/steamdeck_stick_r_press.png");
 	CHECK(glyph_asset_for(glyph_device::keyboard, glyph_icon::key_enter)->path == "keyboard/keyboard_enter.png");
 	CHECK(glyph_asset_for(glyph_device::keyboard, glyph_icon::key_space)->path == "keyboard/keyboard_space.png");
 	CHECK(glyph_asset_for(glyph_device::keyboard, glyph_icon::key_arrows)->path == "keyboard/keyboard_arrows.png");
@@ -199,7 +222,8 @@ TEST_CASE("device glyphs: text rewriting covers keyboard keycaps, pads, cleanup 
 {
 	const std::string sample = "/o400:press /o200:A/o400: to jump. press /o200:Space/o400: to shoot. Keep /o200:F1/o400: pressed.";
 	auto kb = rewrite_control_text(sample, 100, glyph_device::keyboard, 0, 514);
-	CHECK(kb.prepared == "/o400:press /o200:/g21:/o400: to jump. press /o200:/g28:/o400: to shoot. Keep /o200:/g33:/o400: pressed.");
+	CHECK(kb.prepared == "/o400:press /o200:" + tok(glyph_icon::key_a) + "/o400: to jump. press /o200:"
+		+ tok(glyph_icon::key_space) + "/o400: to shoot. Keep /o200:" + tok(glyph_icon::key_f1) + "/o400: pressed.");
 	// Original visible chars: 55; "Space"(5)->1, "F1"(2)->1 => 50.
 	CHECK(kb.revealed == 50);
 
@@ -213,45 +237,45 @@ TEST_CASE("device glyphs: text rewriting covers keyboard keycaps, pads, cleanup 
 	auto mid = rewrite_control_text(sample, 24, glyph_device::xbox, 0, 514);
 	CHECK(mid.revealed == 24);
 
-	// Non-shooting Space (confirm/continue) maps to South (/g0:) on pad and [Space] (/g28:) on keyboard.
+	// Non-shooting Space (confirm/continue) maps to South (/g0:) on pad and [Space] on keyboard.
 	const std::string cont_space = "/o400:Press /o200:Space/o400: to continue.";
 	CHECK(rewrite_control_text(cont_space, 100, glyph_device::xbox, 0).prepared
 		== "/o400:Press /o200:/g0:/o400: to continue.");
 	CHECK(rewrite_control_text(cont_space, 100, glyph_device::keyboard, 0).prepared
-		== "/o400:Press /o200:/g28:/o400: to continue.");
+		== "/o400:Press /o200:" + tok(glyph_icon::key_space) + "/o400: to continue.");
 
 	// Trailing punctuation inside /o200: (non-English ID 489) and spaces (ID 404) are preserved.
 	auto esc = rewrite_control_text("/o400:press /o200:ESC.:", 50, glyph_device::playstation, 1);
 	CHECK(esc.prepared == "/o400:press /o200:/g8:.:");
 	auto esc_kb = rewrite_control_text("/o400:press /o200:ESC.:", 50, glyph_device::keyboard, 1);
-	CHECK(esc_kb.prepared == "/o400:press /o200:/g31:.:");
+	CHECK(esc_kb.prepared == "/o400:press /o200:" + tok(glyph_icon::key_escape) + ".:");
 	auto enter_sp = rewrite_control_text("/C:press /O200:Enter /O0:to save.", 50, glyph_device::xbox, 0);
 	CHECK(enter_sp.prepared == "/C:press /O200:/g0: /O0:to save.");
 
 	// Redundant button words around replaced glyphs are cleaned up across EN, FR, ES and DE.
 	const std::string en387 = "/C:/O400:Saved/L:Press the /O200:Enter /O400:button /L:to continue";
 	CHECK(rewrite_control_text(en387, 100, glyph_device::keyboard, 0, 387).prepared
-		== "/C:/O400:Saved/L:Press /O200:/g30:/O400:/L:to continue");
+		== "/C:/O400:Saved/L:Press /O200:" + tok(glyph_icon::key_enter) + "/O400:/L:to continue");
 	CHECK(rewrite_control_text(en387, 100, glyph_device::xbox, 0, 387).prepared
 		== "/C:/O400:Saved/L:Press /O200:/g0:/O400:/L:to continue");
 	const std::string fr387 = "/C:Sauvee/L:Pressez le bouton /O400:Enter/O0:/L:pour continuer.";
 	CHECK(rewrite_control_text(fr387, 100, glyph_device::keyboard, 1, 387).prepared
-		== "/C:Sauvee/L:Pressez /O400:/g30:/O0:/L:pour continuer.");
+		== "/C:Sauvee/L:Pressez /O400:" + tok(glyph_icon::key_enter) + "/O0:/L:pour continuer.");
 	const std::string es387 = "/C:/O400:Grabada/L:Pulsa /O200:Intro /O400:bot\xf3n /L:para continuar";
 	CHECK(rewrite_control_text(es387, 100, glyph_device::xbox, 2, 387).prepared
 		== "/C:/O400:Grabada/L:Pulsa /O200:/g0:/O400:/L:para continuar");
 	const std::string es213 = "/o400:Activa y deja/l:pulsado el bot\xf3n /o200:Q/o400:.";
 	CHECK(rewrite_control_text(es213, 100, glyph_device::keyboard, 2, 213).prepared
-		== "/o400:Activa y deja/l:pulsado /o200:/g21:/o400:.");
+		== "/o400:Activa y deja/l:pulsado /o200:" + tok(glyph_icon::key_a) + "/o400:.");
 	const std::string de665 = "/c:/o200:Weiter mit /o200:Enter/o200: Knopf.";
 	CHECK(rewrite_control_text(de665, 100, glyph_device::keyboard, 4, 665).prepared
-		== "/c:/o200:Weiter mit /o200:/g30:/o200:.");
+		== "/c:/o200:Weiter mit /o200:" + tok(glyph_icon::key_enter) + "/o200:.");
 	// DE 433 keeps "-Knopf" intact so both pad ("den [Select]-Knopf") and keyboard ("den [F1]-Knopf") read naturally.
 	const std::string de433 = "/O400:indem Du den /o200:F1/O400:-Knopf dr\xfc" "ckst.";
 	CHECK(rewrite_control_text(de433, 100, glyph_device::xbox, 4, 433).prepared
 		== "/O400:indem Du den /o200:/g9:/O400:-Knopf dr\xfc" "ckst.");
 	CHECK(rewrite_control_text(de433, 100, glyph_device::keyboard, 4, 433).prepared
-		== "/O400:indem Du den /o200:/g33:/O400:-Knopf dr\xfc" "ckst.");
+		== "/O400:indem Du den /o200:" + tok(glyph_icon::key_f1) + "/O400:-Knopf dr\xfc" "ckst.");
 
 	// /o400: does NOT carry across /L: to accidentally match ordinary words (EN ID 329, ES ID 526).
 	const std::string id329 = "/o400:From here, we can let you/l:enter /o200:other worlds/o400:.";
@@ -267,9 +291,9 @@ TEST_CASE("device glyphs: text rewriting covers keyboard keycaps, pads, cleanup 
 		auto cont_pad = rewrite_control_text(ui_text(ui_key::continue_hint, lang, glyph_device::xbox), 200, glyph_device::xbox, lang);
 		CHECK(cont_pad.prepared.find("/g0:") != std::string::npos);
 		auto cont_kb = rewrite_control_text(ui_text(ui_key::continue_hint, lang, glyph_device::keyboard), 200, glyph_device::keyboard, lang);
-		CHECK(cont_kb.prepared.find("/g30:") != std::string::npos);
+		CHECK(cont_kb.prepared.find(tok(glyph_icon::key_enter)) != std::string::npos);
 		auto name_kb = rewrite_control_text(ui_text(ui_key::name_hint, lang, glyph_device::keyboard), 200, glyph_device::keyboard, lang);
-		CHECK(name_kb.prepared.find("/g30:") != std::string::npos);
+		CHECK(name_kb.prepared.find(tok(glyph_icon::key_enter)) != std::string::npos);
 		// Unhighlighted grid label "Space" stays plain text.
 		auto space_lbl = ui_text(ui_key::name_space, lang, glyph_device::keyboard);
 		CHECK(rewrite_control_text(space_lbl, 200, glyph_device::keyboard, lang).prepared == space_lbl);
@@ -349,15 +373,81 @@ TEST_CASE("device glyphs: layout advances by glyph width on both dialog and slot
 	CHECK(slot_layout.glyphs[6].advance == doctest::Approx(expected_adv));
 	CHECK(slot_layout.width == doctest::Approx(5 * float(metrics.advance) + float(metrics.space) + expected_adv));
 
-	// Hit rectangle stays valid and centred for both keyboard ([Enter] keycap) and pad ([A] button).
+	// Hit rectangle stays valid and centred for both keyboard ([Enter] keycap) and pad ([A] button),
+	// and preserves plain text width when use_glyphs=false (Button prompts Off).
 	screen_text st;
 	st.set(0, 500, 660, "/C:Press /O200:Enter/O-1:", 255, 16);
 	auto r_kb = screen_slot_rectangle(st.at(0), 960, 720, glyph_device::keyboard, 0);
 	auto r_pad = screen_slot_rectangle(st.at(0), 960, 720, glyph_device::xbox, 0);
+	auto r_off = screen_slot_rectangle(st.at(0), 960, 720, glyph_device::xbox, 0, false);
 	CHECK(r_kb.width > 0);
 	CHECK(r_pad.width > 0);
+	CHECK(r_off.width > r_pad.width);
 	CHECK(r_kb.x + r_kb.width * 0.5f == doctest::Approx(480.0f));
 	CHECK(r_pad.x + r_pad.width * 0.5f == doctest::Approx(480.0f));
+	CHECK(r_off.x + r_off.width * 0.5f == doctest::Approx(480.0f));
+}
+
+TEST_CASE("device glyphs: layout re-wraps or shrinks overflowing lines to stay inside the box")
+{
+	// Pass A1: box has spare vertical room -> wraps at word boundary without shrinking.
+	{
+		dialog_text dlg;
+		dlg.prepared = "/o400:press /o200:Ctrl/o400: to strafe and lock on";
+		dlg.revealed = 200;
+		dlg.widths.fill(0.4f);
+		dlg.line_height = 0.45f;
+		dlg.default_scale = 1.0f;
+		dlg.screen = true;
+		dlg.max_width = 7.5f;
+		dlg.max_lines = 3;
+		apply_device_glyphs(dlg, glyph_device::xbox, 0);
+		auto layout = layout_dialog(dlg);
+		CHECK(layout.width <= dlg.max_width + 1e-3f);
+		float max_y = 0;
+		for(const auto& g : layout.glyphs)
+		{
+			CHECK(g.x + g.advance <= dlg.max_width + 1e-3f);
+			CHECK(g.scale == doctest::Approx(1.0f));
+			max_y = std::max(max_y, g.y);
+		}
+		CHECK(max_y > 0.1f); // wrapped onto a second line
+	}
+
+	// Pass B: box line limit is full (2 lines max, line 0 already full) -> shrinks line 1 in place.
+	{
+		dialog_text dlg;
+		dlg.prepared = "/o400:you can point the camera/L:with /o200:Ctrl/o400:, /o200:Q/o400:, /o200:0/o400:, /o200:End/o400: and /o200:W/o400:.";
+		dlg.revealed = 200;
+		dlg.widths.fill(0.4f);
+		dlg.line_height = 0.45f;
+		dlg.default_scale = 1.0f;
+		dlg.screen = true;
+		dlg.x = 140; dlg.y = 843; dlg.z = 16;
+		particles::screen_rectangle box{};
+		box.first = {14.0f, 80.6f, 0.0f};
+		box.second = {94.0f, 92.4f, 0.0f};
+		box.alpha = 200;
+		apply_device_glyphs(dlg, glyph_device::xbox, 0);
+		fit_dialog_to_boxes(dlg, std::span<const particles::screen_rectangle>(&box, 1));
+		CHECK(dlg.max_lines == 2);
+		CHECK(dlg.max_width > 9.5f);
+		CHECK(dlg.max_width < 10.2f);
+		auto layout = layout_dialog(dlg);
+		CHECK(layout.width <= dlg.max_width + 1e-3f);
+		bool shrunk_line1 = false;
+		for(const auto& g : layout.glyphs)
+		{
+			CHECK(g.x + g.advance <= dlg.max_width + 1e-3f);
+			CHECK(g.y <= 0.45f + 1e-3f); // stayed 2 lines inside the 2-line box
+			if(g.y > 0.1f && g.scale < 0.99f)
+			{
+				CHECK(g.scale >= 0.70f);
+				shrunk_line1 = true;
+			}
+		}
+		CHECK(shrunk_line1);
+	}
 }
 
 TEST_CASE("device glyphs: real game string tables across all five languages")
@@ -381,31 +471,32 @@ TEST_CASE("device glyphs: real game string tables across all five languages")
 		// Move (/o800:p -> stick_l+dpad on pad, arrows keycap on kb) and Jump in Hall of Doors (ID 470).
 		check_has(470, glyph_device::xbox, "/g10:/g15:");
 		check_has(470, glyph_device::xbox, "/g0:");
-		check_has(470, glyph_device::keyboard, "/g34:");
-		check_has(470, glyph_device::keyboard, lang == 1 ? "/g22:" : "/g21:");
+		check_has(470, glyph_device::keyboard, tok(glyph_icon::key_arrows));
+		check_has(470, glyph_device::keyboard, tok(lang == 1 ? glyph_icon::key_q : glyph_icon::key_a));
 		// Helicopter jump (ID 213, including ES/IT Q typo -> A/South).
 		check_has(213, glyph_device::xbox, "/g0:");
-		check_has(213, glyph_device::keyboard, lang == 1 ? "/g22:" : "/g21:");
+		check_has(213, glyph_device::keyboard, tok(lang == 1 ? glyph_icon::key_q : glyph_icon::key_a));
 		// Shoot (ID 258 -> east on pad, space keycap on keyboard).
 		check_has(258, glyph_device::xbox, "/g1:");
-		check_has(258, glyph_device::keyboard, "/g28:");
+		check_has(258, glyph_device::keyboard, tok(glyph_icon::key_space));
 		// Strafe/lock (ID 471 -> west, lt, rt on pad; ctrl keycap on keyboard).
 		check_has(471, glyph_device::xbox, "/g2:/g6:/g7:");
-		check_has(471, glyph_device::keyboard, "/g29:");
-		// Camera tutorial (ID 528 -> End is keycap /g32: on keyboard, plain text on pad).
+		check_has(471, glyph_device::keyboard, tok(glyph_icon::key_ctrl));
+		// Camera tutorial (ID 528 -> End is [End][E] on keyboard, Right Stick click on pads; 0 is Num0).
 		check_has(528, glyph_device::xbox, "/g2:/g6:/g7:");
 		check_has(528, glyph_device::xbox, "/g4:");
 		check_has(528, glyph_device::xbox, "/g4:/g20:/g5:");
+		check_has(528, glyph_device::xbox, tok(glyph_icon::stick_r_press));
 		check_has(528, glyph_device::xbox, "/g5:");
-		check_has(528, glyph_device::keyboard, "/g29:");
-		check_has(528, glyph_device::keyboard, "/g27:");
-		check_has(528, glyph_device::keyboard, "/g32:");
-		// Learn_10 tutorial (ID 512, 514 -> F1 is Select /g9: on pads and F1 keycap /g33: on keyboard).
+		check_has(528, glyph_device::keyboard, tok(glyph_icon::key_ctrl));
+		check_has(528, glyph_device::keyboard, tok(glyph_icon::key_0));
+		check_has(528, glyph_device::keyboard, tok(glyph_icon::key_end) + tok(glyph_icon::key_e));
+		// Learn_10 tutorial (ID 512, 514 -> F1 is Select /g9: on pads and F1 keycap on keyboard).
 		check_has(512, glyph_device::xbox, "/g9:");
 		check_has(512, glyph_device::playstation, "/g9:");
 		check_has(512, glyph_device::nintendo_switch, "/g9:");
 		check_has(512, glyph_device::steam_deck, "/g9:");
-		check_has(512, glyph_device::keyboard, "/g33:");
+		check_has(512, glyph_device::keyboard, tok(glyph_icon::key_f1));
 		check_has(514, glyph_device::xbox, "/g0:");
 		check_has(514, glyph_device::xbox, "/g1:");
 		check_has(514, glyph_device::xbox, "/g9:");
@@ -418,32 +509,38 @@ TEST_CASE("device glyphs: real game string tables across all five languages")
 			auto pad514 = rewrite_control_text(*raw514, int(raw514->size()), glyph_device::xbox, lang, 514);
 			CHECK(pad514.prepared.find("F1") == std::string::npos);
 		}
-		check_has(514, glyph_device::keyboard, "/g28:");
-		check_has(514, glyph_device::keyboard, "/g33:");
+		check_has(514, glyph_device::keyboard, tok(glyph_icon::key_space));
+		check_has(514, glyph_device::keyboard, tok(glyph_icon::key_f1));
 		// Yellow Lum hint (ID 522 -> EN names J /g3:, FR/ES/IT/DE name F1 /g9: on pad).
 		check_has(522, glyph_device::xbox, lang == 0 ? "/g3:" : "/g9:");
-		check_has(522, glyph_device::keyboard, lang == 0 ? "/g26:" : "/g33:");
+		check_has(522, glyph_device::keyboard, tok(lang == 0 ? glyph_icon::key_j : glyph_icon::key_f1));
 		// Swim/dive/resurface (ID 530 -> dive is Z/W/Y keycap on keyboard, strafe on pad).
 		check_has(530, glyph_device::xbox, "/g10:/g15:");
 		check_has(530, glyph_device::xbox, "/g2:/g6:/g7:");
 		check_has(530, glyph_device::xbox, "/g0:");
-		check_has(530, glyph_device::keyboard, lang == 1 ? "/g23:" : (lang == 4 ? "/g25:" : "/g24:"));
+		check_has(530, glyph_device::keyboard, tok(lang == 1 ? glyph_icon::key_w : (lang == 4 ? glyph_icon::key_y : glyph_icon::key_z)));
 		// J action (ID 521 -> north on pad, J keycap on keyboard).
 		check_has(521, glyph_device::xbox, "/g3:");
-		check_has(521, glyph_device::keyboard, "/g26:");
+		check_has(521, glyph_device::keyboard, tok(glyph_icon::key_j));
 		// Confirm + pause (ID 489 -> south+start on pad, enter+esc keycaps on keyboard).
 		check_has(489, glyph_device::xbox, "/g0:");
 		check_has(489, glyph_device::xbox, "/g8:");
-		check_has(489, glyph_device::keyboard, "/g30:");
-		check_has(489, glyph_device::keyboard, "/g31:");
+		check_has(489, glyph_device::keyboard, tok(glyph_icon::key_enter));
+		check_has(489, glyph_device::keyboard, tok(glyph_icon::key_escape));
 		// Raycap score screen (ID 665 -> south on pad, enter keycap on keyboard; DE drops " Knopf").
 		check_has(665, glyph_device::xbox, "/g0:");
-		check_has(665, glyph_device::keyboard, "/g30:");
-		// Save error (ID 390 -> works in all 5 languages including fixed German "/O400:Enter").
+		check_has(665, glyph_device::keyboard, tok(glyph_icon::key_enter));
+		// Save error (ID 390 -> works in all 5 languages when glyphs on; shipped DE raw text stays unmodified when off).
 		check_has(390, glyph_device::xbox, "/g0:");
-		check_has(390, glyph_device::keyboard, "/g30:");
+		check_has(390, glyph_device::keyboard, tok(glyph_icon::key_enter));
+		if(lang == 4)
+		{
+			auto raw390 = resolve(390);
+			REQUIRE(raw390);
+			CHECK(raw390->find("/O400Enter") != std::string::npos);
+		}
 		// Universal Knowledge (ID 433 -> F1 keycap on keyboard, Select glyph on pad).
-		check_has(433, glyph_device::keyboard, "/g33:");
+		check_has(433, glyph_device::keyboard, tok(glyph_icon::key_f1));
 		check_has(433, glyph_device::xbox, "/g9:");
 		{
 			auto raw433 = resolve(433);
@@ -451,7 +548,7 @@ TEST_CASE("device glyphs: real game string tables across all five languages")
 			CHECK(rewrite_control_text(*raw433, int(raw433->size()), glyph_device::xbox, lang, 433).prepared.find("F1") == std::string::npos);
 		}
 
-		// Every string mentioning F1 across all five languages maps to Select (/g9:) on pads and F1 keycap (/g33:) on keyboard.
+		// Every string mentioning F1 across all five languages maps to Select (/g9:) on pads and F1 keycap on keyboard.
 		for(int id = 0; id < 700; ++id)
 		{
 			auto raw = resolve(id);
@@ -465,7 +562,7 @@ TEST_CASE("device glyphs: real game string tables across all five languages")
 				auto kb = rewrite_control_text(*raw, int(raw->size()), glyph_device::keyboard, lang, id);
 				CHECK(pad.prepared.find("/g9:") != std::string::npos);
 				CHECK(pad.prepared.find("F1") == std::string::npos);
-				CHECK(kb.prepared.find("/g33:") != std::string::npos);
+				CHECK(kb.prepared.find(tok(glyph_icon::key_f1)) != std::string::npos);
 				CHECK(kb.prepared.find("F1") == std::string::npos);
 			}
 		}
@@ -479,4 +576,157 @@ TEST_CASE("device glyphs: real game string tables across all five languages")
 			CHECK(rewrite_control_text(*raw, int(raw->size()), glyph_device::keyboard, lang, story_id).prepared == *raw);
 		}
 	}
+}
+
+TEST_CASE("device glyphs: no laid-out line exceeds its box width for every glyph text across all languages and devices")
+{
+	const char* dir = std::getenv("OPENRAYMAN_GAME_DIR");
+	if(!dir || !*dir) return;
+	auto game = openrayman::game_data::locate(dir);
+	REQUIRE(game);
+	auto files = openrayman::load_level_files(*game, "Learn_10");
+	live_memory live(files.memory);
+
+	constexpr int dialog_ids[] = {
+		178, 213, 214, 258, 259, 433, 466, 467, 470, 471, 474, 475, 478, 482,
+		488, 489, 492, 499, 512, 514, 521, 522, 523, 525, 527, 528, 530, 554,
+		555, 561, 565, 566, 571, 575, 594,
+	};
+	constexpr int slot_ids[] = {
+		375, 376, 387, 388, 389, 390, 391, 392, 404, 405, 406, 407, 408, 409, 410, 665,
+	};
+	constexpr glyph_device devices[] = {
+		glyph_device::keyboard, glyph_device::xbox, glyph_device::playstation,
+		glyph_device::nintendo_switch, glyph_device::steam_deck,
+	};
+
+	auto count_lines = [](std::string_view s) {
+		int n = 1;
+		for(std::size_t i = 0; i + 2 < s.size(); ++i)
+			if(s[i] == '/' && (s[i + 1] == 'l' || s[i + 1] == 'L') && s[i + 2] == ':') ++n;
+		return n;
+	};
+
+	for(unsigned lang = 0; lang < 5; ++lang)
+	{
+		auto resolve = make_dialog_resolver(live, files, lang);
+		for(glyph_device dev : devices)
+		{
+			for(int id : dialog_ids)
+			{
+				auto raw = resolve(id);
+				REQUIRE(raw);
+				const int nlines = count_lines(*raw);
+				dialog_text dlg;
+				dlg.prepared = *raw;
+				dlg.revealed = int(raw->size());
+				dlg.text_id = id;
+				dlg.widths.fill(0.4f);
+				dlg.line_height = 0.45f;
+				dlg.default_scale = 1.0f;
+				dlg.screen = true;
+				dlg.x = 140.0f;
+				dlg.y = 870.0f - 27.0f * float(nlines - 1);
+				dlg.z = 16.0f;
+				particles::screen_rectangle box{};
+				box.first = {14.0f, 86.0f - 2.7f * float(nlines), 0.0f};
+				box.second = {94.0f, 87.0f + 2.7f * float(nlines), 0.0f};
+				box.alpha = 200;
+
+				apply_device_glyphs(dlg, dev, lang);
+				fit_dialog_to_boxes(dlg, std::span<const particles::screen_rectangle>(&box, 1));
+				auto layout = layout_dialog(dlg);
+
+				CAPTURE(lang);
+				CAPTURE(int(dev));
+				CAPTURE(id);
+				CHECK(layout.width <= dlg.max_width + 1e-3f);
+				for(const auto& g : layout.glyphs)
+				{
+					if(!g.icon && g.byte == ' ') continue;
+					CHECK(g.x + g.advance <= dlg.max_width + 1e-3f);
+				}
+			}
+			for(int id : slot_ids)
+			{
+				auto raw = resolve(id);
+				REQUIRE(raw);
+				dialog_text dlg;
+				dlg.prepared = *raw;
+				dlg.revealed = int(raw->size());
+				dlg.text_id = id;
+				dlg.screen = true;
+				dlg.x = 500.0f;
+				dlg.y = id == 665 ? 920.0f : 350.0f;
+				dlg.z = id == 665 ? 10.0f : 15.0f;
+				dlg.tint = std::array<float, 4>{1, 1, 1, 1};
+				auto m = screen_slot_metrics(dlg.z);
+				dlg.widths.fill(float(m.advance));
+				dlg.widths[0] = float(m.space);
+				dlg.line_height = float(m.line_height);
+				dlg.default_scale = 1.0f;
+
+				apply_device_glyphs(dlg, dev, lang);
+				fit_dialog_to_boxes(dlg, {});
+				auto layout = layout_dialog(dlg);
+
+				CAPTURE(lang);
+				CAPTURE(int(dev));
+				CAPTURE(id);
+				CHECK(layout.width <= dlg.max_width + 1e-3f);
+				for(const auto& g : layout.glyphs)
+				{
+					if(!g.icon && g.byte == ' ') continue;
+					CHECK(g.x + g.advance <= dlg.max_width + 1e-3f);
+				}
+			}
+		}
+	}
+}
+
+TEST_CASE("device glyphs: End camera reset accepts both E key and Right Stick click")
+{
+	const char* dir = std::getenv("OPENRAYMAN_GAME_DIR");
+	if(!dir || !*dir) return;
+	auto game = openrayman::game_data::locate(dir);
+	REQUIRE(game);
+	auto files = openrayman::load_level_files(*game, "Learn_10");
+	live_memory live(files.memory);
+	input keys(live, openrayman::read_input_actions(files));
+	keys.set_extra_key(19, 0x12, true);
+	keys.set_extra_key(120, 0x12, true);
+	keys.set_extra_button(19, 0, input::camera_reset_button, true);
+	keys.set_extra_button(120, 0, input::camera_reset_button, true);
+
+	auto counter = [&](std::size_t idx) { return live.read<std::int32_t>(keys.action(idx) + openrayman::input_action::counter); };
+
+	// E key (0x12) triggers both action 19 and action 120.
+	keys.set_key(0x12, true);
+	keys.step();
+	CHECK(counter(19) == 1);
+	CHECK(counter(120) == 1);
+	keys.set_key(0x12, false);
+	keys.step();
+	CHECK(counter(19) == -1);
+	CHECK(counter(120) == -1);
+
+	// Right stick click (camera_reset_button) triggers both action 19 and action 120.
+	keys.set_pad_button(0, input::camera_reset_button, true);
+	keys.step();
+	CHECK(counter(19) == 1);
+	CHECK(counter(120) == 1);
+	keys.set_pad_button(0, input::camera_reset_button, false);
+	keys.step();
+	CHECK(counter(19) == -1);
+	CHECK(counter(120) == -1);
+
+	// Original End key (0xCF) still works independently.
+	keys.set_key(0xCF, true);
+	keys.step();
+	CHECK(counter(19) == 1);
+	CHECK(counter(120) == 1);
+	keys.set_key(0xCF, false);
+	keys.step();
+	CHECK(counter(19) == -1);
+	CHECK(counter(120) == -1);
 }

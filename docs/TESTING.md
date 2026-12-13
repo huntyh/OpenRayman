@@ -251,7 +251,8 @@ Steam Controller included, through SDL's own driver). Press Tab so the pad goes 
       button pressed again in the air should also work if the game allows it
 - [ ] Press the right face button (B / circle): shoot. The left one (X / square) recentres the camera
 - [ ] The right stick (left / right) and the shoulder buttons turn the camera (like Q and W),
-      where the level lets it turn; both shoulders together like Num0
+      where the level lets it turn; both shoulders together like Num0; pressing the right stick in
+      (RS / R3) snaps the camera straight behind Rayman (like End, or E on keyboard; see [IMPROVEMENTS.md](IMPROVEMENTS.md))
 - [ ] Start pauses (like Esc)
 - [ ] Select / Back (`View` on Xbox and Steam Deck, `Share`/`Create` on PlayStation, `Minus` on Switch) acts as F1: hold it next to a Murfy stone to call Murfy back, and press/hold it to open the Knowledge of the World screen (our improvement; see [IMPROVEMENTS.md](IMPROVEMENTS.md))
 - [ ] Unplug the pad while playing: Rayman stops instead of running on; plug it back in and it
@@ -270,9 +271,10 @@ when a pad opens.
 Open a Murfy tutorial box (e.g. `--level Learn_10`, first stone, or `--level Learn_10` camera stone),
 the Raycap score screen, or the New Game save-name screen:
 
-- [ ] On keyboard, highlighted keys (`A`, `Space`, `Ctrl`/`STRG`, `Z`/`Y`, `Q`, `W`, `0`, `End`,
-      `J`, `F1`, `Enter`, `Esc`, and the arrows) render as red-gradient keycaps matching the
-      neighbouring text height.
+- [ ] On keyboard, highlighted keys (`A`, `Space`, `Ctrl`/`STRG`, `Z`/`Y`, `Q`, `W`, `NUM 0`,
+      `End` + `E`, `J`, `F1`, `Enter`, `Esc`, and the arrows) render as red-gradient keycaps
+      matching the neighbouring text height. The `0` key in the camera hint clearly reads as numpad
+      `NUM 0`, and `End` shows both `[END]` and `[E]` (both snap the camera behind Rayman).
 - [ ] Press any gamepad button or move a stick past the dead zone while a hint is on screen: key
       words and the arrows icon switch immediately to the connected pad's glyphs (Xbox, PlayStation,
       Nintendo Switch by physical position, or Steam Deck; unknown pads use Xbox).
@@ -283,15 +285,24 @@ the Raycap score screen, or the New Game save-name screen:
       keg/plum/sphere throw, shell boost) stays East (`B`/`Circle`/`A`).
 - [ ] Multi-input controls show every bound pad input: Move shows left stick + d-pad; `Ctrl`/`Z`
       shows West + LT + RT; `0` (Num0) shows LB + RB. `F1` shows the keycap on keyboard and Select
-      (`View`/`Create`/`Minus`) on gamepads; `End` shows the keycap on keyboard and remains text on
-      gamepads.
+      (`View`/`Create`/`Minus`) on gamepads; `End` shows `[END][E]` on keyboard and Right Stick
+      click (`RS`/`R3`) on gamepads.
+- [ ] Check the Learn_10 camera stone (ID 528) on keyboard, Xbox and PlayStation at both 16:9 and
+      4:3: wide pad glyph lists wrap or shrink cleanly inside the dialog box with no right-edge
+      overflow.
 - [ ] Check across languages (Options -> Game -> Language): French AZERTY (`Q`/`W`/`A`/`Z`), German
       QWERTZ (`STRG`/`Y`/`Hoch`/`Runter`/`Eingabe`), Spanish (`Intro`) and Italian (`Spazio`/`Invio`)
       all map cleanly, and redundant button words (`"the [Enter] button"`, `"le bouton [Enter]"`,
       `"Knopf"`) are trimmed.
+- [ ] Toggle **Options -> Game -> Button prompts** to **Off** (check all five language labels:
+      `Button prompts`, `Icones de boutons`, `Tastensymbole`, `Iconos de botones`,
+      `Icone dei tasti`): every hint shows the game's exact shipped text (no glyphs, no word
+      trimming, no #224 fixes) on both keyboard and gamepad, and the setting persists in
+      `openrayman.cfg`.
 - [ ] For headless captures or testing without a physical controller, set
       `OPENRAYMAN_GLYPHS=xbox|playstation|switch|steamdeck|keyboard` (for example
       `$env:OPENRAYMAN_GLYPHS = "playstation"` before running `openrayman.exe --screenshot ...`).
+      This overrides the Options toggle so automated/headless captures remain deterministic.
 
 ## Controller rumble (#102)
 

@@ -13,7 +13,7 @@ TEST_CASE("engine config round trip, missing and malformed settings")
 	engine_options expected;
 	expected.music = 3; expected.effects = 0; expected.fullscreen = 2; expected.display_width = 1920; expected.display_height = 1080; expected.refresh_millihz = 59940;
 	expected.vsync = 2; expected.fps = 144; expected.loading_screens = false; expected.visual_improvements = false; expected.language = 4;
-	expected.cutscene_skip = false; expected.rumble = false; expected.rumble_strength = 8; expected.antialiasing = 4; expected.renderer = 1;
+	expected.cutscene_skip = false; expected.rumble = false; expected.rumble_strength = 8; expected.button_prompts = false; expected.antialiasing = 4; expected.renderer = 1;
 	REQUIRE(write_options(root, expected));
 	CHECK(read_options(root) == expected);
 	expected.music = 9;
@@ -21,7 +21,7 @@ TEST_CASE("engine config round trip, missing and malformed settings")
 	CHECK(read_options(root) == expected);
 	{
 		std::ofstream out(root / "openrayman.cfg");
-		out << "music=-1\neffects=11\nvsync=3\nfps_limit=garbage\nlanguage=5\nfullscreen=3\nloading_screens=0 trailing\nantialiasing=3\nunknown=1\nmusic=6\n";
+		out << "music=-1\neffects=11\nvsync=3\nfps_limit=garbage\nlanguage=5\nfullscreen=3\nloading_screens=0 trailing\nbutton_prompts=2\nantialiasing=3\nunknown=1\nmusic=6\n";
 	}
 	engine_options valid; valid.music = 6;
 	CHECK(read_options(root) == valid);
@@ -76,10 +76,14 @@ TEST_CASE("Options navigation wraps, edits only with arrows and backs out one pa
 	CHECK(press(action::left)); CHECK_FALSE(values.rumble);
 	press(action::down);
 	CHECK(press(action::right)); CHECK(values.rumble_strength == 6);
+	press(action::down);
+	CHECK(values.button_prompts);
+	CHECK(press(action::left)); CHECK_FALSE(values.button_prompts);
 	values.language = 4;
 	ui.draw(slots, values, autosave, 2);
 	CHECK(slots.at(4).text.find("Vibration  Aus") != std::string::npos);
 	CHECK(slots.at(5).text.find("60%") != std::string::npos);
+	CHECK(slots.at(6).text.find("Tastensymbole  Aus") != std::string::npos);
 	press(action::back); press(action::back); CHECK_FALSE(ui.active);
 }
 
@@ -141,10 +145,10 @@ TEST_CASE("Options: the Renderer row shows only in Vulkan builds and notes a res
 	ui.draw(slots, values, autosave, 0);
 	CHECK(slots.at(11).text.find("Restart") == std::string::npos);
 	CHECK(ui.navigate(options_page::action::left, values, autosave, false)); CHECK(values.renderer == 0);
-	// Display keeps only the screen settings; no page has more than six rows.
+	// Display keeps only the screen settings; no page has more than seven rows.
 	for(auto page : {options_page::page::root, options_page::page::sound, options_page::page::display, options_page::page::graphics, options_page::page::game})
 	{
 		ui.current = page;
-		for(int fullscreen : {0, 2}) { values.fullscreen = fullscreen; CHECK(ui.entries(values).size() <= 6); }
+		for(int fullscreen : {0, 2}) { values.fullscreen = fullscreen; CHECK(ui.entries(values).size() <= 7); }
 	}
 }
