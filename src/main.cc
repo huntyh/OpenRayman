@@ -28,6 +28,7 @@
 #include <openrayman/game/options.h>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/cutscene_skip.h>
+#include <openrayman/game/level_fade.h>
 #include <openrayman/game/rumble.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/handlers.h>
@@ -339,6 +340,7 @@ namespace
 		loading_phase loading_at = loading_phase::none;
 		float loading_time = 0; // seconds into the phase
 		std::string loading_picture;
+		game::level_fade level_fade; // short black fade when a level change skips the loading picture (#239)
 		float sound_gain = 1; // the sound player's output while a loading screen fades
 		bool sound_held = false; // the sound player is paused under the loading picture
 		std::uint32_t screen_font_actor = 0;
@@ -595,7 +597,7 @@ namespace
 			a.playing && a.animating && a.scripts && !a.screenshot && !a.silent_run &&
 			a.options.rumble && a.options.rumble_strength > 0 && !a.pads.empty() &&
 			!a.vm->paused() && !menu_open(a) && !a.options_ui.active &&
-			!a.cutscene_skip.running() && a.loading_at == app::loading_phase::none &&
+			!a.cutscene_skip.running() && a.loading_at == app::loading_phase::none && !a.level_fade.active() &&
 			(SDL_GetWindowFlags(a.window()) & SDL_WINDOW_INPUT_FOCUS);
 	}
 
@@ -674,7 +676,7 @@ namespace
 	bool cutscene_skip_blocked(const app& a)
 	{
 		return !a.options.cutscene_skip || !a.playing || !a.input || !a.animating || !a.scripts ||
-			!a.vm || menu_open(a) || a.loading_at != app::loading_phase::none;
+			!a.vm || menu_open(a) || a.loading_at != app::loading_phase::none || a.level_fade.active();
 	}
 
 	// Where the menu butterfly (or the pause menu's Lum) perches on our Options pages: the selected row.
@@ -3685,6 +3687,7 @@ namespace
 			a.archives = std::move(archives);
 			a.loading = std::make_unique<loading_screen>(a.archives, *a.device);
 			a.loading_at = app::loading_phase::none;
+			a.level_fade.reset();
 			a.textures = std::move(textures);
 			a.music_files = a.game->music_files();
 			a.music_index.reset();
@@ -4050,6 +4053,8 @@ namespace
 				: a.skip_fade == 2 ? 1.0f : 1 - a.skip_fade_time / skip_fade_out;
 			a.loading->draw_black(std::clamp(alpha, 0.0f, 1.0f), w, h);
 		}
+		if(a.loading && a.level_fade.active())
+			a.loading->draw_black(a.level_fade.alpha(), w, h);
 		if(a.loading)
 		{
 			// OPENRAYMAN_LOADING_PREVIEW=<picture> shows a loading screen fully (screenshots).
@@ -5061,6 +5066,8 @@ try
 					: a.loading_at == app::loading_phase::hold && loading_fades_out ? app::loading_phase::out : app::loading_phase::none;
 			}
 		}
+		if(a.level_fade.active())
+			a.level_fade.advance(dt);
 		// While the picture fades in the old level stands still, and the new one waits under it
 		// until it fades out (the portal pull is settled before its first frame, load_level), so
 		// what starts on arrival, such as the save Lum's 4.5 s, starts when it can be seen
@@ -5103,7 +5110,7 @@ try
 		};
 		follow_skip_music();
 		if(!rumble_ready(a)) stop_rumble(a);
-		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out))
+		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out) && !a.level_fade.scripts_paused())
 		{
 			game::profiler::scope timed(game::profiler::zone::scripts);
 			if(a.cutscene_skip.running() && a.skip_fade != 2 && a.skip_fade_time < skip_fade_in)
@@ -5146,29 +5153,46 @@ try
 		if(a.vm && a.vm->quit_requested) return SDL_APP_SUCCESS;
 		// The scripts just asked for another level: fade its loading picture in first; the level
 		// changes when the picture covers the screen.
-		// Not when the menu loads a saved game: it goes straight to the Hall of Doors (user, 2026-11-16).
+		// Not when the menu loads a saved game: it skips the picture and uses a short black fade
+		// (0.2 s out, 0.3 s in; card #239), as does any other level change without a loading picture.
 		const bool loading_a_save = a.saves && a.saves->loaded;
-		if(a.loading_at == app::loading_phase::none && a.vm && !a.vm->level_request.empty() && a.loading_screens && !a.screenshot && !loading_a_save)
+		if(a.loading_at == app::loading_phase::none && !a.level_fade.active() && a.vm && !a.vm->level_request.empty() && !a.screenshot)
 		{
-			a.loading_picture = loading_picture_for(a, a.vm->level_request);
-			SDL_Log("Loading screen for %s: %s", a.vm->level_request.c_str(), a.loading_picture.empty() ? "none" : a.loading_picture.c_str());
-			if(!a.loading_picture.empty())
+			if(a.loading_screens && !loading_a_save)
 			{
-				a.loading_at = app::loading_phase::in;
-				a.loading_time = 0;
+				a.loading_picture = loading_picture_for(a, a.vm->level_request);
+				SDL_Log("Loading screen for %s: %s", a.vm->level_request.c_str(), a.loading_picture.empty() ? "none" : a.loading_picture.c_str());
+				if(!a.loading_picture.empty())
+				{
+					a.loading_at = app::loading_phase::in;
+					a.loading_time = 0;
+				}
+			}
+			if(a.loading_at == app::loading_phase::none)
+			{
+				a.level_fade.begin(a.skip_fade == 2);
+				if(a.skip_fade == 2) a.skip_fade = 0;
 			}
 		}
 		if(!rumble_ready(a)) stop_rumble(a);
-		if(a.loading_at != app::loading_phase::in)
+		if(a.level_fade.ready_to_load())
+		{
 			change_requested_level(a);
-		// The sound follows the picture: the old level fades to silence as it comes in, stays quiet
-		// under it, and the new level fades in with it going out (user, 2026-11-16).
+			a.level_fade.finish_load();
+			// Don't let the synchronous load time eat the start of the 0.3 s fade-in.
+			a.last_frame = SDL_GetTicksNS();
+		}
+		else if(a.loading_at != app::loading_phase::in && !a.level_fade.active())
+			change_requested_level(a);
+		// The sound follows the picture or black fade: the old level fades to silence as it comes in,
+		// stays quiet under it, and the new level fades in with it going out (user, 2026-11-16, #239).
 		if(a.sounds)
 		{
 			float gain = 1;
 			if(a.loading_at == app::loading_phase::in) gain = 1 - std::min(1.0f, a.loading_time / loading_fade);
 			else if(a.loading_at == app::loading_phase::hold) gain = 0;
 			else if(a.loading_at == app::loading_phase::out) gain = std::min(1.0f, a.loading_time / loading_fade_out);
+			if(a.level_fade.active()) gain = std::min(gain, a.level_fade.audio_gain());
 			if(gain != a.sound_gain)
 			{
 				a.sounds->set_master_gain(gain);

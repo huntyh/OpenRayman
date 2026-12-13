@@ -5,6 +5,7 @@
 #include <openrayman/file.h>
 #include <openrayman/game_data.h>
 #include <openrayman/game/saves.h>
+#include <openrayman/game/level_fade.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/menu.h>
@@ -1388,4 +1389,74 @@ TEST_CASE("real data: mid-level and Hall saves load into Mapmonde at the right p
 
  std::error_code ignored;
  std::filesystem::remove_all(root, ignored);
+}
+
+TEST_CASE("short black fade for save loads and picture-less transitions (#239)")
+{
+ game::level_fade fade;
+ CHECK_FALSE(fade.active());
+ CHECK_FALSE(fade.scripts_paused());
+ CHECK_FALSE(fade.ready_to_load());
+ CHECK(fade.alpha() == doctest::Approx(0.0f));
+ CHECK(fade.audio_gain() == doctest::Approx(1.0f));
+
+ // Normal Load / Continue: 0.2 s fade to black -> load while black -> 0.3 s fade in.
+ fade.begin();
+ CHECK(fade.active());
+ CHECK(fade.scripts_paused());
+ CHECK_FALSE(fade.ready_to_load());
+ CHECK(fade.alpha() == doctest::Approx(0.0f));
+ CHECK(fade.audio_gain() == doctest::Approx(1.0f));
+
+ fade.advance(0.1f);
+ CHECK(fade.scripts_paused());
+ CHECK_FALSE(fade.ready_to_load());
+ CHECK(fade.alpha() == doctest::Approx(0.5f));
+ CHECK(fade.audio_gain() == doctest::Approx(0.5f));
+
+ fade.advance(0.1f);
+ CHECK(fade.ready_to_load());
+ CHECK(fade.scripts_paused());
+ CHECK(fade.alpha() == doctest::Approx(1.0f));
+ CHECK(fade.audio_gain() == doctest::Approx(0.0f));
+
+ // Stays at peak black until the engine finishes loading the new level.
+ fade.advance(0.05f);
+ CHECK(fade.ready_to_load());
+ CHECK(fade.alpha() == doctest::Approx(1.0f));
+
+ fade.finish_load();
+ CHECK(fade.active());
+ CHECK_FALSE(fade.scripts_paused());
+ CHECK_FALSE(fade.ready_to_load());
+ CHECK(fade.alpha() == doctest::Approx(1.0f));
+ CHECK(fade.audio_gain() == doctest::Approx(0.0f));
+
+ fade.advance(0.15f);
+ CHECK(fade.active());
+ CHECK(fade.alpha() == doctest::Approx(0.5f));
+ CHECK(fade.audio_gain() == doctest::Approx(0.5f));
+
+ fade.advance(0.15f);
+ CHECK_FALSE(fade.active());
+ CHECK(fade.alpha() == doctest::Approx(0.0f));
+ CHECK(fade.audio_gain() == doctest::Approx(1.0f));
+
+ // Already-black entry (cutscene skip ended with a picture-less level change): load at once, then 0.3 s fade in.
+ fade.begin(true);
+ CHECK(fade.ready_to_load());
+ CHECK(fade.alpha() == doctest::Approx(1.0f));
+ fade.finish_load();
+ CHECK(fade.active());
+ CHECK_FALSE(fade.ready_to_load());
+ CHECK(fade.alpha() == doctest::Approx(1.0f));
+ fade.advance(0.3f);
+ CHECK_FALSE(fade.active());
+
+ // Negative dt is clamped and reset clears mid-fade state.
+ fade.begin();
+ fade.advance(-1.0f);
+ CHECK(fade.alpha() == doctest::Approx(0.0f));
+ fade.reset();
+ CHECK_FALSE(fade.active());
 }
