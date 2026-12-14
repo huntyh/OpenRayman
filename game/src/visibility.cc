@@ -21,7 +21,7 @@ namespace openrayman::game
 		}
 	}
 
-	void update_visibility(interpreter& vm, const visibility_frustum& frustum)
+	void update_visibility(interpreter& vm, const visibility_frustum& frustum, const visibility_plane& depth)
 	{
 		auto& memory = vm.memory();
 		std::array<float, 5> lengths{};
@@ -35,6 +35,7 @@ namespace openrayman::game
 			const auto standard = actor && memory.contains(actor + 4, 4) ? memory.u32(actor + 4) : 0;
 			if(!standard || !memory.contains(standard + 0x24, 4))
 				return;
+			const auto bits = memory.u32(standard + 0x24);
 			const auto sphere = memory.contains(so + 0x34, 4) ? memory.u32(so + 0x34) : 0;
 			bool outside = false;
 			if(sphere && memory.contains(sphere, 0x10))
@@ -45,8 +46,14 @@ namespace openrayman::game
 					for(std::size_t i = 0; i < frustum.size() && !outside; ++i)
 						outside = lengths[i] > 0 &&
 							dot(frustum[i].normal, center) + frustum[i].offset < -radius * lengths[i];
+					// 0x45C450 -> 0x413770, 0x41EE90: test the near edge of the
+					// sphere against the actor's own far plane in camera space.
+					if(!outside && (bits & 0x200000) && memory.contains(standard + 0x2B))
+					{
+						const auto limit = memory.u8(standard + 0x2B);
+						outside = limit && dot(depth.normal, center) + depth.offset - radius > limit;
+					}
 				}
-			const auto bits = memory.u32(standard + 0x24);
 			memory.write<std::uint32_t>(standard + 0x24, outside ? bits | 0x800u : bits & ~0x800u);
 		};
 		for(auto so : vm.actors()) update(so);
@@ -85,6 +92,6 @@ namespace openrayman::game
 			side(right, vertical * aspect, 1), side(right, vertical * aspect, -1),
 			side(up, vertical, 1), side(up, vertical, -1),
 			visibility_plane{ forward, -dot(forward, eye) - 0.1f }
-		});
+		}, { forward, -dot(forward, eye) });
 	}
 }

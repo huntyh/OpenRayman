@@ -20,6 +20,7 @@ namespace openrayman::game
 	// Inward-facing left, right, bottom, top and near planes, in world space.
 	using visibility_frustum = std::array<visibility_plane, 5>;
 
-	void update_visibility(interpreter& vm, const visibility_frustum& frustum);
+	// The depth plane passes through the eye with a unit normal pointing forward.
+	void update_visibility(interpreter& vm, const visibility_frustum& frustum, const visibility_plane& depth);
 	void update_camera_visibility(interpreter& vm, std::uint32_t camera, float aspect);
 }

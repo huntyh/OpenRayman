@@ -1408,6 +1408,30 @@ treats active actors as in view after each update. `ORTOOL_VISIBILITY=1` uses th
 bounding-sphere test as the renderer, with the game camera at 4:3. See
 [Camera visibility and falling actors](#camera-visibility-and-falling-actors-card-204).
 
+### Actor distance limits and the Ski_10 chickens (card 235)
+
+Custom mask `0x200000` enables an actor-specific fade start and far distance at
+standard-game +0x2A and +0x2B (unsigned bytes, procedure 439 at 0x472020).
+With no global distance limit the far byte sets the cutoff, with zero disabling it.
+The test uses camera-forward depth of the transformed sphere centre minus the
+scaled radius. Only a value strictly beyond the cutoff sets out-of-view bit
+`0x800` for distance. With `0x1000` set this suspends both brain and mechanics
+until the sphere comes back in range. OpenRayman implements the cutoff here.
+The gradual fade and interaction with a global fade range are separate.
+
+Ski_10 nodes 25-27, 33 and 34 share model 0d/01+0x9AE0. Only 26 starts with
+var0 nonzero and enters behaviour 2, which aims at the main actor each tick
+(procedure 182). The others enter behaviour 1 and launch once using procedure
+176 (both speeds at 0x46CBD0). Nodes 33 and 34 have upward components 1.4 and
+2 respectively. Their distance limits are 26, with a radius of 5 for node 33.
+An unbounded headless run without visibility bypasses this check by design.
+
+Where this came from: own analysis of the GOG executable in Ghidra, actor
+visibility 0x45C450, getters 0x413750 and 0x413770, sphere test 0x41F3C0 →
+0x41EE90, update gate 0x412230 and fast mechanics 0x431AD0. Checked against
+installed Ski_10 scripts, variable buffers, node 33 standard block 04/01+0x98D8
+and sphere 05/02+0x75424, and a fixed-camera runtime test.
+
 ### Camera visibility and falling actors (card 204)
 
 In the GOG executable, the actor passes at 0x40AA10, 0x40A7C0 and 0x40AB90 apply their

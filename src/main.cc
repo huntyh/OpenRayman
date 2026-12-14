@@ -1569,7 +1569,8 @@ namespace
 		game::visibility_frustum frustum;
 		for(std::size_t i = 0; i < frustum.size(); ++i)
 			frustum[i] = { { planes[i].x, planes[i].y, planes[i].z }, planes[i].w };
-		game::update_visibility(*a.vm, frustum);
+		// Perspective clip W is forward camera depth.
+		game::update_visibility(*a.vm, frustum, { { rows[3].x, rows[3].y, rows[3].z }, rows[3].w });
 	}
 
 	// The same from the game camera, even when a tick has no preceding draw. The game draws
@@ -2114,7 +2115,12 @@ namespace
 		}
 		// World actor visibility (0x45C450) requires standard +0x29 bit 4, maintained by
 		// the wake/sleep pass. Screen objects use the separate 0x45CC80/0x45CA30 pass.
-		return !a.vm->screen_objects().contains(super_object) && !a.vm->active(super_object);
+		if(a.vm->screen_objects().contains(super_object)) return false;
+		if(!a.vm->active(super_object)) return true;
+		// Respect the actor-specific visibility result even inside the renderer's far plane.
+		const auto actor = a.vm->actor_of(super_object);
+		const auto standard = actor ? a.live->u32(actor + 4) : 0;
+		return standard && (a.live->u32(standard + 0x24) & 0x200800) == 0x200800;
 	}
 
 	bool smooth_motion_enabled(const app& a)

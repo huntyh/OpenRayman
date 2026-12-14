@@ -8300,6 +8300,49 @@ TEST_CASE("procedure 22 skips actors without the in-world flag")
 	CHECK(f.m.u32(list + 4) == inactive_so);
 }
 
+TEST_CASE("real data: Ski_10 chicken pauses at its camera depth limit and resumes in range")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Ski_10");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	game::live_memory m(files.memory);
+	const auto rayman = header.placements.at(0).super_object.address();
+	const auto chicken = tree.node(33).at.address();
+	const auto camera = m.allocate(0x40);
+	m.write(camera + 0x24, m.allocate(0x58));
+	game::interpreter vm(m, rayman);
+	game::register_handlers(vm);
+	const std::array actors{chicken};
+	vm.set_actors({chicken});
+	vm.set_always_wake({chicken});
+	vm.update_activation(actors);
+	REQUIRE(vm.active(chicken));
+	auto height = [&] { return game::global_placement(m, chicken)->m[2][3]; };
+	const float start = height();
+	// Look straight up so the rising actor stays between the side planes.
+	// Its radius is 5, so a centre at depth 30 can travel one more unit.
+	auto look_up = [&](float z) {
+		game::write_transform(m, camera, {57.54f, 108.87f, z}, {1,0,0, 0,0,-1, 0,1,0});
+		game::update_camera_visibility(vm, camera, 4.f / 3.f);
+	};
+	for(int tick = 0; tick < 120; ++tick)
+	{
+		look_up(start - 30);
+		game::step(vm, actors);
+	}
+	// Tick 43 (716 ms) first clears the plane. Later ticks must leave Z alone.
+	CHECK(height() - start == doctest::Approx(0.716 * 1.4).epsilon(0.0001));
+	CHECK_FALSE(vm.brain_runs(chicken));
+	CHECK_FALSE(vm.mechanics_runs(chicken));
+	look_up(start - 28);
+	CHECK(vm.brain_runs(chicken));
+	CHECK(vm.mechanics_runs(chicken));
+	game::step(vm, actors);
+	CHECK(height() - start == doctest::Approx((716 + vm.frame_ms()) * 0.0014).epsilon(0.0001));
+}
+
 TEST_CASE("real data: shots from multiple dock angles break Ski_10's Sam cage")
 {
 	auto dir = real_game_dir();
