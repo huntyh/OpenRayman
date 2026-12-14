@@ -1414,7 +1414,14 @@ TEST_CASE("short black fade for save loads and picture-less transitions (#239)")
  CHECK(fade.alpha() == doctest::Approx(0.5f));
  CHECK(fade.audio_gain() == doctest::Approx(0.5f));
 
+ fade.frame_presented();
+ CHECK_FALSE(fade.ready_to_load());
  fade.advance(0.1f);
+ CHECK_FALSE(fade.ready_to_load());
+ CHECK(fade.audio_gain() == 0);
+ fade.advance(1.0f);
+ CHECK_FALSE(fade.ready_to_load());
+ fade.frame_presented();
  CHECK(fade.ready_to_load());
  CHECK(fade.scripts_paused());
  CHECK(fade.alpha() == doctest::Approx(1.0f));
@@ -1442,8 +1449,11 @@ TEST_CASE("short black fade for save loads and picture-less transitions (#239)")
  CHECK(fade.alpha() == doctest::Approx(0.0f));
  CHECK(fade.audio_gain() == doctest::Approx(1.0f));
 
- // Already-black entry (cutscene skip ended with a picture-less level change): load at once, then 0.3 s fade in.
+ // Already-black entry (cutscene skip ended with a picture-less level change): present black, then 0.3 s fade in.
  fade.begin(true);
+ CHECK_FALSE(fade.ready_to_load());
+ CHECK(fade.audio_gain() == 0);
+ fade.frame_presented();
  CHECK(fade.ready_to_load());
  CHECK(fade.alpha() == doctest::Approx(1.0f));
  fade.finish_load();

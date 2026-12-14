@@ -146,24 +146,66 @@ namespace openrayman::game
 		return standard && !removed(self) && (m_memory.u8(standard + 0x29) & (player ? 2 : 4));
 	}
 
-	void interpreter::enter_screen_pass(std::uint32_t self)
+	bool interpreter::screen_object_stacked(std::uint32_t self) const
 	{
-		if(!self) return;
-		if(m_memory.contains(self + 0x30, 4))
+		return !m_screen.objects.contains(self) && std::ranges::any_of(m_screen_stack,
+			[self](const auto& layer) { return layer.objects.contains(self); });
+	}
+
+	void interpreter::stack_screen_objects(bool push)
+	{
+		if(push)
 		{
-			const auto flags = m_memory.u32(self + 0x30);
-			if(!(flags & 0x20u))
-				m_memory.write<std::uint32_t>(self + 0x30, flags | 0x21u);
+			m_screen_stack.push_back(std::move(m_screen));
+			m_screen = {};
 		}
+		else if(!m_screen_stack.empty())
+		{
+			// 0x45BA60 leaves the current table alone if no entries were saved.
+			if(std::ranges::none_of(m_screen_stack, [](const auto& layer) { return !layer.order.empty(); }))
+			{
+				m_screen_stack.pop_back();
+				return;
+			}
+			// Drop any remaining menu entries before restoring the saved table.
+			while(!m_screen.order.empty()) leave_screen_pass(m_screen.order.back(), false);
+			// 0x45BA60 pops saved entries from the end of the stack.
+			m_screen = std::move(m_screen_stack.back());
+			m_screen_stack.pop_back();
+			std::ranges::reverse(m_screen.order);
+		}
+	}
+
+	screen_object* interpreter::enter_screen_pass(std::uint32_t self)
+	{
+		if(!self || !m_memory.contains(self + 0x30, 4)) return nullptr;
+		if(auto it = m_screen.objects.find(self); it != m_screen.objects.end()) return &it->second;
+		const auto flags = m_memory.u32(self + 0x30);
+		if(flags & 0x20u) return nullptr; // Already stacked or beyond the table limit.
+		m_memory.write<std::uint32_t>(self + 0x30, flags | 0x21u);
 		// 0x412810: unlink from its sector's member list.
 		if(auto it = m_actor_sectors.find(self); it != m_actor_sectors.end())
 			std::erase(m_sector_members[it->second], self);
+		if(m_screen.order.size() >= 32) return nullptr;
+		m_screen.order.push_back(self);
+		return &m_screen.objects[self];
 	}
 
 	void interpreter::leave_screen_pass(std::uint32_t self, bool reattach_sector)
 	{
 		if(!self) return;
-		m_screen_objects.erase(self);
+		m_screen.objects.erase(self);
+		auto& order = m_screen.order;
+		if(auto it = std::ranges::find(order, self); it != order.end())
+		{
+			*it = order.back(); // 0x45B9F0
+			order.pop_back();
+		}
+		for(auto& layer : m_screen_stack)
+		{
+			layer.objects.erase(self);
+			std::erase(layer.order, self);
+		}
 		if(m_memory.contains(self + 0x30, 4))
 		{
 			const auto flags = m_memory.u32(self + 0x30);
@@ -481,12 +523,7 @@ namespace openrayman::game
 			for(const auto& [child, parent] : m_attachments)
 				if(std::ranges::find(run_order, parent.actor) != run_order.end()) wake(child, first);
 		// 0x40B620 -> 0x45B990: wake actors in the active (unstacked) screen-object pass.
-		for(const auto& [self, _] : m_screen_objects) wake(self, first);
-		auto stacked = [&](std::uint32_t so) {
-			return std::ranges::any_of(screen_object_stack, [&](const auto& layer) { return layer.contains(so); });
-		};
-		for(auto self : actors)
-			if((m.u32(self + 0x30) & 0x20u) && !stacked(self)) wake(self, first);
+		for(auto self : m_screen.order) wake(self, first);
 		for(auto self : actors)
 			if(auto s = standard_of(self); s && std::ranges::find(run_order, self) == run_order.end())
 				m.write<std::uint8_t>(s + 0x29, m.u8(s + 0x29) & ~4);
@@ -2054,11 +2091,11 @@ namespace openrayman::game
 			if(so && m_memory.contains(so + 0x30, 4) && (m_memory.u32(so + 0x30) & 0x20u))
 				m_memory.write<std::uint32_t>(so + 0x30, m_memory.u32(so + 0x30) & ~0x21u);
 		};
-		for(const auto& [so, _] : m_screen_objects) clear_screen_flags(so);
-		for(const auto& layer : screen_object_stack)
-			for(const auto& [so, _] : layer) clear_screen_flags(so);
-		m_screen_objects.clear();
-		screen_object_stack.clear();
+		for(const auto& [so, _] : m_screen.objects) clear_screen_flags(so);
+		for(const auto& layer : m_screen_stack)
+			for(const auto& [so, _] : layer.objects) clear_screen_flags(so);
+		m_screen = {};
+		m_screen_stack.clear();
 		effects_paused = false;
 		m_camera_motion = {};
 		m_sounds.clear();

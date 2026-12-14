@@ -5681,19 +5681,7 @@ namespace openrayman::game
 		{
 			value on;
 			next_arg(c, on);
-			auto& stack = c.vm.screen_object_stack;
-			if(on.as_int())
-			{
-				stack.push_back(std::move(c.vm.screen_objects()));
-				c.vm.screen_objects().clear();
-			}
-			else if(!stack.empty())
-			{
-				for(auto& [self, object] : stack.back())
-					if(!c.vm.removed(self))
-						c.vm.screen_objects().insert_or_assign(self, object);
-				stack.pop_back();
-			}
+			c.vm.stack_screen_objects(on.as_int() != 0);
 			return c.args;
 		}
 
@@ -5727,12 +5715,10 @@ namespace openrayman::game
 			next_arg(c, x);
 			next_arg(c, y);
 			next_arg(c, depth);
-			if(self)
+			if(auto* object = c.vm.enter_screen_pass(self))
 			{
-				c.vm.enter_screen_pass(self);
-				screen_object& object = c.vm.screen_objects()[self];
-				object.at.from_pass = false;
-				object.at.screen = { x.as_int(), y.as_int(), depth.as_int() };
+				object->at.from_pass = false;
+				object->at.screen = { x.as_int(), y.as_int(), depth.as_int() };
 			}
 			return c.args;
 		}
@@ -5755,12 +5741,10 @@ namespace openrayman::game
 			next_arg(c, x);
 			next_arg(c, y);
 			next_arg(c, z);
-			if(self)
+			if(auto* object = c.vm.enter_screen_pass(self))
 			{
-				c.vm.enter_screen_pass(self);
-				screen_object& object = c.vm.screen_objects()[self];
-				object.at.from_pass = true;
-				object.at.pass = { x.as_float(), y.as_float(), z.as_float() };
+				object->at.from_pass = true;
+				object->at.pass = { x.as_float(), y.as_float(), z.as_float() };
 			}
 			return c.args;
 		}

@@ -97,6 +97,10 @@ namespace openrayman::game
 	// bounds when no box encloses it). No-op for world-space dialogs.
 	void fit_dialog_to_boxes(dialog_text& text, std::span<const particles::screen_rectangle> boxes);
 
+	dialog_text screen_slot_dialog(const screen_text::slot& slot);
+	void prepare_dialog_prompts(dialog_text& text, std::span<const particles::screen_rectangle> boxes,
+		glyph_device device, unsigned language, bool enabled);
+
 	struct menu_rectangle { float x, y, width, height; };
 	struct menu_target { menu_rectangle bounds; int entry; std::uint32_t owner = 0; bool value = false; };
 	struct menu_hit { std::size_t target; bool right; };

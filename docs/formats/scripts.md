@@ -1332,6 +1332,11 @@ lists are reconstructed in file order. The existing camera-last policy remains. 
 actors made during a tick can still update that tick; +0x18 prevents duplicate updates
 when a generated actor is also reached through the active list.
 
+Screen wake order (own GOG decompile analysis, 2026-12-14) follows the table
+at 0x514E20. 0x45B9B0 appends once on setting bit 0x20, up to 32 entries.
+0x45B9F0 fills the removed slot with the last entry. 0x40B620 reads increasing
+indices through 0x45B990. 0x45BA60 saves in table order and restores in reverse.
+
 **Reset on entering a wake region, 2026-11-14.** Sector entry has a reset pass
 before the activation pass. After the main actor's sector changes, `0x4128D0`
 calls `0x4063E0`: visit the new sector and its +0x3C list, excluding sectors
@@ -2305,6 +2310,16 @@ counter at 0x5003E4 to 1. 0x409DD0 advances both. OpenRayman uses its fresh-leve
 tick sequence (first simulated tick at 16 ms, frame 1). We invalidate actor update
 stamps and reset transient particles and emitter deadlines so timestamps from the
 previous attempt cannot suppress updates or leave effects alive on the new clock.
+
+Pending meta-action 0 waits survive on actors excluded from the mode-4 reset.
+The new clock must reach the old absolute deadline, so such a wait can last longer
+after a death. Own analysis of the GOG executable (2026-12-14) shows 0x403150
+restarts the clock before 0x406600 calls 0x406310 and 0x406620. For excluded
+actors the latter selects 0x405F00. Its brain callback (table 0x49F4DC, fourth
+entry at stride 0x18) is 0x418060, which only validates pointers. Neither it nor
+0x409D40 adjusts script scratch. Meta-action 0 (table 0x4A6418) stores clock plus
+duration in slot zero at 0x48CDC0. The check at 0x48CE00 compares 0x5003EC
+directly against that slot (verified by disassembly).
 
 ### Ski_60 tow and return (card #242)
 

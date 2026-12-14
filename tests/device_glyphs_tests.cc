@@ -3,14 +3,20 @@
 #include <openrayman/game/device_glyphs.h>
 #include <openrayman/game/dialog.h>
 #include <openrayman/game/input.h>
+#include <openrayman/game/handlers.h>
+#include <openrayman/game/interpreter.h>
 #include <openrayman/game/live_memory.h>
 #include <openrayman/game/menu.h>
 #include <openrayman/game/screen_text.h>
 #include <openrayman/game/ui_text.h>
 #include <openrayman/game_data.h>
+#include <openrayman/level_header.h>
 #include <openrayman/memory_image.h>
+#include <openrayman/scene.h>
 
+#include <algorithm>
 #include <cmath>
+#include <map>
 #include <cstdlib>
 #include <doctest/doctest.h>
 
@@ -388,8 +394,37 @@ TEST_CASE("device glyphs: layout advances by glyph width on both dialog and slot
 	CHECK(r_off.x + r_off.width * 0.5f == doctest::Approx(480.0f));
 }
 
-TEST_CASE("device glyphs: layout re-wraps or shrinks overflowing lines to stay inside the box")
+TEST_CASE("device glyphs: hit area includes the wrapped second line")
 {
+	screen_text slots;
+	slots.set(0, 800, 200, "ABC /g0:DE", 255, 16);
+	const auto& slot = slots.at(0);
+	const auto metrics = screen_slot_metrics(slot.display_size());
+	auto bounds = screen_slot_rectangle(slot, 1000, 1000);
+	CHECK(bounds.x == doctest::Approx(800));
+	CHECK(bounds.width <= 180);
+	CHECK(bounds.height == doctest::Approx(metrics.line_height + metrics.height));
+}
+
+TEST_CASE("dialog reflow joins single breaks and retains an empty paragraph line")
+{
+	dialog_text text;
+	text.prepared = "A/L:B CC DD/L:/L:/g0:";
+	text.revealed = int(text.prepared.size());
+	text.widths.fill(1);
+	text.default_scale = text.line_height = 1;
+	text.max_width = 5;
+	text.max_lines = 4; // Keeping A separate would need five lines.
+	auto layout = layout_dialog(text);
+	REQUIRE(layout.glyphs.size() >= 3);
+	CHECK(layout.glyphs[2].byte == 'B');
+	CHECK(layout.glyphs[2].y == 0);
+	CHECK(layout.glyphs.back().y == 3);
+}
+
+TEST_CASE("device glyphs: synthetic fallback, layout re-wraps or shrinks overflowing lines to stay inside the box")
+{
+	if(const char* dir = std::getenv("OPENRAYMAN_GAME_DIR"); dir && *dir) return;
 	// Pass A1: box has spare vertical room -> wraps at word boundary without shrinking.
 	{
 		dialog_text dlg;
@@ -538,6 +573,22 @@ TEST_CASE("device glyphs: real game string tables across all five languages")
 			auto raw390 = resolve(390);
 			REQUIRE(raw390);
 			CHECK(raw390->find("/O400Enter") != std::string::npos);
+			screen_text slots;
+			slots.set(0, 500, 350, *raw390, 255, 15);
+			auto off = screen_slot_dialog(slots.at(0));
+			const auto original = layout_dialog(off);
+			prepare_dialog_prompts(off, {}, glyph_device::xbox, lang, false);
+			CHECK(off.prepared == *raw390);
+			CHECK(off.max_width == 0);
+			const auto rendered = layout_dialog(off);
+			REQUIRE_FALSE(original.glyphs.empty());
+			REQUIRE(rendered.glyphs.size() == original.glyphs.size());
+			for(std::size_t i = 0; i < original.glyphs.size(); ++i)
+			{
+				CHECK_FALSE(rendered.glyphs[i].icon);
+				CHECK(rendered.glyphs[i].byte == original.glyphs[i].byte);
+				CHECK(rendered.glyphs[i].index == original.glyphs[i].index);
+			}
 		}
 		// Universal Knowledge (ID 433 -> F1 keycap on keyboard, Select glyph on pad).
 		check_has(433, glyph_device::keyboard, tok(glyph_icon::key_f1));
@@ -578,7 +629,7 @@ TEST_CASE("device glyphs: real game string tables across all five languages")
 	}
 }
 
-TEST_CASE("device glyphs: no laid-out line exceeds its box width for every glyph text across all languages and devices")
+TEST_CASE("real data: device glyphs fit Learn_10 tutorial boxes and screen slots across languages and devices")
 {
 	const char* dir = std::getenv("OPENRAYMAN_GAME_DIR");
 	if(!dir || !*dir) return;
@@ -586,6 +637,44 @@ TEST_CASE("device glyphs: no laid-out line exceeds its box width for every glyph
 	REQUIRE(game);
 	auto files = openrayman::load_level_files(*game, "Learn_10");
 	live_memory live(files.memory);
+
+	const auto header = openrayman::read_level_header(files);
+	openrayman::scene tree(files.memory, header);
+	const auto rayman = header.placements.at(0).super_object.address();
+	const auto global = tree.node(6).at.address(), murfy = tree.node(42).at.address();
+	struct tutorial_page { dialog_text text; std::vector<particles::screen_rectangle> boxes; };
+	std::map<int, tutorial_page> pages;
+	auto tutorial = [&](int lines) {
+		live_memory memory(files.memory);
+		interpreter vm(memory, rayman);
+		register_handlers(vm);
+		register_dialog_handlers(vm);
+		auto resolve = make_dialog_resolver(memory, files);
+		set_dialog_resolver(vm, [resolve](int id) -> std::optional<std::string> {
+			if(id == 0x11e) return "Test/e9:";
+			return resolve(id);
+		});
+		for(auto so : {global, murfy})
+			memory.write<std::uint8_t>(memory.u32(vm.actor_of(so) + 4) + 0x29, 4);
+		vm.think(global); // Procedure 352 and the Fix width table (ID 0x4e2b).
+		vm.set_variable(murfy, 33, value::integer(0));
+		vm.set_variable(murfy, 5, value::integer(lines));
+		vm.think(murfy); // Behaviour 0 computes the text anchor and both box corners.
+		auto mind = memory.u32(memory.u32(vm.actor_of(murfy) + 0xC));
+		auto behaviours = memory.u32(memory.u32(memory.u32(mind)));
+		vm.set_variable(murfy, 21, value::integer(255));
+		vm.set_variable(murfy, 32, value::integer(0));
+		vm.set_variable(murfy, 34, value::integer(1));
+		vm.change_behaviour(memory.u32(mind + 4), behaviours + 3 * 12, false);
+		vm.think(murfy); // Behaviour 3 draws particle 110 and generates the page.
+		auto dialogs = visible_dialogs(vm);
+		auto page = std::ranges::find(dialogs, murfy, &dialog_text::creator);
+		REQUIRE(page != dialogs.end());
+		REQUIRE(page->screen);
+		REQUIRE(page->widths[0] != page->widths['A' - ' ']);
+		REQUIRE_FALSE(vm.particles().screen_rectangles().empty());
+		return tutorial_page{*page, vm.particles().screen_rectangles()};
+	};
 
 	constexpr int dialog_ids[] = {
 		178, 213, 214, 258, 259, 433, 466, 467, 470, 471, 474, 475, 478, 482,
@@ -617,24 +706,14 @@ TEST_CASE("device glyphs: no laid-out line exceeds its box width for every glyph
 				auto raw = resolve(id);
 				REQUIRE(raw);
 				const int nlines = count_lines(*raw);
-				dialog_text dlg;
+				if(!pages.contains(nlines)) pages.emplace(nlines, tutorial(nlines));
+				const auto& page = pages.at(nlines);
+				auto dlg = page.text;
 				dlg.prepared = *raw;
 				dlg.revealed = int(raw->size());
 				dlg.text_id = id;
-				dlg.widths.fill(0.4f);
-				dlg.line_height = 0.45f;
-				dlg.default_scale = 1.0f;
-				dlg.screen = true;
-				dlg.x = 140.0f;
-				dlg.y = 870.0f - 27.0f * float(nlines - 1);
-				dlg.z = 16.0f;
-				particles::screen_rectangle box{};
-				box.first = {14.0f, 86.0f - 2.7f * float(nlines), 0.0f};
-				box.second = {94.0f, 87.0f + 2.7f * float(nlines), 0.0f};
-				box.alpha = 200;
-
-				apply_device_glyphs(dlg, dev, lang);
-				fit_dialog_to_boxes(dlg, std::span<const particles::screen_rectangle>(&box, 1));
+				prepare_dialog_prompts(dlg, page.boxes, dev, lang, true);
+				REQUIRE(dlg.max_lines == nlines);
 				auto layout = layout_dialog(dlg);
 
 				CAPTURE(lang);
@@ -651,23 +730,11 @@ TEST_CASE("device glyphs: no laid-out line exceeds its box width for every glyph
 			{
 				auto raw = resolve(id);
 				REQUIRE(raw);
-				dialog_text dlg;
-				dlg.prepared = *raw;
-				dlg.revealed = int(raw->size());
+				screen_text slots;
+				slots.set(0, 500, id == 665 ? 920 : 350, *raw, 255, id == 665 ? 10 : 15);
+				auto dlg = screen_slot_dialog(slots.at(0));
 				dlg.text_id = id;
-				dlg.screen = true;
-				dlg.x = 500.0f;
-				dlg.y = id == 665 ? 920.0f : 350.0f;
-				dlg.z = id == 665 ? 10.0f : 15.0f;
-				dlg.tint = std::array<float, 4>{1, 1, 1, 1};
-				auto m = screen_slot_metrics(dlg.z);
-				dlg.widths.fill(float(m.advance));
-				dlg.widths[0] = float(m.space);
-				dlg.line_height = float(m.line_height);
-				dlg.default_scale = 1.0f;
-
-				apply_device_glyphs(dlg, dev, lang);
-				fit_dialog_to_boxes(dlg, {});
+				prepare_dialog_prompts(dlg, {}, dev, lang, true);
 				auto layout = layout_dialog(dlg);
 
 				CAPTURE(lang);

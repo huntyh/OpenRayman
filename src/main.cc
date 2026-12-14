@@ -2101,10 +2101,7 @@ namespace
 			return true;
 		// Screen objects a menu put aside (procedure 413, 0x45BA60) leave the screen pass until it
 		// closes: the HUD's Rayman head and counters behind the pause menu.
-		if(!a.vm->screen_objects().contains(super_object))
-			for(const auto& level : a.vm->screen_object_stack)
-				if(level.contains(super_object))
-					return true;
+		if(a.vm->screen_object_stacked(super_object)) return true;
 		// The pause menu (procedure 504): the actor draw 0x44B1B0 shows only actors whose custom
 		// bits carry 0x100000, the menu's own (its swirling background among them).
 		if(a.vm->effects_paused)
@@ -3943,19 +3940,8 @@ namespace
 						if(slot_index++ < 15 || !a.vm->paused())
 						if(slot.used && slot.alpha && !slot.text.empty())
 						{
-							game::dialog_text text;
-							text.prepared = slot.text;
-							text.revealed = int(slot.text.size());
+							auto text = game::screen_slot_dialog(slot);
 							text.template_actor = a.screen_font_actor;
-							// 0x465DD0 computes one shared advance from the slot size.
-							const auto size = slot.display_size();
-							auto metrics = game::screen_slot_metrics(size);
-							text.widths.fill(float(metrics.advance));
-							text.widths[0] = float(metrics.space);
-							text.default_scale = 1;
-							text.line_height = float(metrics.line_height);
-							text.screen = true;
-							text.x = slot.x; text.y = slot.y; text.z = size;
 							// 0x4660B0: the colour mode picks the tint (0/1 blue, 2 red, 3 yellow, as
 							// the /O codes), the slot's alpha fades it (the menu greys entries out at 90),
 							// and the pulse changes both vertical edges by sin(5 t) * 7 slot units.
@@ -4016,12 +4002,8 @@ namespace
 					}
 				}
 				const auto& boxes = a.vm->particles().screen_rectangles();
-				if(prompts_on)
-					for(auto& d : dialogs)
-					{
-						game::apply_device_glyphs(d, glyph_dev, a.vm->language);
-						game::fit_dialog_to_boxes(d, boxes);
-					}
+				for(auto& d : dialogs)
+					game::prepare_dialog_prompts(d, boxes, glyph_dev, a.vm->language, prompts_on);
 				const auto images = a.vm->particles().screen_draw_images(a.vm->paused());
 				// OPENRAYMAN_OVERLAY_LOG: with a screenshot, what is on the screen and each piece's class
 				// (edge HUD or the centred block), for tools/text_pictures.py.
@@ -4061,8 +4043,6 @@ namespace
 				: a.skip_fade == 2 ? 1.0f : 1 - a.skip_fade_time / skip_fade_out;
 			a.loading->draw_black(std::clamp(alpha, 0.0f, 1.0f), w, h);
 		}
-		if(a.loading && a.level_fade.active())
-			a.loading->draw_black(a.level_fade.alpha(), w, h);
 		if(a.loading)
 		{
 			// OPENRAYMAN_LOADING_PREVIEW=<picture> shows a loading screen fully (screenshots).
@@ -4090,6 +4070,9 @@ namespace
 				a.loading->draw(a.loading_picture, alpha, lums, lum_seconds, w, h);
 			}
 		}
+
+		const float level_alpha = a.level_fade.alpha();
+		if(a.loading && level_alpha > 0) a.loading->draw_black(level_alpha, w, h);
 
 		auto screenshot = a.screenshot;
 		if(!screenshot && a.snapshot)
@@ -4137,7 +4120,8 @@ namespace
 				a.recording.saver->add(full, a.recording.folder / std::format("tick{}.bmp", a.tick), full->w > w / 4);
 			}
 		}
-		if(a.recording.active())
+		// Keep the load frame fully black even with debug overlays enabled.
+		if(level_alpha < 1 && a.recording.active())
 		{
 			// A small red square in the top right corner while recording (not in the pictures). Drawn
 			// as a textured quad like the F8 overlay: under Vulkan, the clear_colour_rect it used
@@ -4156,9 +4140,10 @@ namespace
 			a.device->bind_texture(a.recording_texture);
 			a.device->draw(0, 4);
 		}
-		draw_profile(a, w, h);
+		if(level_alpha < 1) draw_profile(a, w, h);
 		game::profiler::scope timed(game::profiler::zone::swap);
 		a.device->present();
+		a.level_fade.frame_presented();
 		return true;
 	}
 

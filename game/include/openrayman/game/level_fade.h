@@ -9,7 +9,7 @@ namespace openrayman::game
 	// skip's timing: 0.2 s to black, level load while covered, 0.3 s from black.
 	struct level_fade
 	{
-		enum class phase { none, fade_out, load, fade_in };
+		enum class phase { none, fade_out, black, load, fade_in };
 
 		static constexpr float fade_out_seconds = 0.2f; // screen fades to black
 		static constexpr float fade_in_seconds = 0.3f;  // new level fades in from black
@@ -19,15 +19,18 @@ namespace openrayman::game
 
 		bool active() const { return at != phase::none; }
 		// Pause scripts while fading to black and during the load frame; resume as the new level fades in.
-		bool scripts_paused() const { return at == phase::fade_out || at == phase::load; }
+		bool scripts_paused() const { return at == phase::fade_out || at == phase::black || at == phase::load; }
 		bool ready_to_load() const { return at == phase::load; }
 
-		// Start a fade for a level change. When `already_black` is true (e.g. a cutscene skip
-		// just covered the screen), jump straight to `load` so the level loads while covered
-		// and then fades in over `fade_in_seconds`.
+		// Only a presented frame can release the load, even after a cutscene skip.
+		void frame_presented()
+		{
+			if(at == phase::black) at = phase::load;
+		}
+
 		void begin(bool already_black = false)
 		{
-			at = already_black ? phase::load : phase::fade_out;
+			at = already_black ? phase::black : phase::fade_out;
 			time = 0.0f;
 		}
 
@@ -39,7 +42,7 @@ namespace openrayman::game
 				time += dt;
 				if(time >= fade_out_seconds)
 				{
-					at = phase::load;
+					at = phase::black;
 					time = 0.0f;
 				}
 			}
@@ -74,7 +77,7 @@ namespace openrayman::game
 		float alpha() const
 		{
 			if(at == phase::fade_out) return std::clamp(time / fade_out_seconds, 0.0f, 1.0f);
-			if(at == phase::load) return 1.0f;
+			if(at == phase::black || at == phase::load) return 1.0f;
 			if(at == phase::fade_in) return std::clamp(1.0f - time / fade_in_seconds, 0.0f, 1.0f);
 			return 0.0f;
 		}

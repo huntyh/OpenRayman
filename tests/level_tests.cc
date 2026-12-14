@@ -8620,11 +8620,14 @@ TEST_CASE("real data: GPT always-wake list (0x50056C) parses across all 70 level
 	if(!dir) return;
 	auto game = game_data::locate(*dir);
 	REQUIRE(game);
+	int populated = 0;
 	for(const std::string& level : game->game_dsb().levels)
 	{
 		CAPTURE(level);
 		level_files files = load_level_files(*game, level);
 		level_header header = read_level_header(files);
+		if(!header.always_wake.empty()) ++populated;
+		if(level == "Rodeo_40" || level == "Morb_10") REQUIRE_FALSE(header.always_wake.empty());
 		for(const memory_location& so : header.always_wake)
 			CHECK(files.memory.read_u32(so) == 2);
 		if(level == "Ski_10")
@@ -8640,6 +8643,7 @@ TEST_CASE("real data: GPT always-wake list (0x50056C) parses across all 70 level
 			CHECK(std::ranges::find(header.always_wake, *header.main_actor) != header.always_wake.end());
 		}
 	}
+	CHECK(populated == 70);
 }
 
 TEST_CASE("real data: Ski_60 returns to the tow after a bomb or pole impact")
@@ -8885,6 +8889,7 @@ TEST_CASE("screen-pass procedures 409/410/411 set super-object flag 0x21, skip s
 	// screen_mask8 carries mask 8 (like Jail_10 node 4), bystander stays in sector A without entering screen pass.
 	auto screen_plain = make_actor(0);
 	auto screen_mask8 = make_actor(8);
+	auto third = make_actor(0), fourth = make_actor(0);
 	auto bystander = make_actor(0);
 	// Save screen_mask8 in sec_a's actor list (matching level actors like Jail_10 node 4).
 	auto sec_a_entry = f.m.allocate(8);
@@ -8900,16 +8905,18 @@ TEST_CASE("screen-pass procedures 409/410/411 set super-object flag 0x21, skip s
 	place(f.so, 1.0f);
 	place(screen_plain, 1.0f);
 	place(screen_mask8, 1.0f);
+	place(third, 1.0f);
+	place(fourth, 1.0f);
 	place(bystander, 1.0f);
 
-	std::vector<std::uint32_t> actors{ f.so, screen_plain, screen_mask8, bystander };
+	std::vector<std::uint32_t> actors{ f.so, screen_plain, screen_mask8, bystander, third, fourth };
 	f.vm.set_actors(actors);
 	f.vm.update_activation(actors);
 	REQUIRE(f.vm.active(screen_plain));
 	REQUIRE(f.vm.active(screen_mask8));
 	REQUIRE(f.vm.active(bystander));
 
-	// Procedure 409 on screen_plain and screen_mask8 (via actor: override).
+	// Register in a different order from allocation (via actor: override).
 	auto call_on = [&](std::uint32_t target_so, std::uint32_t proc, std::initializer_list<game::value> args) {
 		auto prev = f.so;
 		f.so = target_so;
@@ -8917,7 +8924,15 @@ TEST_CASE("screen-pass procedures 409/410/411 set super-object flag 0x21, skip s
 		f.so = prev;
 	};
 	call_on(screen_plain, 409, { f.integer(-5), f.integer(-5), f.integer(0) });
+	call_on(fourth, 409, { f.integer(-5), f.integer(-5), f.integer(0) });
 	call_on(screen_mask8, 409, { f.integer(-5), f.integer(-5), f.integer(0) });
+	call_on(third, 409, { f.integer(-5), f.integer(-5), f.integer(0) });
+	auto check_order = [&](std::vector<std::uint32_t> expected) {
+		std::vector<std::uint32_t> actual;
+		for(auto so : f.vm.run_order)
+			if(f.vm.screen_objects().contains(so)) actual.push_back(so);
+		CHECK(actual == expected);
+	};
 	CHECK((f.m.u32(screen_plain + 0x30) & 0x21u) == 0x21u);
 	CHECK((f.m.u32(screen_mask8 + 0x30) & 0x21u) == 0x21u);
 
@@ -8938,6 +8953,8 @@ TEST_CASE("screen-pass procedures 409/410/411 set super-object flag 0x21, skip s
 	CHECK(f.vm.active(screen_mask8));
 	CHECK_FALSE(f.vm.active(bystander));
 
+	check_order({screen_plain, fourth, screen_mask8, third});
+
 	// Procedure 411 clears 0x21 and reattaches to Rayman's current sector (sector B).
 	call_on(screen_plain, 411, {});
 	CHECK((f.m.u32(screen_plain + 0x30) & 0x21u) == 0u);
@@ -8949,6 +8966,18 @@ TEST_CASE("screen-pass procedures 409/410/411 set super-object flag 0x21, skip s
 	f.vm.update_activation(actors);
 	CHECK_FALSE(f.vm.active(screen_plain));
 	CHECK(f.vm.active(screen_mask8));
+
+	check_order({third, fourth, screen_mask8}); // last replaces the removed first entry
+	f.procedure(413, { f.integer(1) });
+	CHECK(f.vm.screen_object_stacked(third));
+	f.vm.remove(fourth);
+	call_on(bystander, 409, { f.integer(-5), f.integer(-5), f.integer(0) });
+	f.procedure(413, { f.integer(0) });
+	CHECK_FALSE(f.vm.screen_object_stacked(third));
+	CHECK_FALSE(f.vm.screen_objects().contains(bystander));
+	place(f.so, 15.0f);
+	f.vm.update_activation(actors);
+	check_order({screen_mask8, third});
 
 	// Procedure 410 also sets 0x21, and vm.remove() clears 0x21 (0x40C0C0 -> 0x45B9F0).
 	call_on(bystander, 410, { game::value::real(0.0f), game::value::real(-1.2f), game::value::real(1.0f) });

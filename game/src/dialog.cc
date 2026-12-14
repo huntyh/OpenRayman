@@ -249,11 +249,9 @@ namespace openrayman::game
 				{
 					const auto& ln = lines[li];
 					const float dy = ln.line_height > 0 ? ln.line_height : step_y;
-					if(li > 0)
-					{
-						if(ln.blank_before || keep_single_breaks)
-							start_new_line(dy);
-					}
+					// A blank line needs both the break entering it and the one leaving it.
+					if(li > 0 && (keep_single_breaks || ln.start == ln.end || ln.blank_before))
+						start_new_line(dy);
 					if(ln.start == ln.end) continue;
 					const dialog_glyph* space_tpl = &synth_space;
 					for(std::size_t k = ln.start; k < ln.end; ++k)
@@ -658,17 +656,40 @@ namespace openrayman::game
 		store(vm, *state, source->second, *text);
 	}
 
+	dialog_text screen_slot_dialog(const screen_text::slot& slot)
+	{
+		dialog_text text;
+		text.prepared = slot.text;
+		text.revealed = int(slot.text.size());
+		text.screen = true;
+		text.tint = std::array<float, 4>{1, 1, 1, 1};
+		text.z = slot.display_size();
+		// 0x465DD0 computes one shared advance from the slot size.
+		const auto metrics = screen_slot_metrics(text.z);
+		text.widths.fill(float(metrics.advance));
+		text.widths[0] = float(metrics.space);
+		text.line_height = float(metrics.line_height);
+		text.default_scale = 1;
+		text.x = slot.x;
+		text.y = slot.y;
+		return text;
+	}
+
+	void prepare_dialog_prompts(dialog_text& text, std::span<const particles::screen_rectangle> boxes,
+		glyph_device device, unsigned language, bool enabled)
+	{
+		if(!enabled) return;
+		apply_device_glyphs(text, device, language);
+		fit_dialog_to_boxes(text, boxes);
+	}
+
 	menu_rectangle screen_slot_rectangle(const screen_text::slot& slot, int width, int height,
 		glyph_device device, unsigned language, bool use_glyphs)
 	{
 		if(!slot.used || !slot.alpha || slot.text.empty() || width <= 0 || height <= 0) return {};
-		dialog_text text;
-		text.prepared = slot.text; text.revealed = int(slot.text.size()); text.screen = true; text.tint = std::array<float,4>{1,1,1,1};
-		const float size = slot.display_size();
-		auto metrics = screen_slot_metrics(size);
-		text.widths.fill(float(metrics.advance)); text.widths[0] = float(metrics.space);
-		text.line_height = float(metrics.line_height); text.default_scale = 1; text.z = size;
-		if(use_glyphs) apply_device_glyphs(text, device, language);
+		auto text = screen_slot_dialog(slot);
+		prepare_dialog_prompts(text, {}, device, language, use_glyphs);
+		const auto metrics = screen_slot_metrics(text.z);
 		auto layout = layout_dialog(text);
 		float left = layout.centred ? (1000 - layout.width) / 2 : slot.x;
 		float x0 = 100000, x1 = -100000, y0 = 100000, y1 = -100000;

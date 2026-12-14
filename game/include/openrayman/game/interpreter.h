@@ -280,7 +280,8 @@ namespace openrayman::game
 		bool effects_paused = false;
 		// Procedure 413 (0x4710C0, case 0x19D, 0x45BA60): a menu opening over the screen objects
 		// puts the current ones aside and brings them back when it closes.
-		std::vector<std::map<std::uint32_t, screen_object>> screen_object_stack;
+		void stack_screen_objects(bool push);
+		bool screen_object_stacked(std::uint32_t self) const;
 		std::uint32_t frame_ms() const { return m_frame_ms; }
 		// The particles the scripts started (procedure 503).
 		game::particles& particles() { return m_particles; }
@@ -519,10 +520,10 @@ namespace openrayman::game
 		// its super object carries from tick to tick (procedure 444, 0x4359D0; see camera.h).
 		camera_state& camera_motion() { return m_camera_motion; }
 		// Procedure 409's persistent screen objects, in thousandths of the viewport.
-		std::map<std::uint32_t, screen_object>& screen_objects() { return m_screen_objects; }
+		std::map<std::uint32_t, screen_object>& screen_objects() { return m_screen.objects; }
 		// Procedures 409/410 (0x45B9B0 + 0x412810): detach into the screen pass (so +0x30 |= 0x21)
 		// and unlink from sector membership so live sector following leaves it alone.
-		void enter_screen_pass(std::uint32_t super_object);
+		screen_object* enter_screen_pass(std::uint32_t super_object);
 		// Procedure 411 (0x45B9F0 + 0x4710C0 case 0x19B) and removal (0x40C0C0): clear 0x21 when
 		// detached, erase from screen_objects(), and optionally relink to the main actor's sector.
 		void leave_screen_pass(std::uint32_t super_object, bool reattach_sector = true);
@@ -660,6 +661,12 @@ namespace openrayman::game
 		const animation_bank* m_animations = nullptr;
 		camera_globals m_camera;
 		camera_state m_camera_motion;
-		std::map<std::uint32_t, screen_object> m_screen_objects;
+		struct screen_layer
+		{
+			std::map<std::uint32_t, screen_object> objects;
+			std::vector<std::uint32_t> order;
+		};
+		screen_layer m_screen;
+		std::vector<screen_layer> m_screen_stack;
 	};
 }
