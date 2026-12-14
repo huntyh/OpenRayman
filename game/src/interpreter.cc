@@ -146,11 +146,54 @@ namespace openrayman::game
 		return standard && !removed(self) && (m_memory.u8(standard + 0x29) & (player ? 2 : 4));
 	}
 
+	void interpreter::enter_screen_pass(std::uint32_t self)
+	{
+		if(!self) return;
+		if(m_memory.contains(self + 0x30, 4))
+		{
+			const auto flags = m_memory.u32(self + 0x30);
+			if(!(flags & 0x20u))
+				m_memory.write<std::uint32_t>(self + 0x30, flags | 0x21u);
+		}
+		// 0x412810: unlink from its sector's member list.
+		if(auto it = m_actor_sectors.find(self); it != m_actor_sectors.end())
+			std::erase(m_sector_members[it->second], self);
+	}
+
+	void interpreter::leave_screen_pass(std::uint32_t self, bool reattach_sector)
+	{
+		if(!self) return;
+		m_screen_objects.erase(self);
+		if(m_memory.contains(self + 0x30, 4))
+		{
+			const auto flags = m_memory.u32(self + 0x30);
+			if(flags & 0x20u)
+				m_memory.write<std::uint32_t>(self + 0x30, flags & ~0x21u);
+		}
+		// 0x4710C0 case 0x19B: reattach to the main actor's sector (0x42DB20 + 0x412740).
+		if(reattach_sector)
+		{
+			if(const auto owner = actor_sector(m_main_actor))
+			{
+				if(auto it = m_actor_sectors.find(self); it != m_actor_sectors.end())
+					std::erase(m_sector_members[it->second], self);
+				auto& members = m_sector_members[owner];
+				if(std::ranges::find(members, self) == members.end())
+				{
+					const auto actor = actor_of(self), standard = actor ? m_memory.u32(actor + 4) : 0;
+					if(standard && m_memory.u8(standard + 0x28)) members.insert(members.begin(), self);
+					else members.push_back(self);
+				}
+				remember_sector(self, owner);
+			}
+		}
+	}
+
 	void interpreter::remove(std::uint32_t self, bool mark_removed)
 	{
 		m_removed.insert(self);
 		clear_channel_overrides(self);
-		m_screen_objects.erase(self);
+		leave_screen_pass(self, false);
 		auto actor = actor_of(self);
 		auto standard = actor ? m_memory.u32(actor + 4) : 0;
 		if(mark_removed && standard)
@@ -337,13 +380,12 @@ namespace openrayman::game
 		for(auto self : m_generated.alive()) live_actors.push_back(self);
 		for(auto self : live_actors)
 		{
-			// 0x40A5C0 skips sector following only for explicitly detached actors (so +0x30 mask
-			// 0x20) and cameras, not mask 8: when procedure 83 hands main_actor to a ride actor
-			// (Ski_10 / Ski_60), Rayman still has mask 8 and must follow his live position.
-			// Other actors keep the old rule: mask 8 (attached, e.g. the Jail_10 cutscene actors that draw
-			// the title and load Jail_20) or 0x20 skips following; only Rayman ignores mask 8.
-			const auto detached = m.u32(self + 0x30) & (self == m_player ? 0x20u : 0x28u);
-			if((self != m_main_actor && detached) || camera(self)) continue;
+			// On tick 0 (before the initial wake pass), saved actors and Fix placements keep their
+			// loaded sector membership so initial wake order matches 0x40B620; only main_actor
+			// follows immediately (for start/hand-over placements). From tick 1 onward, 0x40A5C0
+			// skips sector following only for detached screen-pass actors (so +0x30 mask 0x20,
+			// set by procedures 409/410 via 0x45B9B0) and cameras, never mask 8.
+			if((self != m_main_actor && (run_order_sector == 0xFFFFFFFF || (m.u32(self + 0x30) & 0x20u))) || camera(self)) continue;
 			if(actor_sector(self) && follows_sector_after_update(self)) continue;
 			auto p = global_placement(m, self);
 			if(p && follow_actor_sector(self, {p->m[0][3], p->m[1][3], p->m[2][3]}, false))
@@ -438,8 +480,13 @@ namespace openrayman::game
 		for(std::size_t pass = 0; pass < m_attachments.size(); ++pass)
 			for(const auto& [child, parent] : m_attachments)
 				if(std::ranges::find(run_order, parent.actor) != run_order.end()) wake(child, first);
-		// 0x45B990's explicitly detached actors (procedures 410/411).
-		for(auto self : actors) if(m.u32(self + 0x30) & 0x20) wake(self, first);
+		// 0x40B620 -> 0x45B990: wake actors in the active (unstacked) screen-object pass.
+		for(const auto& [self, _] : m_screen_objects) wake(self, first);
+		auto stacked = [&](std::uint32_t so) {
+			return std::ranges::any_of(screen_object_stack, [&](const auto& layer) { return layer.contains(so); });
+		};
+		for(auto self : actors)
+			if((m.u32(self + 0x30) & 0x20u) && !stacked(self)) wake(self, first);
 		for(auto self : actors)
 			if(auto s = standard_of(self); s && std::ranges::find(run_order, self) == run_order.end())
 				m.write<std::uint8_t>(s + 0x29, m.u8(s + 0x29) & ~4);
@@ -570,7 +617,7 @@ namespace openrayman::game
 	}
 
 	interpreter::interpreter(live_memory& memory, std::uint32_t main_actor)
-		: m_memory(memory), m_main_actor(main_actor), m_player(main_actor)
+		: m_memory(memory), m_main_actor(main_actor)
 	{
 		// OPENRAYMAN_FIRST_LOOK=0 restores the game's rule: no step at all while far (card 149).
 		if(const char* look = std::getenv("OPENRAYMAN_FIRST_LOOK"); look && std::strcmp(look, "0") == 0)
@@ -2003,6 +2050,13 @@ namespace openrayman::game
 		m_channel_draws.clear();
 		m_locked_channels.clear();
 		m_channel_edits.clear();
+		auto clear_screen_flags = [&](std::uint32_t so) {
+			if(so && m_memory.contains(so + 0x30, 4) && (m_memory.u32(so + 0x30) & 0x20u))
+				m_memory.write<std::uint32_t>(so + 0x30, m_memory.u32(so + 0x30) & ~0x21u);
+		};
+		for(const auto& [so, _] : m_screen_objects) clear_screen_flags(so);
+		for(const auto& layer : screen_object_stack)
+			for(const auto& [so, _] : layer) clear_screen_flags(so);
 		m_screen_objects.clear();
 		screen_object_stack.clear();
 		effects_paused = false;

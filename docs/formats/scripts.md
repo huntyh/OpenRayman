@@ -1313,8 +1313,21 @@ in `Chase_10`/`Chase_22`) rely on this GPT list rather than bit `0x40` in `stand
 In `0x40A5C0`, live sector following skips only explicitly detached super objects (`+0x30`
 mask `0x20`) and fixed cameras — never super-object flag `8` — so when procedure 83 swaps
 `main_actor` to a ride actor (`Ski_10` / `Ski_60`), Rayman still follows his live sector as
-the ride carries him. Own analysis of the GOG executable (`0x403730`, `0x40A5C0`, `0x40B620`,
-`0x419BC0`), 2026-12-13 (card #240). Detached super objects carry mask 0x20. These extra
+the ride carries him. Procedures 409 and 410 (`0x4710C0` cases `0x199`/`0x19A`) call
+`0x45B9B0` (which sets super-object `+0x30 |= 0x21` and appends the actor to the screen-object
+table `0x514E20[0x4B98DC++]`) and `0x412810` (which unlinks it from its sector list), so
+camera-reprojected screen-pass actors (such as `Jail_10` node 4, `Morb_00` node 60, and
+`Vulca_20` node 8) are skipped by `0x40A5C0` and woken across sector changes by `0x40B620`
+via `0x45B990`. Procedure 411 (`0x4710C0` case `0x19B`) calls `0x45B9F0` (clearing `0x21`
+when `0x20` was set and removing the table entry) and relinks the actor to the main actor's
+sector (`0x42DB20` + `0x412740`); actor removal (`0x40C0C0`) likewise calls `0x45B9F0` when
+bit `0x20` is set. Procedure 413 (`0x45BA60`) stacks the active table without clearing `0x20`
+on `+0x30`. Initial tick-0 wake preserves loaded sector / fallback-sector membership before
+live sector following begins (matching `0x403150` calling `0x40B040` only for the main actor
+before the first `0x40B7B0`). Own analysis of the GOG executable (`0x403150`, `0x403730`,
+`0x40A5C0`, `0x40B620`, `0x40C0C0`, `0x412810`, `0x419BC0`, `0x45B990`, `0x45B9B0`,
+`0x45B9F0`, `0x45BA60`, `0x4710C0`) and all 70 installed levels, 2026-12-13..14 (card #240
+and audit). These extra
 lists are reconstructed in file order. The existing camera-last policy remains. Generated
 actors made during a tick can still update that tick; +0x18 prevents duplicate updates
 when a generated actor is also reached through the active list.

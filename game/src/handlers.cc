@@ -5670,7 +5670,7 @@ namespace openrayman::game
 		{
 			std::uint32_t self = c.vm.target(c.self, true);
 			if(self)
-				c.vm.screen_objects().erase(self);
+				c.vm.leave_screen_pass(self, true);
 			return c.args;
 		}
 
@@ -5729,6 +5729,7 @@ namespace openrayman::game
 			next_arg(c, depth);
 			if(self)
 			{
+				c.vm.enter_screen_pass(self);
 				screen_object& object = c.vm.screen_objects()[self];
 				object.at.from_pass = false;
 				object.at.screen = { x.as_int(), y.as_int(), depth.as_int() };
@@ -5756,6 +5757,7 @@ namespace openrayman::game
 			next_arg(c, z);
 			if(self)
 			{
+				c.vm.enter_screen_pass(self);
 				screen_object& object = c.vm.screen_objects()[self];
 				object.at.from_pass = true;
 				object.at.pass = { x.as_float(), y.as_float(), z.as_float() };

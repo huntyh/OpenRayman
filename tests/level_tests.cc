@@ -8854,3 +8854,271 @@ TEST_CASE("real data: falling off Ssssam in Ski_10 plays water death and respawn
 	REQUIRE(sam_pos);
 	CHECK(std::hypot(sam_pos->m[0][3] - 8.93f, sam_pos->m[1][3] - (-28.47f)) < 1.0f);
 }
+
+TEST_CASE("screen-pass procedures 409/410/411 set super-object flag 0x21, skip sector following, and wake across sector changes")
+{
+	handler_fixture f;
+	auto root = f.m.allocate(0x48);
+	auto sec_a = f.m.allocate(0x48), sec_b = f.m.allocate(0x48);
+	auto da = f.m.allocate(0x88), db = f.m.allocate(0x88);
+	f.m.write<std::uint32_t>(sec_a, 4); f.m.write(sec_a + 4, da);
+	f.m.write<std::uint32_t>(sec_b, 4); f.m.write(sec_b + 4, db);
+	f.m.write(root + 8, sec_a); f.m.write(sec_a + 0x14, sec_b);
+	f.m.write(sec_a + 0x1C, root); f.m.write(sec_b + 0x1C, root);
+	f.m.write(f.so + 0x1C, root);
+	f.m.write(da + 0x60, vec3{ 0.0f, -5.0f, -5.0f }); f.m.write(da + 0x6C, vec3{ 9.0f, 5.0f, 5.0f });
+	f.m.write(db + 0x60, vec3{ 10.0f, -5.0f, -5.0f }); f.m.write(db + 0x6C, vec3{ 20.0f, 5.0f, 5.0f });
+
+	auto ray_t = f.m.allocate(0x58);
+	f.m.write(f.so + 0x24, ray_t);
+	f.m.write<std::uint8_t>(f.standard + 0x29, 0x0A);
+
+	auto make_actor = [&](std::uint32_t so_flags) {
+		auto so = f.m.allocate(0x48), actor = f.m.allocate(0x38), std_g = f.m.allocate(0x34), tr = f.m.allocate(0x58);
+		f.m.write<std::uint32_t>(so, 2); f.m.write(so + 4, actor); f.m.write(actor + 4, std_g);
+		f.m.write(so + 0x24, tr); f.m.write(so + 0x1C, root); f.m.write(so + 0x30, so_flags);
+		f.m.write(std_g + 0x0C, so);
+		f.m.write<std::uint8_t>(std_g + 0x29, 0x0A); // present, no bit 0x40
+		return so;
+	};
+	// Neither actor is in always_wake or carries bit 0x40; screen_plain has no mask 8 (like Morb_00 node 60),
+	// screen_mask8 carries mask 8 (like Jail_10 node 4), bystander stays in sector A without entering screen pass.
+	auto screen_plain = make_actor(0);
+	auto screen_mask8 = make_actor(8);
+	auto bystander = make_actor(0);
+	// Save screen_mask8 in sec_a's actor list (matching level actors like Jail_10 node 4).
+	auto sec_a_entry = f.m.allocate(8);
+	f.m.write(sec_a_entry, screen_mask8);
+	f.m.write<std::uint32_t>(sec_a_entry + 4, 0);
+	f.m.write(da, sec_a_entry);
+	f.m.write<std::uint32_t>(da + 8, 1);
+
+	auto place = [&](std::uint32_t so, float x) {
+		affine p; p.m[0][3] = x;
+		game::set_global_placement(f.m, so, p);
+	};
+	place(f.so, 1.0f);
+	place(screen_plain, 1.0f);
+	place(screen_mask8, 1.0f);
+	place(bystander, 1.0f);
+
+	std::vector<std::uint32_t> actors{ f.so, screen_plain, screen_mask8, bystander };
+	f.vm.set_actors(actors);
+	f.vm.update_activation(actors);
+	REQUIRE(f.vm.active(screen_plain));
+	REQUIRE(f.vm.active(screen_mask8));
+	REQUIRE(f.vm.active(bystander));
+
+	// Procedure 409 on screen_plain and screen_mask8 (via actor: override).
+	auto call_on = [&](std::uint32_t target_so, std::uint32_t proc, std::initializer_list<game::value> args) {
+		auto prev = f.so;
+		f.so = target_so;
+		f.procedure(proc, args);
+		f.so = prev;
+	};
+	call_on(screen_plain, 409, { f.integer(-5), f.integer(-5), f.integer(0) });
+	call_on(screen_mask8, 409, { f.integer(-5), f.integer(-5), f.integer(0) });
+	CHECK((f.m.u32(screen_plain + 0x30) & 0x21u) == 0x21u);
+	CHECK((f.m.u32(screen_mask8 + 0x30) & 0x21u) == 0x21u);
+
+	// Reprojecting both screen objects into sector B (outside Rayman's wake region) must NOT sleep them.
+	place(screen_plain, 15.0f);
+	place(screen_mask8, 15.0f);
+	place(bystander, 15.0f);
+	f.vm.update_activation(actors);
+	CHECK(f.vm.active(screen_plain));
+	CHECK(f.vm.active(screen_mask8));
+	CHECK_FALSE(f.vm.active(bystander));
+
+	// When Rayman crosses into sector B, screen-pass actors wake via 0x40B620 -> 0x45B990 even without always_wake.
+	place(bystander, 1.0f);
+	place(f.so, 15.0f);
+	f.vm.update_activation(actors);
+	CHECK(f.vm.active(screen_plain));
+	CHECK(f.vm.active(screen_mask8));
+	CHECK_FALSE(f.vm.active(bystander));
+
+	// Procedure 411 clears 0x21 and reattaches to Rayman's current sector (sector B).
+	call_on(screen_plain, 411, {});
+	CHECK((f.m.u32(screen_plain + 0x30) & 0x21u) == 0u);
+	CHECK_FALSE(f.vm.screen_objects().contains(screen_plain));
+	CHECK(f.vm.actor_sector(screen_plain) == sec_b);
+
+	// Moving Rayman back to sector A now sleeps screen_plain (left in sector B), while screen_mask8 stays awake.
+	place(f.so, 1.0f);
+	f.vm.update_activation(actors);
+	CHECK_FALSE(f.vm.active(screen_plain));
+	CHECK(f.vm.active(screen_mask8));
+
+	// Procedure 410 also sets 0x21, and vm.remove() clears 0x21 (0x40C0C0 -> 0x45B9F0).
+	call_on(bystander, 410, { game::value::real(0.0f), game::value::real(-1.2f), game::value::real(1.0f) });
+	CHECK((f.m.u32(bystander + 0x30) & 0x21u) == 0x21u);
+	f.vm.remove(bystander);
+	CHECK((f.m.u32(bystander + 0x30) & 0x21u) == 0u);
+}
+
+TEST_CASE("real data: Jail_10 intro submits the Rayman 2 title logo tiles (kinds 170/171) at ~72 s")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Jail_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree, true));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	{
+		std::vector<std::uint32_t> always_wake;
+		always_wake.reserve(header.always_wake.size());
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(world);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+	game::input keys(m, actions);
+	const std::uint32_t director = tree.node(4).at.address();
+	bool saw_tiles_before = false, saw_full_logo = false, director_ever_slept = false;
+	std::size_t errors = 0;
+	for(int tick = 0; tick < 4600; ++tick)
+	{
+		keys.step();
+		game::step(vm, actors, [&](std::uint32_t, const std::exception& e) {
+			if(errors++ == 0) MESSAGE(e.what());
+		});
+		for(std::uint32_t so : actors)
+			if(vm.active(so))
+				if(auto a = vm.actor_of(so); a && m.contains(a + 4, 4))
+					if(auto st = m.u32(a + 4); st && m.contains(st + 0x24, 4))
+						m.write<std::uint32_t>(st + 0x24, m.u32(st + 0x24) & ~0x800u);
+		if(tick >= 1)
+		{
+			if(!vm.active(director)) director_ever_slept = true;
+			if(tick == 1) CHECK((m.u32(director + 0x30) & 0x21u) == 0x21u);
+		}
+		if(tick == 4100)
+			saw_tiles_before = !vm.particles().screen_tile_images().empty();
+		if(tick == 4320) // 72 s: Rayman 2 logo at full visibility
+		{
+			const auto tiles = vm.particles().screen_tile_images();
+			CHECK(tiles.size() == 18);
+			bool all_valid = tiles.size() == 18;
+			for(const auto& tile : tiles)
+				all_valid = all_valid && tile.material != 0 && tile.second[2] > 200.0f;
+			saw_full_logo = all_valid;
+		}
+	}
+	CHECK(errors == 0);
+	CHECK_FALSE(director_ever_slept);
+	CHECK_FALSE(saw_tiles_before);
+	CHECK(saw_full_logo);
+	CHECK(vm.particles().screen_tile_images().empty()); // faded out by 4600 ticks (~76.7 s)
+}
+
+TEST_CASE("real data: Jail_10 intro shows the ship prisoner counter and requests jail_20 at the end")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Jail_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree, true));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	{
+		std::vector<std::uint32_t> always_wake;
+		always_wake.reserve(header.always_wake.size());
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(world);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+	game::input keys(m, actions);
+	const std::uint32_t director = tree.node(4).at.address();
+	int counter_min = 0, counter_max = 0;
+	bool saw_counter_visible = false, rayman_fell = false;
+	int requested_tick = -1;
+	std::size_t errors = 0;
+	for(int tick = 0; tick < 6000; ++tick)
+	{
+		keys.step();
+		game::step(vm, actors, [&](std::uint32_t, const std::exception& e) {
+			if(errors++ == 0) MESSAGE(e.what());
+		});
+		for(std::uint32_t so : actors)
+			if(vm.active(so))
+				if(auto a = vm.actor_of(so); a && m.contains(a + 4, 4))
+					if(auto st = m.u32(a + 4); st && m.contains(st + 0x24, 4))
+						m.write<std::uint32_t>(st + 0x24, m.u32(st + 0x24) & ~0x800u);
+		if(tick >= 5180 && tick <= 5520) // ~86.3..92 s: ship prisoner counter in slot 26
+		{
+			const auto& slot = vm.screen_text().at(26);
+			if(slot.used && slot.alpha > 0 && slot.x == 700 && slot.y == 620 && slot.size == 20 && !slot.text.empty())
+			{
+				const int value = std::atoi(slot.text.c_str());
+				if(value >= 18900)
+				{
+					saw_counter_visible = true;
+					if(counter_min == 0 || value < counter_min) counter_min = value;
+					if(value > counter_max) counter_max = value;
+				}
+			}
+		}
+		if(auto p = game::global_placement(m, rayman); p && p->m[2][3] < 320.0f)
+			rayman_fell = true;
+		if(!vm.level_request.empty())
+		{
+			requested_tick = tick;
+			break;
+		}
+	}
+	CHECK(errors == 0);
+	CHECK(vm.active(director));
+	CHECK(saw_counter_visible);
+	CHECK(counter_min >= 18900);
+	CHECK(counter_max > counter_min);
+	CHECK(counter_max >= 18915);
+	CHECK_FALSE(rayman_fell);
+	CHECK(requested_tick >= 5900);
+	CHECK(requested_tick <= 5960);
+	CHECK(vm.level_request == "jail_20");
+}

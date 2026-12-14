@@ -520,6 +520,12 @@ namespace openrayman::game
 		camera_state& camera_motion() { return m_camera_motion; }
 		// Procedure 409's persistent screen objects, in thousandths of the viewport.
 		std::map<std::uint32_t, screen_object>& screen_objects() { return m_screen_objects; }
+		// Procedures 409/410 (0x45B9B0 + 0x412810): detach into the screen pass (so +0x30 |= 0x21)
+		// and unlink from sector membership so live sector following leaves it alone.
+		void enter_screen_pass(std::uint32_t super_object);
+		// Procedure 411 (0x45B9F0 + 0x4710C0 case 0x19B) and removal (0x40C0C0): clear 0x21 when
+		// detached, erase from screen_objects(), and optionally relink to the main actor's sector.
+		void leave_screen_pass(std::uint32_t super_object, bool reattach_sector = true);
 
 		// Handlers that don't exist yet, by kind and index, and how often scripts reached them.
 		// The key is the kind's name (a string literal) and the index.
@@ -596,7 +602,6 @@ namespace openrayman::game
 
 		live_memory& m_memory;
 		std::uint32_t m_main_actor = 0, pending_main_actor = 0;
-		std::uint32_t m_player = 0; // the main actor the level started with (Rayman)
 		std::map<std::uint32_t, condition_handler> m_conditions;
 		std::map<std::uint32_t, function_handler> m_functions;
 		std::map<std::uint32_t, procedure_handler> m_procedures;
