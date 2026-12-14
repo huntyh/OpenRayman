@@ -340,7 +340,10 @@ namespace openrayman::game
 			// 0x40A5C0 skips sector following only for explicitly detached actors (so +0x30 mask
 			// 0x20) and cameras, not mask 8: when procedure 83 hands main_actor to a ride actor
 			// (Ski_10 / Ski_60), Rayman still has mask 8 and must follow his live position.
-			if((self != m_main_actor && (m.u32(self + 0x30) & 0x20)) || camera(self)) continue;
+			// Other actors keep the old rule: mask 8 (attached, e.g. the Jail_10 cutscene actors that draw
+			// the title and load Jail_20) or 0x20 skips following; only Rayman ignores mask 8.
+			const auto detached = m.u32(self + 0x30) & (self == m_player ? 0x20u : 0x28u);
+			if((self != m_main_actor && detached) || camera(self)) continue;
 			if(actor_sector(self) && follows_sector_after_update(self)) continue;
 			auto p = global_placement(m, self);
 			if(p && follow_actor_sector(self, {p->m[0][3], p->m[1][3], p->m[2][3]}, false))
@@ -567,7 +570,7 @@ namespace openrayman::game
 	}
 
 	interpreter::interpreter(live_memory& memory, std::uint32_t main_actor)
-		: m_memory(memory), m_main_actor(main_actor)
+		: m_memory(memory), m_main_actor(main_actor), m_player(main_actor)
 	{
 		// OPENRAYMAN_FIRST_LOOK=0 restores the game's rule: no step at all while far (card 149).
 		if(const char* look = std::getenv("OPENRAYMAN_FIRST_LOOK"); look && std::strcmp(look, "0") == 0)

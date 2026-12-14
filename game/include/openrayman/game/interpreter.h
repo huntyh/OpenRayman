@@ -596,6 +596,7 @@ namespace openrayman::game
 
 		live_memory& m_memory;
 		std::uint32_t m_main_actor = 0, pending_main_actor = 0;
+		std::uint32_t m_player = 0; // the main actor the level started with (Rayman)
 		std::map<std::uint32_t, condition_handler> m_conditions;
 		std::map<std::uint32_t, function_handler> m_functions;
 		std::map<std::uint32_t, procedure_handler> m_procedures;
