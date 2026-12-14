@@ -21,6 +21,7 @@ import argparse
 import ctypes
 import ctypes.wintypes as wt
 import math
+import os
 import struct
 import sys
 import time
@@ -516,6 +517,8 @@ def main():
 	if not pid:
 		sys.exit(f"{args.process} isn't running")
 	m = game_memory(pid)
+	if args.log:
+		os.makedirs(os.path.dirname(os.path.abspath(args.log)), exist_ok=True)
 	log = open(args.log, "w", encoding="utf-8") if args.log else None
 
 	def say(line):
