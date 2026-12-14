@@ -6,6 +6,7 @@
 #include <openrayman/game_data.h>
 #include <openrayman/game/saves.h>
 #include <openrayman/game/level_fade.h>
+#include <openrayman/game/startup_splash.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/menu.h>
@@ -1469,6 +1470,83 @@ TEST_CASE("short black fade for save loads and picture-less transitions (#239)")
  CHECK(fade.alpha() == doctest::Approx(0.0f));
  fade.reset();
  CHECK_FALSE(fade.active());
+}
+
+TEST_CASE("startup Ubi Soft splash screen timing and skip (#243)")
+{
+ game::startup_splash splash;
+ CHECK_FALSE(splash.active());
+ CHECK(splash.at == game::startup_splash::phase::none);
+ CHECK(splash.alpha() == doctest::Approx(0.0f));
+
+ // Normal 2.25 s cycle: 0.25 s fade in, 1.75 s hold, 0.25 s fade out.
+ splash.begin();
+ CHECK(splash.active());
+ CHECK(splash.at == game::startup_splash::phase::fade_in);
+ CHECK(splash.alpha() == doctest::Approx(0.0f));
+
+ splash.advance(0.125f);
+ CHECK(splash.at == game::startup_splash::phase::fade_in);
+ CHECK(splash.alpha() == doctest::Approx(0.5f));
+
+ splash.advance(0.125f);
+ CHECK(splash.at == game::startup_splash::phase::hold);
+ CHECK(splash.alpha() == doctest::Approx(1.0f));
+
+ splash.advance(1.0f);
+ CHECK(splash.at == game::startup_splash::phase::hold);
+ CHECK(splash.alpha() == doctest::Approx(1.0f));
+
+ splash.advance(0.75f);
+ CHECK(splash.at == game::startup_splash::phase::fade_out);
+ CHECK(splash.alpha() == doctest::Approx(1.0f));
+
+ splash.advance(0.125f);
+ CHECK(splash.at == game::startup_splash::phase::fade_out);
+ CHECK(splash.alpha() == doctest::Approx(0.5f));
+
+ splash.advance(0.125f);
+ CHECK_FALSE(splash.active());
+ CHECK(splash.at == game::startup_splash::phase::none);
+ CHECK(splash.alpha() == doctest::Approx(0.0f));
+
+ // Advancing across phase boundaries carries leftover time.
+ splash.begin();
+ splash.advance(0.5f);
+ CHECK(splash.at == game::startup_splash::phase::hold);
+ CHECK(splash.alpha() == doctest::Approx(1.0f));
+ splash.advance(1.625f);
+ CHECK(splash.at == game::startup_splash::phase::fade_out);
+ CHECK(splash.alpha() == doctest::Approx(0.5f));
+ splash.advance(1.0f);
+ CHECK_FALSE(splash.active());
+
+ // Skip immediately dismisses from any phase.
+ splash.begin();
+ splash.advance(0.1f);
+ splash.skip();
+ CHECK_FALSE(splash.active());
+ CHECK(splash.alpha() == doctest::Approx(0.0f));
+
+ splash.begin();
+ splash.advance(1.0f);
+ CHECK(splash.at == game::startup_splash::phase::hold);
+ splash.skip();
+ CHECK_FALSE(splash.active());
+
+ splash.begin();
+ splash.advance(2.1f);
+ CHECK(splash.at == game::startup_splash::phase::fade_out);
+ splash.skip();
+ CHECK_FALSE(splash.active());
+
+ // Negative dt is clamped and reset clears mid-splash state.
+ splash.begin();
+ splash.advance(-1.0f);
+ CHECK(splash.at == game::startup_splash::phase::fade_in);
+ CHECK(splash.alpha() == doctest::Approx(0.0f));
+ splash.reset();
+ CHECK_FALSE(splash.active());
 }
 
 TEST_CASE("real data: Continue appears on the very first tick the main menu entries exist (#147)")

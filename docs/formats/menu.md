@@ -164,7 +164,10 @@ The interesting part is where the words come from. They are not in the level.
   **`bouton.gf`**, **`support_bouton_anu.gf`** and **`haut_bouton2_nz.gf`** (button, support and
   highlight), and the two mouse cursors **`curseur_nz.gf`** and **`curseur_nz_drag.gf`**.
 - `Vignette.cnt` supplies `Rayman.gf` and `UbiSoft.gf` (the logos shown before the menu) and one
-  loading picture per level (`VigLoadLearn01.gf`, …); `Menu.dsb` names `Vignette Rayman.bmp`.
+  loading picture per level (`VigLoadLearn01.gf`, …); `Menu.dsb` names `Vignette Rayman.bmp`. On a
+  normal game start the engine shows `UbiSoft.gf` before the menu (`game/include/openrayman/game/startup_splash.h`,
+  `loading_screen::draw_splash` in `src/renderer/loading_screen.cc`, wired in `src/main.cc`),
+  fading in and out over black (~2.25 s total, skippable, disabled with `--no-splash` or `OPENRAYMAN_SPLASH=0`).
 
 ### The text is typed out, with sound
 

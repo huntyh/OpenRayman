@@ -138,6 +138,34 @@ namespace openrayman
 		quad(m_white, false, 0, 0, W, H, black, 0, 0, 1, 1);
 	}
 
+	void loading_screen::draw_splash(const std::string& picture, float alpha, int width, int height)
+	{
+		if(width <= 0 || height <= 0) return;
+		const float W = float(width), H = float(height);
+		m_device.use_shader(shader_id::loading);
+		m_device.set_loading_extent({W, H});
+		m_device.use_texture_unit_zero();
+		m_device.bind_vertex_layout(m_vao);
+		m_device.bind_vertex_buffer(m_vbo);
+
+		// Solid black behind the splash throughout fade-in, hold and fade-out (#243).
+		const float black[] = {0, 0, 0, 1};
+		quad(m_white, false, 0, 0, W, H, black, 0, 0, 1, 1);
+
+		alpha = std::clamp(alpha, 0.0f, 1.0f);
+		if(alpha <= 0) return;
+		const std::string path = picture + ".gf";
+		const texture_handle image = texture(path, false);
+		if(!image) return;
+		const art_box box = m_boxes.count(path) ? m_boxes[path] : art_box{};
+		// Keep the full picture's native aspect ratio (no art-box crop): 4:3 windows fill edge to
+		// edge like the original, wider windows add black pillars at the sides.
+		const float scale = std::min(W / box.width, H / box.height);
+		const float pw = box.width * scale, ph = box.height * scale;
+		const float white[] = {1, 1, 1, alpha};
+		quad(image, false, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph, white, 0, 0, 1, 1);
+	}
+
 	void loading_screen::draw(const std::string& picture, float alpha, float lums, float seconds, int width, int height)
 	{
 		if(width <= 0 || height <= 0 || alpha <= 0) return;

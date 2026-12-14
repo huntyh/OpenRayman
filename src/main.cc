@@ -29,6 +29,7 @@
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/cutscene_skip.h>
 #include <openrayman/game/level_fade.h>
+#include <openrayman/game/startup_splash.h>
 #include <openrayman/game/rumble.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/gameplay_fixes.h>
@@ -342,6 +343,8 @@ namespace
 		float loading_time = 0; // seconds into the phase
 		std::string loading_picture;
 		game::level_fade level_fade; // short black fade when a level change skips the loading picture (#239)
+		bool show_splash = false; // show UbiSoft.gf once on normal game start (#243)
+		game::startup_splash splash;
 		float sound_gain = 1; // the sound player's output while a loading screen fades
 		bool sound_held = false; // the sound player is paused under the loading picture
 		std::uint32_t screen_font_actor = 0;
@@ -598,7 +601,7 @@ namespace
 			a.playing && a.animating && a.scripts && !a.screenshot && !a.silent_run &&
 			a.options.rumble && a.options.rumble_strength > 0 && !a.pads.empty() &&
 			!a.vm->paused() && !menu_open(a) && !a.options_ui.active &&
-			!a.cutscene_skip.running() && a.loading_at == app::loading_phase::none && !a.level_fade.active() &&
+			!a.cutscene_skip.running() && a.loading_at == app::loading_phase::none && !a.level_fade.active() && !a.splash.active() &&
 			(SDL_GetWindowFlags(a.window()) & SDL_WINDOW_INPUT_FOCUS);
 	}
 
@@ -677,7 +680,7 @@ namespace
 	bool cutscene_skip_blocked(const app& a)
 	{
 		return !a.options.cutscene_skip || !a.playing || !a.input || !a.animating || !a.scripts ||
-			!a.vm || menu_open(a) || a.loading_at != app::loading_phase::none || a.level_fade.active();
+			!a.vm || menu_open(a) || a.loading_at != app::loading_phase::none || a.level_fade.active() || a.splash.active();
 	}
 
 	// Where the menu butterfly (or the pause menu's Lum) perches on our Options pages: the selected row.
@@ -3693,6 +3696,19 @@ namespace
 			a.loading = std::make_unique<loading_screen>(a.archives, *a.device);
 			a.loading_at = app::loading_phase::none;
 			a.level_fade.reset();
+			a.splash.reset();
+			const bool start_splash = a.show_splash && a.loading->has_picture("UbiSoft");
+			if(start_splash)
+			{
+				a.splash.begin();
+				if(a.sounds)
+				{
+					a.sounds->set_master_gain(0);
+					a.sound_gain = 0;
+					a.sounds->set_paused(true);
+					a.sound_held = true;
+				}
+			}
 			a.textures = std::move(textures);
 			a.music_files = a.game->music_files();
 			a.music_index.reset();
@@ -3716,6 +3732,9 @@ namespace
 			// own --time from the start), so the menu's New Game can be checked in one shot.
 			if(a.screenshot)
 				change_requested_level(a);
+			a.show_splash = false;
+			if(start_splash)
+				a.last_frame = 0;
 			return true;
 		}
 		catch(const render_device_error&) { throw; }
@@ -4047,6 +4066,8 @@ namespace
 		{
 			// OPENRAYMAN_LOADING_PREVIEW=<picture> shows a loading screen fully (screenshots).
 			static const char* preview = std::getenv("OPENRAYMAN_LOADING_PREVIEW");
+			// OPENRAYMAN_SPLASH_PREVIEW=1 shows the startup Ubi Soft splash screen (screenshots).
+			static const char* splash_preview = std::getenv("OPENRAYMAN_SPLASH_PREVIEW");
 			if(preview)
 			{
 				static const char* time = std::getenv("OPENRAYMAN_LOADING_PREVIEW_TIME");
@@ -4056,6 +4077,14 @@ namespace
 				a.loading->draw(preview, std::isfinite(alpha) ? alpha : 1.0f, 1,
 					std::isfinite(seconds) ? std::clamp(seconds, 0.0f, 3600.0f) : 0.0f, w, h);
 			}
+			else if(splash_preview && std::string_view(splash_preview) != "0")
+			{
+				static const char* fade = std::getenv("OPENRAYMAN_SPLASH_PREVIEW_ALPHA");
+				const float alpha = fade ? std::strtof(fade, nullptr) : 1.0f;
+				a.loading->draw_splash("UbiSoft", std::isfinite(alpha) ? alpha : 1.0f, w, h);
+			}
+			else if(a.splash.active())
+				a.loading->draw_splash("UbiSoft", a.splash.alpha(), w, h);
 			else if(a.loading_at != app::loading_phase::none)
 			{
 				const float alpha = a.loading_at == app::loading_phase::in ? a.loading_time / loading_fade
@@ -4121,7 +4150,7 @@ namespace
 			}
 		}
 		// Keep the load frame fully black even with debug overlays enabled.
-		if(level_alpha < 1 && a.recording.active())
+		if(level_alpha < 1 && !a.splash.active() && a.recording.active())
 		{
 			// A small red square in the top right corner while recording (not in the pictures). Drawn
 			// as a textured quad like the F8 overlay: under Vulkan, the clear_colour_rect it used
@@ -4140,7 +4169,7 @@ namespace
 			a.device->bind_texture(a.recording_texture);
 			a.device->draw(0, 4);
 		}
-		if(level_alpha < 1) draw_profile(a, w, h);
+		if(level_alpha < 1 && !a.splash.active()) draw_profile(a, w, h);
 		game::profiler::scope timed(game::profiler::zone::swap);
 		a.device->present();
 		a.level_fade.frame_presented();
@@ -4352,6 +4381,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	// --renderer beats OPENRAYMAN_RENDERER, which beats the Options choice (openrayman.cfg).
 	std::string_view renderer = renderer_env ? renderer_env : a->options.renderer == 1 ? "vulkan" : "gl";
 	bool explicit_level = false;
+	bool no_splash = false;
+	if(const char* splash_env = std::getenv("OPENRAYMAN_SPLASH"))
+		if(std::string_view(splash_env) == "0")
+			no_splash = true;
 	std::optional<bool> lighting, edge_clamp;
 	std::optional<float> luminosity;
 	for(int n = 1; n < argc; ++n)
@@ -4365,6 +4398,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			SDL_Log("--save requires a slot number from 1 to 999");
 			return SDL_APP_FAILURE;
 		}
+		else if(std::string_view(argv[n]) == "--no-splash")
+			no_splash = true;
 	for(int n = 1; n + 1 < argc; n++)
 	{
 		std::string arg = argv[n];
@@ -4536,6 +4571,23 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	// Learn_10 unless a level is given) picks a level directly.
 	if(!explicit_level && !a->save_slot)
 		a->start_level = "Menu";
+	// Show the Ubi Soft splash only on a normal game start, not for targeted tests or viewer modes (#243).
+	const char* splash_preview_env = std::getenv("OPENRAYMAN_SPLASH_PREVIEW");
+	const bool splash_preview = splash_preview_env && std::string_view(splash_preview_env) != "0";
+	a->show_splash = !no_splash
+		&& !explicit_level
+		&& !a->screenshot
+		&& !a->start_time
+		&& !a->save_slot
+		&& !a->start_mode
+		&& a->mode == app::view::level
+		&& !a->start_camera
+		&& a->start_states.empty()
+		&& a->start_behaviours.empty()
+		&& a->held_keys.empty()
+		&& !a->start_place
+		&& std::getenv("OPENRAYMAN_LOADING_PREVIEW") == nullptr
+		&& !splash_preview;
 	if(renderer != "gl" && renderer != "vulkan")
 	{
 		SDL_Log("Unknown renderer '%s' (choose gl or vulkan)", std::string(renderer).c_str());
@@ -4552,7 +4604,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			a->device = std::move(device);
 			a->running_vulkan = true;
 			prepare_2d(*a);
-			const bool preview = std::getenv("OPENRAYMAN_LOADING_PREVIEW") != nullptr;
+			const bool preview = std::getenv("OPENRAYMAN_LOADING_PREVIEW") != nullptr || splash_preview;
 			if(explicit_level || a->save_slot || !preview)
 				a->level = std::make_unique<level_renderer>(*a->device);
 			else
@@ -4666,6 +4718,45 @@ try
 #endif
 {
 	app& a = *static_cast<app*>(appstate);
+	if(a.splash.active())
+	{
+		switch(event->type)
+		{
+			case SDL_EVENT_QUIT:
+				return SDL_APP_SUCCESS;
+			case SDL_EVENT_WINDOW_FOCUS_LOST:
+				stop_looking(a);
+				stop_rumble(a);
+				break;
+			case SDL_EVENT_GAMEPAD_ADDED:
+				open_pad(a, event->gdevice.which);
+				break;
+			case SDL_EVENT_GAMEPAD_REMOVED:
+				close_pad(a, event->gdevice.which);
+				if(a.pads.empty()) a.active_device = game::glyph_device::keyboard;
+				break;
+			case SDL_EVENT_KEY_DOWN:
+				if(!event->key.repeat)
+				{
+					a.active_device = game::glyph_device::keyboard;
+					a.splash.skip();
+				}
+				break;
+			case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+				for(const app::pad_slot& p : a.pads)
+					if(p.id == event->gbutton.which)
+						a.active_device = pad_glyph_family(p.handle);
+				a.splash.skip();
+				break;
+			case SDL_EVENT_MOUSE_BUTTON_DOWN:
+			case SDL_EVENT_FINGER_DOWN:
+				a.splash.skip();
+				break;
+			default:
+				break;
+		}
+		return SDL_APP_CONTINUE;
+	}
 	switch(event->type)
 	{
 		case SDL_EVENT_QUIT:
@@ -5061,6 +5152,8 @@ try
 		}
 		if(a.level_fade.active())
 			a.level_fade.advance(dt);
+		if(a.splash.active())
+			a.splash.advance(dt);
 		// While the picture fades in the old level stands still, and the new one waits under it
 		// until it fades out (the portal pull is settled before its first frame, load_level), so
 		// what starts on arrival, such as the save Lum's 4.5 s, starts when it can be seen
@@ -5103,7 +5196,7 @@ try
 		};
 		follow_skip_music();
 		if(!rumble_ready(a)) stop_rumble(a);
-		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out) && !a.level_fade.scripts_paused())
+		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out) && !a.level_fade.scripts_paused() && !a.splash.active())
 		{
 			game::profiler::scope timed(game::profiler::zone::scripts);
 			if(a.cutscene_skip.running() && a.skip_fade != 2 && a.skip_fade_time < skip_fade_in)
@@ -5186,6 +5279,7 @@ try
 			else if(a.loading_at == app::loading_phase::hold) gain = 0;
 			else if(a.loading_at == app::loading_phase::out) gain = std::min(1.0f, a.loading_time / loading_fade_out);
 			if(a.level_fade.active()) gain = std::min(gain, a.level_fade.audio_gain());
+			if(a.splash.active()) gain = 0;
 			if(gain != a.sound_gain)
 			{
 				a.sounds->set_master_gain(gain);
@@ -5194,7 +5288,7 @@ try
 			// Under the picture the sound stands still too, not just silent: the new level's music
 			// and sounds start where the level does, as the picture fades out, instead of having
 			// played on unheard for the hold (the intro lost its first seconds; user, 2026-11-18).
-			const bool hold = a.loading_at == app::loading_phase::hold;
+			const bool hold = a.loading_at == app::loading_phase::hold || a.splash.active();
 			if(hold != a.sound_held)
 			{
 				a.sounds->set_paused(hold);

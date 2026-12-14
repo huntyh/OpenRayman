@@ -340,6 +340,12 @@ with Tab if needed. In **Options -> Game**, leave Rumble On at 50% for the first
 Start `.\build\windows-release\bin\openrayman.exe --game "F:\Games\Rayman 2"` (a plain start opens
 the main menu; `--level Menu` does the same) and compare with the GOG game side by side:
 
+- [ ] Startup splash (card #243): on a plain start (no `--level`, `--save`, `--start`, `--time` or
+      viewer flags), `UbiSoft.gf` from `Vignette.cnt` fades in from black (~0.25 s), holds, and fades
+      out to black (~2.25 s total) before the menu appears and its music starts. Compare timing and
+      framing with the original: 4:3 fills the window edge to edge, widescreen keeps its 4:3 shape
+      with black at the sides. Any key, gamepad button or mouse click skips straight to the menu
+      without triggering a menu action; `--no-splash` and `OPENRAYMAN_SPLASH=0` turn it off.
 - [ ] The language prompt types in letter by letter; English is highlighted. Colours (blue
       entries, yellow cursor entry swaying up and down) and positions look like the game's.
 - [ ] Enter on English: the main menu (New Game, Load, Delete, Options, Exit — `Site Rayman2` is

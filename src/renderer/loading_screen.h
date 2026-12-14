@@ -31,6 +31,9 @@ namespace openrayman
 		// Draws `picture` over the whole window at `alpha` (0..1), the Lums at `lums` (0..1, times
 		// alpha); `seconds` drives them.
 		void draw(const std::string& picture, float alpha, float lums, float seconds, int width, int height);
+		// Draws `picture` centred over solid black, keeping its native aspect ratio (no art-box
+		// crop, no Lums), with the picture itself at `alpha` (0..1): the startup splash (#243).
+		void draw_splash(const std::string& picture, float alpha, int width, int height);
 		// Plain black over the whole window at `alpha` (0..1): the cutscene skip's fade.
 		void draw_black(float alpha, int width, int height);
 	private:
