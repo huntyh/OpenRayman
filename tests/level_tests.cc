@@ -20,6 +20,7 @@
 #include <openrayman/game/visibility.h>
 #include <openrayman/game/saves.h>
 #include <openrayman/game/first_visit.h>
+#include <openrayman/game/gameplay_fixes.h>
 #include <openrayman/cnt_archive.h>
 #include <openrayman/error.h>
 #include <openrayman/game_data.h>
@@ -8341,6 +8342,125 @@ TEST_CASE("real data: Ski_10 chicken pauses at its camera depth limit and resume
 	CHECK(vm.mechanics_runs(chicken));
 	game::step(vm, actors);
 	CHECK(height() - start == doctest::Approx((716 + vm.frame_ms()) * 0.0014).epsilon(0.0001));
+}
+
+TEST_CASE("real data: Ski_10 side-tunnel chickens rise clear of the ground and switch to chase")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Ski_10");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+
+	auto behaviour_index = [](const game::live_memory& m, const game::interpreter& vm, std::uint32_t so) -> int {
+		const std::uint32_t actor = vm.actor_of(so);
+		const std::uint32_t brain = actor ? m.u32(actor + 0x0C) : 0;
+		const std::uint32_t mind = brain ? m.u32(brain) : 0;
+		const std::uint32_t model = mind ? m.u32(mind) : 0;
+		const std::uint32_t normal = mind ? m.u32(mind + 4) : 0;
+		const std::uint32_t list = model ? m.u32(model) : 0;
+		const std::uint32_t array = list ? m.u32(list) : 0;
+		const std::uint32_t current = normal ? m.u32(normal + 8) : 0;
+		if(!array || current < array) return -1;
+		return int((current - array) / 0x0C);
+	};
+	auto distance_to = [](const game::live_memory& m, std::uint32_t a, std::uint32_t b) -> float {
+		auto pa = game::global_placement(m, a), pb = game::global_placement(m, b);
+		REQUIRE(pa); REQUIRE(pb);
+		const float dx = pa->m[0][3] - pb->m[0][3];
+		const float dy = pa->m[1][3] - pb->m[1][3];
+		const float dz = pa->m[2][3] - pb->m[2][3];
+		return std::sqrt(dx * dx + dy * dy + dz * dz);
+	};
+
+	// Side-tunnel chickens (nodes 33, 34): launch out of the ground, then switch to behaviour 2
+	// and home in on Rayman. Each is viewed by a camera within its 26-unit far limit so the
+	// real visibility gate (custom bits 0x201000) runs throughout.
+	auto test_rising_chicken = [&](std::size_t node, const float (&cam_pos)[3], float min_switch_z, int min_switch_tick, float min_approach) {
+		game::live_memory m(files.memory);
+		const auto rayman = header.placements.at(0).super_object.address();
+		const auto chicken = tree.node(node).at.address();
+		const auto camera = m.allocate(0x40);
+		m.write(camera + 0x24, m.allocate(0x58));
+		game::write_transform(m, rayman, { 60.70f, 108.10f, -5.13f }, { 1,0,0, 0,1,0, 0,0,1 });
+		// Camera looks along +X (its -Y axis is forward).
+		game::write_transform(m, camera, cam_pos, { 0,1,0, -1,0,0, 0,0,1 });
+		game::interpreter vm(m, rayman);
+		game::register_handlers(vm);
+		vm.set_world(world);
+		const std::array actors{ chicken };
+		vm.set_actors({ chicken });
+		vm.set_always_wake({ chicken });
+		game::install_gameplay_fixes(vm, tree, "Ski_10");
+		vm.update_activation(actors);
+		REQUIRE(vm.active(chicken));
+
+		CHECK(behaviour_index(m, vm, chicken) == 0);
+		game::update_camera_visibility(vm, camera, 4.f / 3.f);
+		game::step(vm, actors);
+		CHECK(behaviour_index(m, vm, chicken) == 1);
+
+		int switch_tick = -1;
+		float z_at_switch = 0;
+		float dist_at_switch = 0;
+		for(int tick = 2; tick <= 260; ++tick)
+		{
+			game::update_camera_visibility(vm, camera, 4.f / 3.f);
+			game::step(vm, actors);
+			if(switch_tick < 0 && behaviour_index(m, vm, chicken) == 2)
+			{
+				switch_tick = tick;
+				z_at_switch = game::global_placement(m, chicken)->m[2][3];
+				dist_at_switch = distance_to(m, chicken, rayman);
+			}
+		}
+		REQUIRE(switch_tick > min_switch_tick);
+		CHECK(z_at_switch > min_switch_z);
+		CHECK(behaviour_index(m, vm, chicken) == 2);
+		CHECK(distance_to(m, chicken, rayman) < dist_at_switch - min_approach);
+	};
+
+	test_rising_chicken(33, { 45.0f, 108.0f, -4.0f }, -4.0f, 100, 1.5f);
+	test_rising_chicken(34, { 60.7f, 108.1f, -1.0f },  2.0f,  40, 5.0f);
+
+	// River chickens (nodes 25, 26, 27): left unchanged (25 and 27 stay in behaviour 1; 26 enters
+	// behaviour 2 immediately via var0 != 0).
+	{
+		game::live_memory m(files.memory);
+		const auto rayman = header.placements.at(0).super_object.address();
+		const auto n25 = tree.node(25).at.address();
+		const auto n26 = tree.node(26).at.address();
+		const auto n27 = tree.node(27).at.address();
+		game::write_transform(m, rayman, { 410.0f, -300.0f, -26.0f }, { 1,0,0, 0,1,0, 0,0,1 });
+		game::interpreter vm(m, rayman);
+		game::register_handlers(vm);
+		vm.set_world(world);
+		const std::array actors{ n25, n26, n27 };
+		vm.set_actors({ n25, n26, n27 });
+		vm.set_always_wake({ n25, n26, n27 });
+		game::install_gameplay_fixes(vm, tree, "Ski_10");
+		vm.update_activation(actors);
+		REQUIRE(vm.active(n25));
+		REQUIRE(vm.active(n26));
+		REQUIRE(vm.active(n27));
+
+		const float dist26_start = distance_to(m, n26, rayman);
+		for(int tick = 0; tick < 180; ++tick)
+		{
+			// Keep all three marked in view (same as headless ortool without visibility).
+			for(std::uint32_t so : actors)
+			{
+				const std::uint32_t standard = m.u32(vm.actor_of(so) + 4);
+				m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) & ~0x800u);
+			}
+			game::step(vm, actors);
+		}
+		CHECK(behaviour_index(m, vm, n25) == 1);
+		CHECK(behaviour_index(m, vm, n26) == 2);
+		CHECK(behaviour_index(m, vm, n27) == 1);
+		CHECK(distance_to(m, n26, rayman) < dist26_start - 3.0f);
+	}
 }
 
 TEST_CASE("real data: shots from multiple dock angles break Ski_10's Sam cage")

@@ -12,6 +12,7 @@
 #include <openrayman/brain.h>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/first_visit.h>
+#include <openrayman/game/gameplay_fixes.h>
 #include <openrayman/game/handlers.h>
 #include <openrayman/game/dialog.h>
 #include <openrayman/game/input.h>
@@ -1839,6 +1840,7 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	else if(!first_visit) game::apply_revisit_state(vm, tree, name);
 	game::initialize_level_cage_counter(vm, header, name);
 	game::initialize_hall_door_counts(vm, header, tree, name);
+	game::install_gameplay_fixes(vm, tree, name);
 	// ORTOOL_IDS=1: each actor's id, flags and type (standard game +8, +0x29, +0x14).
 	if(std::getenv("ORTOOL_IDS"))
 		for(std::uint32_t so : actors)

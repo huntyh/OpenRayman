@@ -1426,11 +1426,23 @@ var0 nonzero and enters behaviour 2, which aims at the main actor each tick
 2 respectively. Their distance limits are 26, with a radius of 5 for node 33.
 An unbounded headless run without visibility bypasses this check by design.
 
+In behaviour 1, `var0` is reused only as a random 2000–5000 ms cluck-sound timer
+and `var1` is never read again, so nodes 33 and 34 have no scripted transition
+out of behaviour 1. As a deliberate gameplay bug fix (`install_gameplay_fixes` in
+`game/src/gameplay_fixes.cc`, listed in [IMPROVEMENTS.md](../IMPROVEMENTS.md)),
+OpenRayman identifies nodes 33 and 34 in `Ski_10` by level, node index, start
+position and AI model structure, and calls `interpreter::change_behaviour` to
+switch their normal intelligence to behaviour 2 once they rise 2.5 units clear
+of the static floor underneath them (floor −5.56 under node 33's start at −7.63,
+floor −0.02 under node 34's start at +0.52). River nodes 25–27 and the camera
+distance limit are untouched.
+
 Where this came from: own analysis of the GOG executable in Ghidra, actor
 visibility 0x45C450, getters 0x413750 and 0x413770, sphere test 0x41F3C0 →
 0x41EE90, update gate 0x412230 and fast mechanics 0x431AD0. Checked against
 installed Ski_10 scripts, variable buffers, node 33 standard block 04/01+0x98D8
-and sphere 05/02+0x75424, and a fixed-camera runtime test.
+and sphere 05/02+0x75424, a fixed-camera runtime test, and `ortool brain` /
+`ortool floor` / `ortool run` inspection of nodes 25–27, 33 and 34 (2026-12-14).
 
 ### Camera visibility and falling actors (card 204)
 

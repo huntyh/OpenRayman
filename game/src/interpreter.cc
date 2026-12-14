@@ -2066,6 +2066,7 @@ namespace openrayman::game
 		{
 			if(std::uint32_t normal = m_memory.u32(mind + mind_field::normal))
 			{
+				if(on_think) on_think(self);
 				m_memory.write<std::uint8_t>(mind + mind_field::running_normal, 1);
 				run(self, normal);
 			}

@@ -113,6 +113,9 @@ namespace openrayman::game
 		std::function<bool(std::uint32_t)> before_think;
 		// A host-owned modal can suspend the reflex while its normal script consumes an answer.
 		std::function<bool(std::uint32_t)> skip_reflex;
+		// Per-level gameplay fixes (gameplay_fixes.h): called after brain_runs() passes and right
+		// before the actor's normal behaviour runs, so a fix can issue a normal behaviour change.
+		std::function<void(std::uint32_t)> on_think;
 		// When set, step() adds each actor's thinking time (nanoseconds) here, to find costly scripts.
 		std::map<std::uint32_t, std::int64_t>* think_costs = nullptr;
 		// Optional diagnostic for the order in which step updates actors.

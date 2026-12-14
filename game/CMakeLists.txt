@@ -7,6 +7,7 @@ add_library(openrayman_game STATIC
 	src/cutscene_skip.cc
 	src/device_glyphs.cc
 	src/dialog.cc
+	src/gameplay_fixes.cc
 	src/handlers.cc
 	src/input.cc
 	src/interpreter.cc

@@ -1,0 +1,177 @@
+// OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
+// GNU General Public License, version 3. See LICENSE_openrayman for the full license.
+#include <openrayman/game/gameplay_fixes.h>
+#include <openrayman/game/animation_player.h>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+namespace openrayman::game
+{
+	namespace
+	{
+		bool same_level(std::string_view a, std::string_view b)
+		{
+			return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
+				return std::tolower(x) == std::tolower(y);
+			});
+		}
+
+		// Ski_10's two side-tunnel zombie chickens (card #235, nodes 33 and 34):
+		// All five zombie chickens (nodes 25, 26, 27, 33, 34) share one AI model (3 behaviours,
+		// 0 reflexes, 2 variables). Node 26 starts with var0 = 1 and enters behaviour 2 (chase).
+		// Nodes 25 and 27 (river) and 33 and 34 (side tunnel) start with var0 = 0 and enter
+		// behaviour 1 after imposing local velocity var1. Unlike the river pair, nodes 33 and 34
+		// have upward var1 (1.4 and 2.0 u/s) to emerge from the ground, but behaviour 1 never
+		// transitions to behaviour 2 (var0 is only a random cluck-sound timer and var1 is unused
+		// after launch), so in the original game they drift upward until their camera far limit
+		// pauses them.
+		//
+		// Once a side-tunnel chicken has risen clear of the ground underneath it by
+		// `ground_clearance` units (2.5 above the static floor, well inside the ~6-7 unit tunnel
+		// arch), switch its normal intelligence to behaviour 2 via the interpreter's normal
+		// behaviour transition so it homes in on Rayman like node 26.
+		struct rising_chicken_spec
+		{
+			std::size_t node;
+			std::array<float, 3> start;
+			float fallback_rise; // matches floor + 2.5 when vm.world() has no collision loaded
+		};
+
+		constexpr rising_chicken_spec ski_10_rising_chickens[] = {
+			{ 33, { 57.54f, 108.87f, -7.63f }, 4.5f }, // floor at start: -5.56 -> -3.06
+			{ 34, { 81.96f, 108.56f,  0.52f }, 2.0f }, // floor at start: -0.02 -> +2.48
+		};
+
+		constexpr float chicken_start_tolerance = 1.0f;
+		constexpr float chicken_ground_clearance = 2.5f;
+		constexpr float chicken_floor_search = 8.0f;
+
+		struct rising_chicken_target
+		{
+			std::uint32_t super_object = 0;
+			std::uint32_t normal = 0;
+			std::uint32_t launch_behaviour = 0;
+			std::uint32_t chase_behaviour = 0;
+			float start_z = 0;
+			float fallback_rise = 0;
+		};
+
+		float distance_sq(const affine& placed, const std::array<float, 3>& expected)
+		{
+			const float dx = placed.m[0][3] - expected[0];
+			const float dy = placed.m[1][3] - expected[1];
+			const float dz = placed.m[2][3] - expected[2];
+			return dx * dx + dy * dy + dz * dz;
+		}
+	}
+
+	void install_gameplay_fixes(interpreter& vm, const scene& tree, std::string_view level)
+	{
+		if(!same_level(level, "Ski_10"))
+			return;
+
+		const live_memory& m = vm.memory();
+		std::vector<rising_chicken_target> targets;
+		std::uint32_t shared_model = 0;
+
+		for(const rising_chicken_spec& spec : ski_10_rising_chickens)
+		{
+			if(spec.node >= tree.nodes().size())
+				continue;
+			const std::uint32_t so = tree.node(spec.node).at.address();
+			const auto placed = global_placement(m, so);
+			if(!placed || distance_sq(*placed, spec.start) > chicken_start_tolerance * chicken_start_tolerance)
+				continue;
+
+			const std::uint32_t actor = vm.actor_of(so);
+			const std::uint32_t brain = actor && m.contains(actor + 0x0C, 4) ? m.u32(actor + 0x0C) : 0;
+			const std::uint32_t mind = brain && m.contains(brain, 4) ? m.u32(brain) : 0;
+			if(!mind || !m.contains(mind, 8))
+				continue;
+			const std::uint32_t model = m.u32(mind);
+			const std::uint32_t normal = m.u32(mind + 4);
+			if(!model || !normal || !m.contains(model, 0x0C) || !m.contains(normal + 0x08, 4))
+				continue;
+			if(shared_model && model != shared_model)
+				continue;
+
+			const std::uint32_t behaviours = m.u32(model);
+			if(!behaviours || !m.contains(behaviours, 5) || m.u8(behaviours + 4) != 3)
+				continue;
+			const std::uint32_t behaviour_array = m.u32(behaviours);
+			constexpr std::uint32_t behaviour_size = 0x0C;
+			if(!behaviour_array || !m.contains(behaviour_array, 3 * behaviour_size))
+				continue;
+
+			const std::uint32_t reflexes = m.u32(model + 4);
+			if(reflexes && (!m.contains(reflexes, 5) || m.u8(reflexes + 4) != 0))
+				continue;
+
+			const std::uint32_t var_decl = m.u32(model + 8);
+			if(!var_decl || !m.contains(var_decl, 0x0D) || m.u8(var_decl + 0x0C) != 2)
+				continue;
+
+			try
+			{
+				const value var0 = vm.get_variable(so, 0);
+				const value var1 = vm.get_variable(so, 1);
+				if(var0.type != value_type::integer || var0.as_int() != 0)
+					continue;
+				if(var1.type != value_type::vector || var1.component(2) <= 1.0f)
+					continue;
+			}
+			catch(const std::exception&)
+			{
+				continue;
+			}
+
+			shared_model = model;
+			targets.push_back({
+				so,
+				normal,
+				behaviour_array + 1 * behaviour_size,
+				behaviour_array + 2 * behaviour_size,
+				placed->m[2][3],
+				spec.fallback_rise,
+			});
+		}
+
+		if(targets.empty())
+			return;
+
+		vm.on_think = [prev = std::move(vm.on_think), &vm, targets = std::move(targets)](std::uint32_t self) {
+			if(prev)
+				prev(self);
+			for(const rising_chicken_target& c : targets)
+			{
+				if(c.super_object != self)
+					continue;
+				const live_memory& mem = vm.memory();
+				if(!mem.contains(c.normal + 0x08, 4) || mem.u32(c.normal + 0x08) != c.launch_behaviour)
+					return;
+				const auto placed = global_placement(mem, self);
+				if(!placed)
+					return;
+				const float x = placed->m[0][3];
+				const float y = placed->m[1][3];
+				const float z = placed->m[2][3];
+				float trigger_z = c.start_z + c.fallback_rise;
+				if(!vm.world().empty())
+				{
+					if(const auto floor = vm.world().floor_at(x, y, z + chicken_floor_search, z - chicken_floor_search))
+						trigger_z = floor->height + chicken_ground_clearance;
+				}
+				if(z >= trigger_z)
+					vm.change_behaviour(c.normal, c.chase_behaviour, true);
+				return;
+			}
+		};
+	}
+}

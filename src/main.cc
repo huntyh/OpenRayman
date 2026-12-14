@@ -31,6 +31,7 @@
 #include <openrayman/game/level_fade.h>
 #include <openrayman/game/rumble.h>
 #include <openrayman/game/first_visit.h>
+#include <openrayman/game/gameplay_fixes.h>
 #include <openrayman/game/handlers.h>
 #include <openrayman/game/dialog.h>
 #include <openrayman/game/interpreter.h>
@@ -3512,6 +3513,7 @@ namespace
 				a.actor_at.push_back(tree.node(actor.node).data ? tree.node(actor.node).data->address() : 0);
 				a.super_object_at.push_back(tree.node(actor.node).at.address());
 			}
+			openrayman::game::install_gameplay_fixes(*a.vm, tree, levels[index]);
 			a.state_since.assign(a.actors.actors.size(), 0.0);
 			a.sound_sector_super_objects.clear();
 			a.sound_sector_data.clear();
