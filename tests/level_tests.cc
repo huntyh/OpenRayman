@@ -1478,6 +1478,102 @@ TEST_CASE("camera solve handles arrival, fixed positions and two targets")
 	}
 }
 
+TEST_CASE("camera orbit search holds cam+0x75 bit 2, mode-1 current pitch, and active 0x4000 scoring baseline")
+{
+	handler_fixture f;
+	auto cam = f.m.allocate(0x180);
+	auto current = f.m.allocate(0x7C), spare = f.m.allocate(0x7C), override = f.m.allocate(0x7C);
+	auto transform = f.m.allocate(0x58);
+	f.m.write(f.actor + 0x10, cam);
+	f.m.write(f.so + 0x24, transform);
+	f.m.write(cam + 4, current);
+	f.m.write(cam + 8, spare);
+	f.m.write(cam + 0xC, override);
+	// Place camera on +X (4 units from origin) while target is at origin facing -Y (+Y is back).
+	affine target_pose{}, cam_pose{};
+	cam_pose.m[0][3] = 4;
+	game::set_global_placement(f.m, f.so, target_pose);
+	auto target_so = f.m.allocate(0x40), target_actor = f.m.allocate(0x40), target_tx = f.m.allocate(0x58);
+	f.m.write<std::uint32_t>(target_so, 2); // super_object_type::actor
+	f.m.write(target_so + 4, target_actor);
+	f.m.write(target_so + 0x20, target_tx);
+	f.m.write(target_so + 0x24, target_tx);
+	game::set_global_placement(f.m, target_so, target_pose);
+	game::set_global_placement(f.m, f.so, cam_pose);
+	f.vm.set_actors({ f.so, target_so });
+
+	auto init_block = [&](std::uint32_t b, float yaw, float yaw_half, float pitch, float pitch_half, std::uint16_t f72) {
+		for(unsigned at = 0; at < 0x7C; at += 4) f.m.write<std::uint32_t>(b + at, 0);
+		f.m.write<float>(b + 0x18, 4); f.m.write<float>(b + 0x1C, 4);
+		f.m.write<float>(b + 0x20, 1);
+		f.m.write<float>(b + 0x28, yaw); f.m.write<float>(b + 0x2C, yaw_half);
+		f.m.write<float>(b + 0x30, pitch); f.m.write<float>(b + 0x34, pitch_half);
+		f.m.write<float>(b + 0x60, -100); f.m.write<float>(b + 0x64, 100);
+		f.m.write<std::uint32_t>(b + 0x68, target_so);
+		f.m.write<std::uint16_t>(b + 0x72, f72);
+	};
+	auto& motion = f.vm.camera_motion();
+	motion.valid = true;
+	motion.tracked_target = target_so;
+	f.m.write<std::uint8_t>(cam + 0x74, 1);
+
+	SUBCASE("0x484390 holds cam+0x75 bit 2 even with wide windows and reads current+0x30 in mode 1")
+	{
+		// Wide yaw window (+0x2C = pi) without block+0x72 bit 0x40; cam+0x75 bit 2 must still hold yaw=0 (+Y).
+		// In mode 1, pitch must come from current+0x30 (0.5), ignoring override+0x30 (-0.5).
+		init_block(current, 0.0f, 3.14159265f, 0.5f, 3.14159265f, 2 | 4 | 8);
+		init_block(override, 0.0f, 3.14159265f, -0.5f, 3.14159265f, 2 | 4 | 8);
+		f.m.write<int>(cam + 0x60, 1);
+		f.m.write<std::uint8_t>(cam + 0x75, 4);
+		game::solve_camera(f.vm, f.so);
+		CHECK(motion.trace.wanted[0] == doctest::Approx(0.0f).epsilon(0.02));
+		CHECK(motion.trace.wanted[1] == doctest::Approx(4.0f * std::cos(0.5f)).epsilon(0.02));
+		CHECK(motion.trace.wanted[2] == doctest::Approx(4.0f * std::sin(0.5f)).epsilon(0.02));
+	}
+
+	SUBCASE("0x484540/0x486540/0x487730 keep active 0x4000 axes when spare has f72 = 0")
+	{
+		// Target +Y is (0, 1, 0), but override sets 0x4000 with cam+0x40 = (1, 0, 0).
+		// Spare (saved from current) has f72 = 0, yaw = 0, pitch = 0.35.
+		// Mode 1 is currently fitted at yaw = pi/2 (along +Y), while camera stands clear on +X.
+		// Improving search (0x487730, mask 11) must score against cam+0x40 (+X) and restore rank 0 -> mode 0.
+		init_block(spare, 0.0f, 0.0f, 0.35f, 0.0f, 2);
+		init_block(current, 1.5707963f, 0.0f, 0.35f, 0.0f, 2);
+		init_block(override, 1.5707963f, 0.0f, 0.35f, 0.0f, 0x4000 | 2 | 4 | 8);
+		f.m.write(cam + 0x40, vec3{ 1, 0, 0 });
+		f.m.write(cam + 0x4C, vec3{ 0, 0, 1 });
+		f.m.write<int>(cam + 0x60, 1);
+		f.m.write<std::uint8_t>(cam + 0x75, 2 | 4);
+		f.m.write<float>(cam + 0x64, 500.0f); // past the 20-frame improve interval
+		f.m.write<std::uint8_t>(cam + 0x17C, 1);
+		game::solve_camera(f.vm, f.so);
+		CHECK(motion.trace.search_mask == 11);
+		CHECK(motion.trace.search_rank == 0);
+		CHECK(f.m.read<int>(cam + 0x60) == 0);
+		CHECK((f.m.u8(cam + 0x75) & 2) == 0);
+		// Restored wanted eye lies along cam+0x40 (+X), not target +Y.
+		CHECK(motion.trace.wanted[0] > 3.5f);
+		CHECK(std::abs(motion.trace.wanted[1]) < 0.05f);
+	}
+
+	SUBCASE("0x486540 compares raw negative scratch pitch without reflecting to positive")
+	{
+		// Camera sits at (0, 4, 0) blocked only by a thin overhead plane? Easier:
+		// put a wall on +Y blocking the positive-pitch (+0.35) follow point, while block pitch is -0.35 (downhill).
+		// With pitch = -0.35, the candidate at pitch = -0.35 (yaw = 0) must be ranked #0 ahead of pitch = 0 and +pi/4.
+		init_block(current, 0.0f, 0.0f, -0.35f, 0.0f, 2 | 4 | 0x40);
+		init_block(override, 0.0f, 0.0f, -0.35f, 0.0f, 2 | 4 | 0x40);
+		cam_pose.m[0][3] = 0; cam_pose.m[1][3] = -4; cam_pose.m[2][3] = 0; // opposite side so near() does not skip (0, +4, -1.37)
+		game::set_global_placement(f.m, f.so, cam_pose);
+		f.m.write<int>(cam + 0x60, 0);
+		f.m.write<std::uint8_t>(cam + 0x75, 0);
+		f.m.write<std::uint8_t>(cam + 0x17C, 1);
+		vec3 best = game::query_camera_position(f.vm, f.so);
+		CHECK(best[1] == doctest::Approx(4.0f * std::cos(-0.35f)).epsilon(0.05));
+		CHECK(best[2] == doctest::Approx(4.0f * std::sin(-0.35f)).epsilon(0.05));
+	}
+}
+
 TEST_CASE("camera mode 4 resets the shot and exits after one solve")
 {
 	handler_fixture f;
@@ -9150,4 +9246,107 @@ TEST_CASE("real data: Jail_10 intro shows the ship prisoner counter and requests
 	CHECK(requested_tick >= 5900);
 	CHECK(requested_tick <= 5960);
 	CHECK(vm.level_request == "jail_20");
+}
+
+TEST_CASE("real data: Rodeo_10 camera follows Rayman down the narrow hole (cards 9, 13)")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	level_files files = load_level_files(*data, "Rodeo_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	game::live_memory memory(files.memory);
+	const auto rayman = header.placements.at(0).super_object.address();
+	game::interpreter vm(memory, rayman);
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree)));
+	vm.set_animations(&bank);
+	game::install_level_events(memory, bank);
+	game::apply_sound_slots(memory, *data, "Rodeo_10");
+	std::vector<std::uint32_t> actors;
+	std::uint32_t camera_so = 0;
+	for(const auto& node : tree.nodes())
+		if(node.type == super_object_type::actor)
+		{
+			actors.push_back(node.at.address());
+			std::uint32_t a = memory.u32(node.at.address() + 4);
+			if(!camera_so && a && memory.contains(a + 0x10, 4) && memory.u32(a + 0x10))
+				camera_so = node.at.address();
+		}
+	REQUIRE(camera_so != 0);
+	vm.set_actors(actors);
+	for(const auto& entry : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(memory, tree.node(entry.node).at.address(), entry.world);
+	game::input keys(memory, read_input_actions(files));
+
+	bool saw_mode1_search = false, saw_relocation = false;
+	for(int tick = 0; tick < 1650; ++tick)
+	{
+		if(tick == 1)
+		{
+			// Open sliding hatch node 20 naturally via its trigger actor's custom bit 28.
+			std::uint32_t hatch = tree.node(20).at.address();
+			std::uint32_t trigger = vm.get_variable(hatch, 1).word();
+			if(vm.actor_of(trigger)) trigger = vm.actor_of(trigger);
+			std::uint32_t standard = trigger && memory.contains(trigger + 4, 4) ? memory.u32(trigger + 4) : 0;
+			REQUIRE(standard != 0);
+			memory.write<std::uint32_t>(standard + 0x24, memory.u32(standard + 0x24) | (1u << 27));
+		}
+		if(tick == 1300)
+		{
+			// Place Rayman just before the open hole at (20, 18, -12.5) and seed the card #9 camera spot.
+			const vec3 eye_pos{ 14.1f, 10.4f, -4.9f }, aim_pos{ 17.5f, 14.5f, -11.15f };
+			if(auto pose = game::global_placement(memory, camera_so))
+			{
+				vec3 y{ eye_pos[0] - aim_pos[0], eye_pos[1] - aim_pos[1], eye_pos[2] - aim_pos[2] };
+				float len = std::sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
+				for(float& c : y) c /= len;
+				float horiz = std::hypot(y[0], y[1]);
+				vec3 x{ y[1] / horiz, -y[0] / horiz, 0 };
+				vec3 z{ x[1] * y[2], -x[0] * y[2], x[0] * y[1] - x[1] * y[0] };
+				for(unsigned k = 0; k < 3; ++k)
+				{
+					pose->m[k][0] = x[k]; pose->m[k][1] = y[k];
+					pose->m[k][2] = z[k]; pose->m[k][3] = eye_pos[k];
+				}
+				game::set_global_placement(memory, camera_so, *pose);
+				auto& motion = vm.camera_motion();
+				motion.aim = motion.look_at = motion.off = aim_pos;
+				motion.previous_move = motion.previous_aim = {};
+				motion.carry_angle = 0;
+			}
+			vm.camera_motion().tracked_target = 0;
+			const float at[3] = { 17.5f, 14.5f, -12.4f };
+			const float fx = std::cos(53.0f * 0.01745329f), fy = std::sin(53.0f * 0.01745329f);
+			const float axes[9] = { -fy, fx, 0, -fx, -fy, 0, 0, 0, 1 };
+			game::write_transform(memory, rayman, at, axes);
+		}
+		keys.set_key(0xC8, tick >= 1310 && tick <= 1355); // Up
+		keys.step();
+		game::step(vm, actors);
+		if(tick >= 1300)
+		{
+			const auto& tr = vm.camera_motion().trace;
+			if(tr.search_mask == 3 && tr.search_candidates == 32 && tr.mode == 1) saw_mode1_search = true;
+			if(tr.relocated && tr.search_mask == 5 && tr.search_candidates == 40) saw_relocation = true;
+		}
+	}
+	auto ray_pose = game::global_placement(memory, rayman);
+	auto cam_pose = game::global_placement(memory, camera_so);
+	REQUIRE(ray_pose);
+	REQUIRE(cam_pose);
+	CHECK(ray_pose->m[2][3] < -30.0f);
+	CHECK(saw_mode1_search);
+	CHECK(saw_relocation);
+	// Camera must follow Rayman down into the shaft/cave instead of staying above z = -12.5.
+	CHECK(cam_pose->m[2][3] < -25.0f);
+	CHECK(vm.camera_motion().trace.mode == 0);
+	const vec3 anchor{ ray_pose->m[0][3], ray_pose->m[1][3], ray_pose->m[2][3] + 1.4f };
+	const vec3 eye{ cam_pose->m[0][3], cam_pose->m[1][3], cam_pose->m[2][3] };
+	CHECK_FALSE(vm.world().first_hit(anchor, eye, 0, false, 0, true).has_value());
 }

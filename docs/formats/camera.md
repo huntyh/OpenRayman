@@ -340,30 +340,40 @@ while travelling towards the look-at point (dot > 0.7). The look-at comes from m
 repeated normal blocks further sliding and the crease path cannot continue. OpenRayman
 reports this for repeated contacts with no usable crease within each sphere-slide pass.
 
-`0x486880` starts with the scratch block produced at 0x484540. With a saved spare, the
-scratch block takes its baseline angle centres from the spare and its boom limits from the
-active block. Candidate generation recomputes the target point using the scratch block's
-vector B, holds the angle centres, and walks yaw in pi/4 steps. At each yaw it samples the
-saved pitch, zero, +pi/4 and -pi/4, with the usual distance and height clamp and `0x4845E0`
-floor-slope pitch correction. For fallback it also normalizes the already-clamped saved-pitch
-offset and scales it to half the ideal distance, unless global bit 0x40 disables it. Mask
-bit 8 adds the 0.33 scale. Default tuning gives 32 reachable candidates or 40 fallback candidates
-(48 with the extra distance).
+`0x486880` starts with the scratch block `DAT_004e9280` produced at `0x484540`. With a saved
+spare, the scratch block takes its baseline angle centres from the spare and its boom limits from
+the active block, while `0x485810`'s latched active-block switches (`+0x72` bit `0x4000` ->
+`DAT_004e92fd` for fixed axes and bit `0x20` -> `DAT_004e92fc` for slope-fit disable) stay in
+force even when the spare block has `+0x72 = 0`. Candidate generation recomputes the target point
+using the scratch block's vector B, temporarily sets `cam+0x60 = 0` (so `0x484390` reads each
+candidate's pitch rather than `current+0x30`), holds the angle centres, and walks yaw in pi/4
+steps. At each yaw it samples the scratch pitch (post-`0x484540` floor adjustment), zero, +pi/4
+and -pi/4, with the usual distance and height clamp and `0x4845E0` floor-slope pitch correction
+evaluated from the height-clamped eye direction. For fallback it also normalizes the
+already-clamped saved-pitch offset and scales it to half the ideal distance, unless global bit
+0x40 disables it. Mask bit 8 adds the 0.33 scale. Default tuning gives 32 reachable candidates or
+40 fallback candidates (48 with the extra distance).
 
-`0x486540` scores distance, yaw and pitch differences from the ordinary follow point. For a
-nonnegative difference d it forms q(d) = -trunc(-200d) - trunc(100d). The score is
-0.001 q(distance error) + 0.01 q(yaw error) + 0.1 q(pitch error). Yaw is reflected about pi
-before subtraction. For pitch, the reference above pi is reflected while a candidate above pi
-is reduced by 2pi; the asymmetry is present in the assembly. `0x486D50` sorts ascending, then
-`0x486710` checks minimum distance and proximity to the desired/current eye (tolerance 0.5).
-It adds an offset to the instantaneous anchor for these checks, whereas `0x4864D0` adds it to
-the tracked aim point for the final view/movement tests. Improving searches (mask bit 8) also
-require a score reduction of at least 0.05 and `0x4875D0`'s transition progress gate.
+`0x486540` scores candidate distance, yaw and pitch against the scratch block `DAT_004e9280`
+directly (`+0x18` min distance, `+0x28` yaw centre, `+0x30` scratch pitch), not against a
+re-measured follow vector. For a nonnegative difference d it forms q(d) = -trunc(-200d) -
+trunc(100d). The score is 0.001 q(distance error) + 0.01 q(yaw error) + 0.1 q(pitch error). Yaw
+is reflected about pi before subtraction. For pitch, the reference above pi is reflected while a
+candidate above pi (from `0x487440` -> `0x473AC0`, which wraps into `[0, 2pi)`) is reduced by 2pi
+so raw negative downhill pitches in `DAT_004e9280+0x30` compare directly against negative
+candidate elevations. `0x486D50` sorts ascending, then `0x486710` checks minimum distance and
+proximity to the desired/current eye (tolerance 0.5). It adds an offset to the instantaneous
+anchor for these checks, whereas `0x4864D0` adds it to the tracked aim point for the final
+view/movement tests. Improving searches (mask bit 8) also require a score reduction of at least
+0.05 and `0x4875D0`'s transition progress gate.
 
 `0x487520` starts **mode 1**. It saves the current block once, fits its distance/yaw/pitch to
-the accepted world point (`0x487440`/`0x4874F0`), copies those four fields into the per-frame
-block, clears the swing direction and stores the start and destination at camera +0x10/+0x1C.
-Camera +0x75 bit 2 marks fitted follow parameters; bit 3 holds an obstruction waypoint.
+the accepted world point (`0x487440`/`0x4874F0`), sets `cam+0x60 = 1` and `cam+0x75` bit 2
+(mask 4) before calling `0x4847D0`, copies those four fields into the per-frame block, clears the
+swing direction and stores the start and destination at camera +0x10/+0x1C. In `0x484390`, camera
++0x75 bit 2 holds both yaw and pitch at their centres alongside block +0x72 bit 6 (`0x40`), and
+mode 1 reads its pitch centre from `current+0x30` (`cam+0x04`) rather than the per-frame override
+block. Camera +0x75 bit 3 holds an obstruction waypoint.
 `0x485180` keeps that waypoint, projecting the ordinary follow point onto its line towards the
 tracked target while the target moves (unless global bit 8 disables projection). `0x4875D0`
 releases the hold when the candidate is more than 0.5 units farther from the start than the
@@ -477,6 +487,13 @@ returns to normal following. Ordinary Learn_10 route differences are at most 0.0
 two-decimal traces; the Jail_20 introduction and a playable follow route match at that precision.
 Commands, measurements and remaining limits are in `build/helpers/cam13_report.md`. Visual
 checks should cover the first-visit trapdoor, the corridor corner and Rodeo_10's reported area.
+
+The real-data `Rodeo_10` regression reproduces the card #9 narrow-hole drop at `(20, 18, -12.5)`
+(covered by sliding hatch node 20, opened via its trigger's custom bit 28) with the camera seeded
+at the reported spot `(14.1, 10.4, -4.9)`. As Rayman drops down the shaft to the cave floor at
+`z = -31.64`, the camera enters mode 1 at the rim (`search_mask 3`, 32 candidates), relocates into
+the shaft on head-on contact (`search_mask 5`, 40 candidates, rank 1), and settles below the hole
+at `(16.88, 15.19, -27.17)` in mode 0 with an unobstructed view.
 
 In the user's original corner recording (`build/helpers/camera-wall-original.txt`), mode 1 began
 near Rayman (-36.38,191.67,-1.42), returned to mode 0 near (-20.76,196.12,-2.94), and was then
@@ -646,16 +663,16 @@ which the exe places by resetting the camera instead of moving it.
 ## Where this came from
 
 Obstacle search: own reading of Rayman2.exe at 0x4870C0, 0x4863D0, 0x485FD0, 0x486400,
-0x486D50, 0x486880, 0x486710, 0x4864D0, 0x487520, 0x487730 and 0x485810, with
-0x486540/0x486840 (scoring/sort), 0x4862E0 (extended view), 0x486EA0/0x486F40 (relocation),
-0x485180/0x4875D0 (waypoint hold/progress), 0x4876E0 (restore), 0x486FA0/0x4873B0
-(additional triggers), 0x434390/0x434660 (actor contacts and report bits), 0x473480 (relocated aim),
-0x4845E0 (slope correction), and 0x4138B0..0x413A06
-(default tuning). The score's x87 stack expressions, yaw-loop count, comparator order and
-0x4862E0's negative extension constant were independently checked in capstone. Descriptions and
-C++ are our own; no executable or decompiled code is included. The two user's camera recordings
-above supply behavioral evidence; the headless results and remaining discrepancies are in the
-cam13 report.
+0x486D50, 0x486880, 0x486710, 0x4864D0, 0x487520, 0x487730, 0x484390, 0x484540 and 0x485810, with
+0x486540/0x486840 (scoring against `DAT_004e9280` +0x18/+0x28/+0x30 and sort), 0x4862E0 (extended
+view), 0x486EA0/0x486F40 (relocation), 0x485180/0x4875D0 (waypoint hold/progress), 0x4876E0
+(restore), 0x486FA0/0x4873B0 (additional triggers), 0x434390/0x434660 (actor contacts and report
+bits), 0x473480 (relocated aim), 0x4845E0 (slope correction), and 0x4138B0..0x413A06
+(default tuning). The score's x87 stack expressions, `DAT_004e9280` baseline reads, yaw-loop
+count, comparator order and 0x4862E0's negative extension constant were independently checked in
+capstone. Descriptions and C++ are our own; no executable or decompiled code is included. The two
+user's camera recordings above supply behavioral evidence; the headless results and remaining
+discrepancies are in the cam13 report.
 
 Jail_20's chute-end rig selects animation 354 and sends the world positions of its animation
 channels 1 and 0 to procedures 495 and 496. Own analysis of its node 2 scripts and the executable

@@ -301,13 +301,21 @@ namespace openrayman::game
 				pitch = pitch > 0 ? pi - pitch : -pi - pitch;
 			yaw = wrap_two_pi(yaw);
 			pitch = wrap_two_pi(pitch);
-			// Bit 0x40 of +0x72 holds both at their centres.
-			bool hold = flags_72 & 0x40;
+			// 0x484390: cam+0x75 bit 2 (mask 4) or block+0x72 bit 6 (mask 0x40) holds both angles
+			// at their centres. In mode 1 (cam+0x60 == 1), the pitch centre comes from the current
+			// block (cam+0x04) rather than the active/override block.
+			bool hold = (flags_72 & 0x40) || (m.u8(cam + 0x75) & 4);
 			direction out;
 			out.yaw = yaw;
 			yaw = window_angle(yaw, yaw_centre ? *yaw_centre : m.f32(block + 0x28), hold ? 0 : m.f32(block + 0x2C));
 			out.gap = wrap_pi(yaw - out.yaw);
-			pitch = window_angle(pitch, pitch_centre.value_or(m.f32(block + 0x30)), hold ? 0 : m.f32(block + 0x34));
+			float default_pitch = m.f32(block + 0x30);
+			if(m.read<int>(cam + 0x60) == 1)
+			{
+				if(std::uint32_t current = m.u32(cam + camera_field::block_current); current && m.contains(current + 0x30, 4))
+					default_pitch = m.f32(current + 0x30);
+			}
+			pitch = window_angle(pitch, pitch_centre.value_or(default_pitch), hold ? 0 : m.f32(block + 0x34));
 			// 0x484470: turn ref about up, then raise it about the axis across.
 			vec3 v1 = rotate_about(ref, up, yaw);
 			vec3 across = normalised(cross(v1, up));
@@ -320,10 +328,11 @@ namespace openrayman::game
 		// Keep this pitch local: the exe changes a scratch block when finding
 		// the ideal point/candidates, so each candidate starts with the same pitch.
 		float floor_pitch(interpreter& vm, std::uint32_t cam, std::uint32_t block,
-			const vec3& ref, const vec3& back, float pitch)
+			const vec3& ref, const vec3& back, float pitch, std::uint16_t flags)
 		{
 			auto& m = vm.memory();
-			if((m.read<std::uint16_t>(block + 0x72) & 0x20) || (m.u8(cam + 0x74) & 2)) return pitch;
+			// 0x485810 / 0x484B00 gate 0x4845E0 on DAT_004e92fc (active block +0x72 bit 5) and cam+0x74 bit 1.
+			if((flags & 0x20) || (m.u8(cam + 0x74) & 2)) return pitch;
 			auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
 			auto actor = vm.actor_of(target_super_object(vm, block));
 			// 0x473660: the valid ground contact (slot 1), not slot 0 or a
@@ -349,10 +358,10 @@ namespace openrayman::game
 		{
 			auto& m = vm.memory();
 			auto dir = camera_direction(m, cam, block, target_transform, delta, flags, yaw);
-			if(slope)
+			if(slope && m.read<int>(cam + 0x60) != 1)
 			{
 				vec3 ref = normalised(read3(m, flags & 0x4000 ? cam + 0x40 : target_transform + 0x1C));
-				float pitch = floor_pitch(vm, cam, block, ref, dir.back, m.f32(block + 0x30));
+				float pitch = floor_pitch(vm, cam, block, ref, dir.back, m.f32(block + 0x30), flags);
 				if(pitch != m.f32(block + 0x30))
 					dir = camera_direction(m, cam, block, target_transform, delta, flags, yaw, pitch);
 			}
@@ -440,7 +449,7 @@ namespace openrayman::game
 			mutable std::optional<world_collision> scenery, objects;
 			mutable std::vector<std::uint32_t> sectors;
 			mutable std::vector<camera_ray_shape> shapes;
-			mutable std::optional<float> ideal_distance;
+			mutable std::optional<float> ideal_distance, scratch_pitch;
 			mutable std::optional<std::array<float, 3>> ideal_angles;
 
 			float setting(unsigned at) const {
@@ -503,13 +512,11 @@ namespace openrayman::game
 				vec3 axis = normalised(cross(v, up));
 				return length(axis) > 0.5f ? normalised(rotate_about(v, axis, pitch)) : normalised(v);
 			}
-			float slope_pitch(float yaw, float pitch) const {
-				// 0x484B00 -> 0x4845E0 adjusts candidates for the target's floor.
-				return floor_pitch(vm, cam, block, ref, direction_at(yaw, pitch), pitch);
-			}
 			std::uint32_t original_block() const { return m.u8(cam + 0x75) & 2 ? m.u32(cam + 8) : block; }
 			vec3 follow_point(std::uint32_t b, const vec3& centre, bool hold_centres, bool fit_slope) const {
-				auto options = m.read<std::uint16_t>(b + 0x72);
+				// 0x485810 latches fixed axes (0x4000 -> DAT_004e92fd) and slope disable (0x20 ->
+				// DAT_004e92fc) from the active block once per solve; spare/restored blocks inherit them.
+				auto options = std::uint16_t((m.read<std::uint16_t>(b + 0x72) & ~0x4020u) | (flags & 0x4020u));
 				if(hold_centres) options |= 0x40;
 				auto d = fitted_direction(vm, cam, b, target_transform, sub(position, centre), options, {}, fit_slope);
 				float r = distance(centre);
@@ -521,14 +528,42 @@ namespace openrayman::game
 				return std::clamp(length(sub(position, centre)), m.f32(block + 0x18),
 					std::max(m.f32(block + 0x18), m.f32(block + 0x1C)));
 			}
+			// 0x484540: build the scratch follow block DAT_004e9280 (spare with active min/max
+			// distance when saved, else active, with +0x72 bit 6 held), run 0x484B00 to compute the
+			// ideal eye and floor-adjusted scratch pitch, and record the exact baseline fields
+			// 0x486540 reads (+0x18 min_distance, +0x28 yaw, +0x30 pitch).
 			void prepare_ideal() const {
 				if(ideal_distance) return;
-				const auto offset = sub(follow_point(original_block(), aim, true, true), aim);
-				ideal_distance = length(offset);
-				ideal_angles = coordinates(offset);
+				const auto b = original_block();
+				const float low = m.f32(block + 0x60), high = std::max(low, m.f32(block + 0x64));
+				const float r = std::max(distance(aim), 0.01f);
+				const float base_yaw = m.f32(b + 0x28);
+				float pitch = m.f32(b + 0x30);
+				// In mode 1, 0x484390 uses current+0x30 for the ideal eye while 0x4845E0 still
+				// updates DAT_004e9280+0x30.
+				float eye_pitch = pitch;
+				if(mode() == 1) {
+					if(std::uint32_t current = m.u32(cam + camera_field::block_current); current && m.contains(current + 0x30, 4))
+						eye_pitch = m.f32(current + 0x30);
+				}
+				vec3 eye = add(aim, mul(direction_at(base_yaw, eye_pitch), r));
+				eye[2] = std::clamp(eye[2], low, high);
+				if(!(flags & 0x20) && !(m.u8(cam + 0x74) & 2)) {
+					const float adjusted = floor_pitch(vm, cam, block, ref, normalised(sub(eye, aim)), pitch, static_cast<std::uint16_t>(flags));
+					if(adjusted != pitch) {
+						pitch = adjusted;
+						if(mode() != 1) {
+							eye = add(aim, mul(direction_at(base_yaw, pitch), r));
+							eye[2] = std::clamp(eye[2], low, high);
+						}
+					}
+				}
+				scratch_pitch = pitch;
+				ideal_distance = length(sub(eye, aim));
+				ideal_angles = { m.f32(block + 0x18), base_yaw, pitch };
 			}
 			// 0x486540: quantized errors in distance, yaw and pitch from the
-			// saved follow block, sorted smallest first by 0x486840.
+			// scratch block DAT_004e9280 (+0x18, +0x28, +0x30), sorted smallest first by 0x486840.
 			float score(const vec3& offset) const {
 				const auto& base = *ideal_angles;
 				const auto c = coordinates(offset);
@@ -541,28 +576,38 @@ namespace openrayman::game
 					quantize(std::fabs(base[0] - c[0])) * 0.001f;
 			}
 			struct candidate { vec3 offset; float score; };
-			// 0x486880: rotate the ordinary follow block around the target, at
-			// its saved pitch, level, +pi/4 and -pi/4. The fallback also samples
-			// half distance, and (with mask 8) 0.33 distance at the saved pitch.
+			// 0x486880: rotate the scratch block DAT_004e9280 around the target (with mode
+			// temporarily 0 so 0x484390 reads each candidate pitch), sampling its scratch pitch,
+			// level, +pi/4 and -pi/4. Fallback (mask bit 2) also scales the height-clamped
+			// scratch-pitch offset to 0.5x ideal distance, and (with mask bit 3) 0.33x.
 			std::vector<candidate> candidates(unsigned mask) const {
 				std::vector<candidate> out;
 				auto b = original_block();
 				float step = setting(mask & 4 ? 0x48 : 0x44);
 				if(!(step > 0)) return out;
 				unsigned n = unsigned(std::min(double(two_pi) / double(step), 256.0));
-				float yaw = m.f32(b + 0x28), pitch = m.f32(b + 0x30);
+				float yaw = m.f32(b + 0x28), pitch = *scratch_pitch;
 				// 0x486880 recomputes the tracked point from the scratch block. Its B offset
 				// can differ from the active block's during a scripted override.
 				const auto original_flags = m.read<std::uint16_t>(b + 0x72);
 				const vec3 original_b = rotate(m, target_transform, read3(m, b + camera_field::vector_b));
 				const vec3 active_b = rotate(m, target_transform, read3(m, block + camera_field::vector_b));
 				const vec3 centre = add((original_flags & 2) ? sub(anchor, active_b) : sub(aim, active_b), original_b);
-				const float radius = distance(centre);
+				const float radius = std::max(distance(centre), 0.01f);
+				const float low = m.f32(block + 0x60), high = std::max(low, m.f32(block + 0x64));
 				auto add_offset = [&](const vec3& offset) { out.push_back({ offset, score(offset) }); };
 				auto offset_at = [&](float p) {
 					float angle = wrap_two_pi(yaw);
-					vec3 point = add(centre, mul(direction_at(angle, slope_pitch(angle, p)), std::max(radius, 0.01f)));
-					point[2] = std::clamp(point[2], m.f32(block + 0x60), std::max(m.f32(block + 0x60), m.f32(block + 0x64)));
+					vec3 point = add(centre, mul(direction_at(angle, p), radius));
+					point[2] = std::clamp(point[2], low, high);
+					// 0x484B00 -> 0x4845E0 evaluates floor tilt from the height-clamped eye direction.
+					if(!(flags & 0x20) && !(m.u8(cam + 0x74) & 2)) {
+						float adjusted = floor_pitch(vm, cam, block, ref, normalised(sub(point, centre)), p, static_cast<std::uint16_t>(flags));
+						if(adjusted != p) {
+							point = add(centre, mul(direction_at(angle, adjusted), radius));
+							point[2] = std::clamp(point[2], low, high);
+						}
+					}
 					return sub(point, centre);
 				};
 				for(unsigned i = 0; i < n; ++i, yaw += step) {
@@ -629,11 +674,11 @@ namespace openrayman::game
 					m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) | 2);
 				}
 				fit(m.u32(cam + 4), p);
-				for(unsigned at : { 0x18u, 0x1Cu, 0x28u, 0x30u }) m.write<float>(block + at, m.f32(m.u32(cam + 4) + at));
-				desired = follow_point(block, aim, false, false); // 0x487520 calls only 0x4847D0.
-				store3(0x10, position); store3(0x1C, p);
 				m.write<int>(cam + 0x60, 1);
 				m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) | 4);
+				for(unsigned at : { 0x18u, 0x1Cu, 0x28u, 0x30u }) m.write<float>(block + at, m.f32(m.u32(cam + 4) + at));
+				desired = follow_point(block, aim, false, false); // 0x487520 calls only 0x4847D0, after setting mode 1 and cam+0x75 bit 2.
+				store3(0x10, position); store3(0x1C, p);
 				if(obstruction) m.write<std::uint8_t>(cam + 0x75, m.u8(cam + 0x75) | 8);
 				state.swing = 0;
 			}
