@@ -2274,7 +2274,30 @@ flags and opacity; persistent variables and custom-bit-31 health survive.
 block kind/contact allocation. Generated actors and movement/animation caches
 are cleared, then sector activation is rebuilt at the restored position, even when the
 checkpoint is in the same sector as the death (Learn_31 checkpoint node 25).
-The current runtime keeps its monotonic tick clock across this return.
+The return also restarts the level clock. Before the actor reset, 0x403150 calls
+0x409D40, which starts a new timer sample for 0x5003EC and initializes the frame
+counter at 0x5003E4 to 1. 0x409DD0 advances both. OpenRayman uses its fresh-level
+tick sequence (first simulated tick at 16 ms, frame 1). We invalidate actor update
+stamps and reset transient particles and emitter deadlines so timestamps from the
+previous attempt cannot suppress updates or leave effects alive on the new clock.
+
+### Ski_60 tow and return (card #242)
+
+Node 24 (Ssssam) starts node 23 (the rider). Procedure 83 gives the rider control,
+and macro 16 keeps the original player object (node 50) three units above the
+snake. Track node 23 for the visible ride. Its opening behaviours are 1, 2, 9 and
+3. Behaviour 10 hands control back to node 50 for death. The recorder reports a
+level load whenever the main object changes **or** the clock rolls back. The
+handoff alone is insufficient evidence of a disk reload.
+
+Where this came from (2026-12-14): own analysis of the GOG executable at the
+addresses above, Ski_60 scripts via ortool brain, and ski10_ride session, actors,
+rayman and rayman_frames logs. L4 enters behaviour 10 at 4689 ms near the pole
+(Y -4934.906). L7 does so at 5376 ms near the bomb (Y -4957.797, actor 19 in
+that recording, scene node 43). L6 and L9 show the zero clock, then L7 and L10
+show the rider again at 32 ms. The real-data test drives the bomb approach
+without steering and places the rider at the L4 approach for the pole check.
+It also checks steering and jumping after repeated returns.
 
 Bast_20's piranha capture illustrates why this matters: held behaviour 9/10 is
 followed by event 50's death/return behaviour **21**. Its finished animation runs

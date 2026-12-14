@@ -1932,6 +1932,12 @@ namespace openrayman::game
 		// Persistent designer variables and custom-bit-31 health survive reset_actor.
 		restart_requested = false;
 		++restart_count;
+		// 0x403150 calls 0x409D40 before resetting actors. Use the same time
+		// origin as a fresh VM so reset animations and script timers agree.
+		set_paused(false);
+		m_ticks = m_clock_skipped = 0;
+		m_clock = m_paused_clock = 0;
+		m_particles.restart_level();
 		// 0x4064D0 temporarily changes the reset transforms; 0x403150 restores the
 		// original saved transforms after resetting the world.
 		auto saved_placements = m_start_placements;
@@ -1954,13 +1960,15 @@ namespace openrayman::game
 		{
 			auto actor = actor_of(self), standard = actor ? m_memory.u32(actor + 4) : 0;
 			if(!standard) continue;
+			// A stamp from the old timeline must never skip a new frame,
+			// even on actors whose persistent state survives the return.
+			m_memory.write<std::uint32_t>(standard + 0x18, 0);
 			auto type = m_memory.u32(standard + 0x14);
 			auto flags = m_memory.u8(standard + 0x29);
 			if(type > 2 && !((type == 3 || type == 5) && !(flags & 1))) continue;
 			reset_actor(self);
 			restore(self);
 			m_memory.write<std::uint8_t>(standard + 0x29, (flags & ~5u) | 2u);
-			m_memory.write<std::uint32_t>(standard + 0x18, 0);
 			auto data = m_memory.u32(actor);
 			if(data && m_memory.contains(data, 0x103))
 			{
@@ -1994,7 +2002,6 @@ namespace openrayman::game
 		m_channel_edits.clear();
 		m_screen_objects.clear();
 		screen_object_stack.clear();
-		set_paused(false);
 		effects_paused = false;
 		m_camera_motion = {};
 		m_sounds.clear();

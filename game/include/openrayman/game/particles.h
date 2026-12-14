@@ -96,6 +96,15 @@ namespace openrayman::game
 		void update(double now, double seconds);
 		// Kind 110 is consumed by a draw (0x460A10), independent of game time.
 		// Retire the previous tick's rectangles before scripts submit this tick's.
+		// Birth times and emitter deadlines belong to the previous level clock.
+		void restart_level()
+		{
+			particles fresh;
+			fresh.richer_water = richer_water;
+			fresh.set_water_materials(m_drop_material, m_foam_material);
+			fresh.m_animation_length = std::move(m_animation_length);
+			*this = std::move(fresh);
+		}
 		void begin_tick() { m_screen_rectangles.clear(); }
 
 		const std::vector<particle>& all() const { return m_particles; }

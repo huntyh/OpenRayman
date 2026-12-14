@@ -8522,6 +8522,115 @@ TEST_CASE("real data: GPT always-wake list (0x50056C) parses across all 70 level
 	}
 }
 
+TEST_CASE("real data: Ski_60 returns to the tow after a bomb or pole impact")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Ski_60");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	{
+		std::vector<std::uint32_t> always_wake;
+		always_wake.reserve(header.always_wake.size());
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(world);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+	game::input keys(m, actions);
+	const auto rider = tree.node(23).at.address();
+	const auto snake = tree.node(24).at.address();
+	const auto mind = m.u32(m.u32(vm.actor_of(rider) + 0xC));
+	const auto normal = m.u32(mind + 4);
+	const auto behaviours = m.u32(m.u32(m.u32(mind)));
+	auto riding = [&](unsigned index) { return m.u32(normal + 8) == behaviours + 12 * index; };
+	auto step = [&] {
+		keys.step();
+		game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+	};
+
+	bool pole = false;
+	SUBCASE("first falling bomb, then steer clear") {}
+	SUBCASE("recorded L4 pole approach, then jump the bomb") { pole = true; }
+	for(int attempt = 0; attempt < 2; ++attempt)
+	{
+		for(int i = 0; i < 75; ++i) step();
+		REQUIRE(vm.main_actor() == rider);
+		REQUIRE(riding(3));
+		auto p = game::global_placement(m, rider);
+		auto sam = game::global_placement(m, snake);
+		REQUIRE(p);
+		REQUIRE(sam);
+		CHECK(p->m[1][3] < -4830);
+		CHECK(p->m[2][3] == doctest::Approx(-3505.552).epsilon(0.000001));
+		CHECK(p->m[1][3] - sam->m[1][3] == doctest::Approx(14).epsilon(0.1));
+
+		for(int i = 75; i < 360 && !riding(10); ++i)
+		{
+			if(pole && i == 280)
+				game::write_transform(m, rider, {-2843.131f, -4934.696f, -3505.552f},
+					{0.991f, 0.136f, 0, -0.136f, 0.991f, 0, 0, 0, 1});
+			step();
+		}
+		REQUIRE(riding(10));
+		p = game::global_placement(m, rider);
+		REQUIRE(p);
+		CHECK(std::abs(p->m[1][3] - (pole ? -4934.906f : -4957.797f)) < 1);
+		for(int i = 0; i < 150 && !vm.restart_requested; ++i) step();
+		REQUIRE(vm.main_actor() == rayman);
+		REQUIRE(vm.restart_requested);
+		step();
+		CHECK(vm.restart_count == attempt + 1);
+		CHECK(vm.clock() == 16);
+		CHECK(vm.frame_number() == 1);
+		CHECK(vm.missing.empty());
+	}
+
+	// On the third ride, avoid the first bomb with the normal controls.
+	for(int tick = 1; tick <= 480; ++tick)
+	{
+		keys.set_key(0xCD, !pole && tick >= 300 && tick < 350); // Right
+		keys.set_key(0x1E, pole && tick >= 305 && tick < 345); // A
+		step();
+		if(tick == 330)
+		{
+			auto p = game::global_placement(m, rider);
+			REQUIRE(p);
+			if(pole) CHECK(p->m[2][3] > -3503);
+			else CHECK(p->m[0][3] < -2846);
+		}
+	}
+	auto beyond = game::global_placement(m, rider);
+	REQUIRE(beyond);
+	CHECK(beyond->m[1][3] < -5000);
+	CHECK(vm.main_actor() == rider);
+	CHECK(vm.restart_count == 2);
+	CHECK(vm.missing.empty());
+}
+
 TEST_CASE("real data: falling off Ssssam in Ski_10 plays water death and respawns Rayman")
 {
 	auto dir = real_game_dir();
