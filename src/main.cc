@@ -436,6 +436,7 @@ namespace
 			std::vector<char> was_visible;
 			std::vector<std::optional<glm::vec3>> last_place;
 			std::vector<char> held;          // kept hidden this tick
+			std::vector<long> held_until;    // kept hidden through this tick unless the camera cuts first
 			std::uint32_t camera_custom = 0; // the camera actor's custom bits last tick
 			long picture_until = -1;         // the picture stays as it is through this tick
 			long kept_off_tick = -100;       // the last tick an actor was kept hidden
@@ -2176,6 +2177,7 @@ namespace
 		s.was_visible.resize(n, 0);
 		s.last_place.resize(n);
 		s.held.assign(n, 0);
+		s.held_until.resize(n, -1);
 		const bool on = a.vm && a.live && a.scripts && a.playing && a.options.visual_improvements;
 		std::uint32_t camera_custom = 0;
 		if(on && a.camera_super_object)
@@ -2187,7 +2189,10 @@ namespace
 		const bool cut = on && a.vm->camera_motion().cut_this_tick;
 		const bool was_holding = s.picture_until >= a.tick;
 		if(cut || !on)
+		{
 			s.picture_until = -1;
+			std::ranges::fill(s.held_until, -1);
+		}
 		const bool holding_picture = s.picture_until >= a.tick;
 		bool appeared = false;
 		for(std::size_t i = 0; i < n; ++i)
@@ -2204,14 +2209,17 @@ namespace
 			if(visible && !generated && !s.was_visible[i] && !cut && so != a.vm->main_actor() &&
 				place && s.last_place[i] && glm::distance(*place, *s.last_place[i]) > 2.0f)
 			{
-				s.held[i] = 1;
+				// Kept off until the cut, or at most 6 ticks: the director may tell the camera a tick
+				// or two later than usual, and one tick alone still let it show (card 225).
+				s.held_until[i] = a.tick + 6;
 				appeared = true;
 				SDL_Log("Tick %ld: node %u came on screen away from where it stood; kept off this tick", a.tick, unsigned(a.actors.actors[i].node));
 			}
+			s.held[i] = s.held_until[i] >= a.tick;
 			s.was_visible[i] = visible;
 			s.last_place[i] = place;
 		}
-		if(appeared)
+		if(appeared || std::ranges::any_of(s.held, [](char h) { return h != 0; }))
 			s.kept_off_tick = a.tick;
 		// Kept off this tick or the last and the camera is being switched now: hold until the cut,
 		// or at most 6 ticks if none comes.
