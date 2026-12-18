@@ -2121,6 +2121,9 @@ namespace
 		// Respect the actor-specific visibility result even inside the renderer's far plane.
 		const auto actor = a.vm->actor_of(super_object);
 		const auto standard = actor ? a.live->u32(actor + 4) : 0;
+		// Visual improvements: actors with their own distance limit (Lums, the Globox kids) stay
+		// drawn from afar; their scripts still pause past the limit as in the game (card 245).
+		if(a.options.visual_improvements) return false;
 		return standard && (a.live->u32(standard + 0x24) & 0x200800) == 0x200800;
 	}
 
@@ -2658,7 +2661,7 @@ namespace
 					beams.emplace_back(glm::vec3(from[0], from[1], from[2]), glm::vec3(to[0], to[1], to[2]));
 				}
 			// 0x41EE90's distance fade (card 245): the actor fades out towards its own far limit.
-			if(a.vm && a.scripts && i < a.super_object_at.size())
+			if(a.vm && a.scripts && !a.options.visual_improvements && i < a.super_object_at.size())
 				if(const auto found = a.vm->distance_alpha.find(a.super_object_at[i]); found != a.vm->distance_alpha.end())
 					for(std::size_t q = first_part; q < parts.size(); q++) parts[q].alpha *= found->second;
 			actor.world = tick_world;
