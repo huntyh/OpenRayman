@@ -1434,8 +1434,12 @@ With no global distance limit the far byte sets the cutoff, with zero disabling 
 The test uses camera-forward depth of the transformed sphere centre minus the
 scaled radius. Only a value strictly beyond the cutoff sets out-of-view bit
 `0x800` for distance. With `0x1000` set this suspends both brain and mechanics
-until the sphere comes back in range. OpenRayman implements the cutoff here.
-The gradual fade and interaction with a global fade range are separate.
+until the sphere comes back in range. Before the cutoff the actor fades: with no global far
+distance (0x4A7204 = 0), 0x45C450 sets the far distance to +0x2B and the fade length to
++0x2B - +0x2A (0x41EE50), and 0x41EE90 writes the draw alpha 0x501520 = 1 - (d - far + fade) / fade,
+1 up to +0x2A and 0 at +0x2B. OpenRayman keeps that alpha per actor (`interpreter::distance_alpha`)
+and the renderer multiplies the actor's parts by it. Without it the actors popped in and out
+(Learn_30, card 245). A non-zero global far distance is not handled (none seen in Rayman 2).
 
 Ski_10 nodes 25-27, 33 and 34 share model 0d/01+0x9AE0. Only 26 starts with
 var0 nonzero and enters behaviour 2, which aims at the main actor each tick
