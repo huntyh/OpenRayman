@@ -2657,6 +2657,10 @@ namespace
 					const auto from = parts[q].world.apply({0, 0, 0}), to = parts[q].world.apply({0.92f, 0, 0});
 					beams.emplace_back(glm::vec3(from[0], from[1], from[2]), glm::vec3(to[0], to[1], to[2]));
 				}
+			// 0x41EE90's distance fade (card 245): the actor fades out towards its own far limit.
+			if(a.vm && a.scripts && i < a.super_object_at.size())
+				if(const auto found = a.vm->distance_alpha.find(a.super_object_at[i]); found != a.vm->distance_alpha.end())
+					for(std::size_t q = first_part; q < parts.size(); q++) parts[q].alpha *= found->second;
 			actor.world = tick_world;
 			trace_actor(i, "submitted", frame, parts.size() - first_part);
 			if(a.vm && a.scripts && i < a.super_object_at.size() && a.vm->screen_objects().contains(a.super_object_at[i]))

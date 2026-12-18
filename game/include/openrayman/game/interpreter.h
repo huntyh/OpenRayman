@@ -278,6 +278,9 @@ namespace openrayman::game
 		// Procedure 504 (0x4730A0): byte 0x4B9BC8, which stops the particles (0x4607E0) and some
 		// screen effects while the pause menu shows.
 		bool effects_paused = false;
+		// 0x41EE90's distance fade (custom bit 0x200000): 1 near, falling to 0 between the actor's
+		// fade start (standard +0x2A) and far limit (+0x2B). Missing = 1. Written by the visibility pass.
+		std::map<std::uint32_t, float> distance_alpha;
 		// Procedure 413 (0x4710C0, case 0x19D, 0x45BA60): a menu opening over the screen objects
 		// puts the current ones aside and brings them back when it closes.
 		void stack_screen_objects(bool push);

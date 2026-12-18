@@ -8424,6 +8424,13 @@ TEST_CASE("real data: Ski_10 chicken pauses at its camera depth limit and resume
 		game::write_transform(m, camera, {57.54f, 108.87f, z}, {1,0,0, 0,0,-1, 0,1,0});
 		game::update_camera_visibility(vm, camera, 4.f / 3.f);
 	};
+	// Card 245: between the fade start (+0x2A) and the limit (+0x2B) it fades (0x41EE90).
+	look_up(start - 30);
+	REQUIRE(vm.distance_alpha.contains(chicken));
+	CHECK(vm.distance_alpha.at(chicken) > 0.0f);
+	CHECK(vm.distance_alpha.at(chicken) < 0.2f);
+	look_up(start - 8);
+	CHECK_FALSE(vm.distance_alpha.contains(chicken));
 	for(int tick = 0; tick < 120; ++tick)
 	{
 		look_up(start - 30);
