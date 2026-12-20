@@ -608,8 +608,13 @@ namespace openrayman::game
 			// view (0x1000) or carries bit 0 (0x1), and of one with bit 18 (0x40000) whose standard
 			// block flags it at +0x29 (0x80): the Menu's three Globox kids sleep out of view there and
 			// stay silent in the real game, where ours squeaked all the time (card 104).
-			const bool frozen = ((custom & 0x2000) || ((custom & 0x800) && (custom & 0x1001)) ||
-				((custom & 0x40000) && standard && (m.u8(standard + 0x29) & 0x80))) && !(custom & 0x800000);
+			const bool far_frozen = (custom & 0x40000) && standard && (m.u8(standard + 0x29) & 0x80);
+			const bool other_frozen = (custom & 0x2000) || ((custom & 0x800) && (custom & 0x1001));
+			// Ours (Visual improvements, card 245): actors with a distance limit stay drawn from afar,
+			// so the far gate no longer stops their animation there (the Learn_30 Globox kids danced
+			// frozen in place). Brain and movement keep the gate, and the far animation stays silent.
+			const bool far_animates = far_frozen && !other_frozen && vm.visual_improvements;
+			const bool frozen = (other_frozen || (far_frozen && !far_animates)) && !(custom & 0x800000);
 			if(data && !vm.removed(self) && !frozen && animated.insert(self).second)
 			{
 				// Where a part of the actor is at a frame of an animation: the channel's pose, through
@@ -648,8 +653,9 @@ namespace openrayman::game
 				profiler::scope timed(profiler::zone::animation);
 				std::uint32_t state_before = m.u32(data + data_3d::current_state);
 				int before = m.read<std::uint16_t>(data + data_3d::frame);
-				play_animation(m, data, vm.frame_ms(), part_at, actor, [&](std::uint32_t event) { vm.play_sound(event, self, 0, vm.ground_sound_type(self)); });
-				if(actor && vm.animations())
+				const bool silent = far_animates && !(custom & 0x800000);
+				play_animation(m, data, vm.frame_ms(), part_at, actor, [&](std::uint32_t event) { if(!silent) vm.play_sound(event, self, 0, vm.ground_sound_type(self)); });
+				if(actor && vm.animations() && !silent)
 					animation_motion(m, *vm.animations(), actor, data, state_before, before);
 			}
 			if(actor && !vm.removed(self) && vm.mechanics_runs(self))
