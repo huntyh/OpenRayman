@@ -493,8 +493,63 @@ def watch_animation_parts(m, animation, say):
 			time.sleep(0.0005)
 
 
+def light_list(m, first, count):
+	# A sector light list: elements (light, next); a light: +0 on, +8 type, +0x94 colour, +0xA4 send,
+	# +0xA5 targets (bit 1 scenery, bit 2 actors), +0xA6 painting (docs/formats/lighting.md).
+	out = []
+	element = first
+	for _ in range(min(count, 64)):
+		if not element:
+			break
+		light = m.u32(element)
+		if light:
+			colour = m.f32s(light + 0x94, 3)
+			out.append(f"{light:X} type {m.u32(light + 8)} on {m.u8(light)} send {m.u8(light + 0xA4)} targets {m.u8(light + 0xA5)} colour {fmt(colour)}")
+		element = m.u32(element + 4)
+	return out
+
+
+def watch_sector_lights(m, point, radius, say):
+	# Card 244: for every dynamic-world actor within `radius` of `point`, the sector the exe files it
+	# under (actor +0x20 -> first word, kept by 0x4128D0) with that sector's box, its static light list
+	# (+0x0C first, +0x14 count) and its dynamic light list (+0x18 first, +0x20 count), which
+	# 0x44B1B0 / 0x44ADF0 push when the sector's actors are drawn. Printed whenever any of it changes.
+	last = {}
+	while True:
+		clock = m.u32(CLOCK)
+		so = m.u32(m.u32(DYNAMIC_WORLD) + 8)
+		seen = set()
+		while so:
+			placed = m.u32(so + 0x24)
+			at = m.f32s(placed + 4, 3) if placed else None
+			if at and not any(math.isnan(v) for v in at) and math.dist(at, point) <= radius:
+				seen.add(so)
+				actor = m.u32(so + 4)
+				info = m.u32(actor + 0x20) if actor else 0
+				sector = m.u32(info) if info else 0
+				data = m.u32(sector + 4) if sector else 0
+				lines = [f"actor {so:X} at {fmt(at)} sector {sector:X}"]
+				if data:
+					lines.append(f"  box {fmt(m.f32s(data + 0x60, 3))} .. {fmt(m.f32s(data + 0x6C, 3))} virtual {m.u8(data + 0x7C)} priority {m.u8(data + 0x7F)}")
+					for line in light_list(m, m.u32(data + 0x0C), m.u32(data + 0x14)):
+						lines.append("  static " + line)
+					for line in light_list(m, m.u32(data + 0x18), m.u32(data + 0x20)):
+						lines.append("  dynamic " + line)
+				text = "\n".join(lines)
+				if last.get(so) != text:
+					last[so] = text
+					say(f"t {clock:>9}: " + text)
+			so = m.u32(so + 0x14)
+		for gone in [s for s in last if s not in seen]:
+			del last[gone]
+			say(f"t {clock:>9}: actor {gone:X} left the radius")
+		while m.u32(CLOCK) == clock:
+			time.sleep(0.002)
+
+
 def main():
 	parser = argparse.ArgumentParser(description="Watch Rayman in the running Rayman2.exe (read-only).")
+	parser.add_argument("--sector-lights", help="x,y,z[,radius]: log only the sector and its light lists of every actor near that point (card 244)")
 	parser.add_argument("--vars", default="", help="script variable indexes, comma separated")
 	parser.add_argument("--log", help="also write the output to this file")
 	parser.add_argument("--process", default="Rayman2.exe")
@@ -528,6 +583,16 @@ def main():
 			log.flush()
 
 	say(f"watching {args.process} (pid {pid}); Ctrl+C stops")
+	if args.sector_lights:
+		values = [float(v) for v in args.sector_lights.split(",")]
+		try:
+			watch_sector_lights(m, tuple(values[:3]), values[3] if len(values) > 3 else 3.0, say)
+		except KeyboardInterrupt:
+			pass
+		finally:
+			if log:
+				log.close()
+		return
 	if args.animation_parts is not None:
 		try:
 			watch_animation_parts(m, args.animation_parts, say)
