@@ -36,7 +36,10 @@ namespace openrayman::game
 		// Once a side-tunnel chicken has risen clear of the ground underneath it by
 		// `ground_clearance` units (2.5 above the static floor, well inside the ~6-7 unit tunnel
 		// arch), switch its normal intelligence to behaviour 2 via the interpreter's normal
-		// behaviour transition so it homes in on Rayman like node 26.
+		// behaviour transition so it homes in on Rayman like node 26. Behaviour 0 puts node 26 into
+		// its flying state first (procedure_72 state 1, animation 323, a loop) before it enters the
+		// chase, and behaviour 2 never sets a state itself, so the switch does the same: without it the
+		// chicken chased in its rising state 11 (animation 332) and looked stiff (user, 2026-12-20).
 		//
 		// Behaviour 2 has no condition_66() hit rule (only behaviour 1 has rule 0d/01 +0x9C90,
 		// which switches to death state 9 -> 10, spawns the kind-1 effect and sets custom bits
@@ -79,6 +82,7 @@ namespace openrayman::game
 			std::uint32_t normal = 0;
 			std::uint32_t launch_behaviour = 0;
 			std::uint32_t chase_behaviour = 0;
+			std::uint32_t flying_state = 0; // the family's state 1, as behaviour 0 sets it for node 26
 			float start_z = 0;
 			float fallback_rise = 0;
 		};
@@ -152,12 +156,19 @@ namespace openrayman::game
 				continue;
 			}
 
+			// The family's state 1: 3D data (actor +0) +0x14 family, family +0x10 first state, +0 next.
+			const std::uint32_t data = m.contains(actor, 4) ? m.u32(actor) : 0;
+			const std::uint32_t family = data && m.contains(data + 0x14, 4) ? m.u32(data + 0x14) : 0;
+			const std::uint32_t first_state = family && m.contains(family + 0x10, 4) ? m.u32(family + 0x10) : 0;
+			const std::uint32_t flying_state = first_state && m.contains(first_state, 4) ? m.u32(first_state) : 0;
+
 			shared_model = model;
 			targets.push_back({
 				so,
 				normal,
 				behaviour_array + 1 * behaviour_size,
 				behaviour_array + 2 * behaviour_size,
+				flying_state,
 				placed->m[2][3],
 				spec.fallback_rise,
 			});
@@ -200,7 +211,13 @@ namespace openrayman::game
 						trigger_z = floor->height + chicken_ground_clearance;
 				}
 				if(z >= trigger_z)
+				{
+					const std::uint32_t actor = vm.actor_of(self);
+					const std::uint32_t data = actor && mem.contains(actor, 4) ? mem.u32(actor) : 0;
+					if(data && c.flying_state)
+						change_state(vm.memory(), data, c.flying_state, false, vm.clock(), false, actor);
 					vm.change_behaviour(c.normal, c.chase_behaviour, true);
+				}
 				return;
 			}
 		};
