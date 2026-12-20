@@ -373,8 +373,8 @@ Everything the PC game has, working before we port it anywhere.
   single "Save before abandoning?" Yes/No/Cancel prompt in levels and the Hall (`45bdad5`,
   `48b6e3f`, `e25e455`); butterfly and pause Lum perch on the selected text (`2a16841`, `bf6ed0f`);
   Options in the pause menu with a Graphics page (`95df24d`); gamepad menu navigation and dialogue
-  page turns (`65310f7`, `51c32cb`); Hall shows door counts on arrival and carries cage counters
-  across levels (`14525a9`, `29b4de9`); hang watchdog `hangs.txt` (`0ec234e`); parallel ctest per
+  page turns (`65310f7`, `51c32cb`); Hall shows door counts on arrival and carries cage and chapter Lum counters
+  across levels (`14525a9`, `29b4de9`, `3e76a8f`); hang watchdog `hangs.txt` (`0ec234e`); parallel ctest per
   test file (`224a29e`)
 - Device glyphs and menu Continue (2026-12-07): highlighted control words in all five languages
   render as the active device's glyphs, keyboard keycaps and pad Select for F1 included (#224,

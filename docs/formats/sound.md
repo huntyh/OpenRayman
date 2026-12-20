@@ -465,6 +465,26 @@ uses the sector transition described below. OpenRayman now starts the enabled GP
 level load, through the existing theme player. Its simplified startup path does not yet model
 all of the original engine states.
 
+**The restart replays it (2026-12-20).** The restart entry 0x403150 ends by re-sending whatever
+the checkpoint replay slot holds: 0x40A5B0(0) reads the stored event and 0x452D20 plays it, only
+when the main state word 0x500380 is 7 (restart). The mode-2 full restart (a 0-HP death, at
+0x4032A0) first puts the level's startup event (0x5013CC) back into that slot through 0x40A5A0,
+so what comes back is the level's own theme — Ski_60's after its death script had replaced it
+with silence (the slot is the one procedure 117 updates with each theme it plays and procedure
+365 checkpoints; see "Player status").
+OpenRayman replays it in `restart_level` (commit `3f1a2d9`); `ORTOOL_SOUNDS=1 ortool run` shows
+the replay. Own analysis of Rayman2.exe at 0x403150, 0x4032A0, 0x40A5A0 and 0x40A5B0
+(helper report `H:/r2export/handlers/music_31.md`), commit `3f1a2d9`.
+
+**The "no music" startup event (2026-12-20).** Twelve levels name event 0x00FB0000 as their GPT
+startup event: Astro_00, Bast_20, Bonux, Cask_10, Cask_30, GLob_30, Plum_10, Rodeo_10, Rodeo_40,
+Rodeo_60, Whale_00 and Whale_05. It resolves (bank 251 event 0) to bank 404's only resource, a
+theme with one segment: `silence.apm`. It is the data's way of saying "no startup music", so a
+level like Bonux playing nothing at start is faithful, not a missing source — its scripts never
+ask for a music theme either (checked with `ORTOOL_SOUNDS=1 ortool run Bonux 6000`). Own analysis
+of the level GPT tails and the banks with `ortool sound` (helper report
+`H:/r2export/handlers/music_31.md`).
+
 ### Sector sounds
 
 Who asks for a theme: in Learn_10 not a script but a **sector**. A sector's data holds a list of

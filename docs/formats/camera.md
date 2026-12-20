@@ -139,8 +139,19 @@ records the target in the global 0x4B9C14.
 
 The scripted shots use the regular solve. For example, the Jail_20 chute rig plays animation 354,
 reads two animated channel positions with function 210, and supplies the aim and eye through
-procedures 495 and 496. The per-frame parameter blocks carry those fixed vectors. Solve mode 1
-at camera +0x60 is the obstacle transition entered at 0x487520. Mode 2 dispatches a relocation.
+procedures 495 and 496. The per-frame parameter blocks carry those fixed vectors. The solve mode
+word at camera +0x60 takes these values (card #14):
+
+| +0x60 | What it is | Written by |
+| --- | --- | --- |
+| 0 | ordinary following: full smoothing, obstacle handlers, swing. Everything ends back here | default; cleared by 0x485810 (its mode-1 retry loop, and dispatch cases 4/5), 0x4876E0 (improving-search accept), 0x47EF20 (procedure 500), 0x488E20 (script query) |
+| 1 | obstruction transition to a chosen waypoint: angle centres held, ideal pitch from the current block, periodic improving searches | 0x487520 (also entered from the mode-2 relocation) |
+| 2 | one-frame hard relocation: the eye teleports to the saved fallback point (cam+0x1C..) and refits into mode 1 | 0x486EA0 (view-only fallback search) |
+| 3 | never written by any function found; would skip the obstacle handlers and match no dispatch case — effectively a dead state | — |
+| 4 | one-frame startup/reset snap (see below) | 0x485810, only with global byte 0x500370 set |
+| 5 | one-frame two-target solve (see below) | 0x485810, when both override target slots (+0x68, +0x6C) are non-null |
+
+Solve mode 1 is the obstacle transition entered at 0x487520. Mode 2 dispatches a relocation.
 Mode 5 is the one-frame two-target solve described below.
 
 Mode 4 is the one-frame reset at 0x4858D2–0x485940. The executable checks global byte 0x500370,
@@ -154,7 +165,10 @@ an explicitly selected mode 4 and retains the ordinary first-placement snap used
 scripts. A shipped script or scene that sets 0x500370 has yet to be identified.
 
 Provenance: own reading of the GOG executable's disassembly and its decompilation at
-0x413DB0, 0x413E30, 0x414080, 0x485810 and 0x47EC20, plus the decoded Jail_20 scripts.
+0x413DB0, 0x413E30, 0x414080, 0x485810 and 0x47EC20, plus the decoded Jail_20 scripts; the mode
+table from the card #14 sweep of every +0x60 reader and writer (own analysis of Rayman2.exe at
+0x47EF20, 0x483F90, 0x485810, 0x486880, 0x486EA0, 0x486F40, 0x487520, 0x4876E0 and 0x488E20;
+helper report `H:/r2export/handlers/cutscene_camera_modes.md`).
 
 ## The mechanics (0x4359D0)
 

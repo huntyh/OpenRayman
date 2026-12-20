@@ -148,6 +148,18 @@ been restored on Learn_30 load. The cage script still sets its bit and increment
 broken. Own analysis of the installed GOG scripts and Mapmonde's variable data with `ortool brain`
 and `ortool peek`.
 
+The counters live in Fix, and that is what carries them across levels (2026-12-20). The world
+controller is Fix actor 2, so its variables sit in Fix memory, which the exe does not reload
+between levels: the cage vars 4/5 and the chapter Lum vars 44 (total) / 43 (left) still hold what
+the last level's scripts left. Raycap's score screen just draws them — there the actor is node 3,
+and node 6's macro 1 (`0d/00 +0x4D7AC`) draws `actor 3.var44 - actor 3.var43` out of
+`actor 3.var44`. Fix's own initial values are 40 and -1, so a screen reached without a level
+setting them shows "41/40". OpenRayman reloads Fix with every level, so it carries the four
+variables across level changes itself (`carried_cages` in `src/main.cc`, commit `3e76a8f`, the
+same mechanism as the cage counters, `14525a9`). Own analysis of the installed Fix data with
+`ortool brain Raycap` and `ortool peek` (helper report `H:/r2export/handlers/raycap_lums.md`),
+commit `3e76a8f`.
+
 ## Which actor checks which bit (Learn_10)
 
 The five placed Lums are nodes 12, 11, 13, 70 and 36, for bits 1396..1400; each removes itself at
