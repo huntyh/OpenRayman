@@ -871,7 +871,7 @@ namespace
 		{
 			zone z = zone(i);
 			// Parts of the scripts' ticks are indented under them.
-			bool part = z >= zone::brains && z <= zone::particles;
+			bool part = z >= zone::brains && z <= zone::upkeep;
 			std::string label = (part ? (z == zone::actor_floor ? "    " : "  ") : "") + std::string(game::profiler::name(z));
 			lines.push_back(std::format("{:<12}{:>6.2f}{:>8.2f}", label, r.average_ms[i], r.worst_ms[i]));
 		}
@@ -1694,9 +1694,12 @@ namespace
 				place_main_actor(a);
 			const bool check_rumble = rumble_allowed(a) && !a.vm->restart_requested;
 			const auto before = check_rumble ? game::sample_rumble(*a.vm, a.rumble_rayman, a.rumble_world) : game::rumble_sample{};
-			openrayman::game::step(*a.vm, a.thinkers, [](std::uint32_t self, const std::exception& e) {
-				SDL_Log("Script error, actor 0x%08X: %s", self, e.what());
-			});
+			{
+				game::profiler::scope timed_step(game::profiler::zone::step);
+				openrayman::game::step(*a.vm, a.thinkers, [](std::uint32_t self, const std::exception& e) {
+					SDL_Log("Script error, actor 0x%08X: %s", self, e.what());
+				});
+			}
 			// The tick may have opened the name screen: take it over now, before it is drawn
 			// (otherwise the stock three-letter screen shows for a frame, user 2026-11-30).
 			if(a.menu_controller)
@@ -1927,6 +1930,7 @@ namespace
 				}
 			}
 		}
+		game::profiler::scope timed_upkeep(game::profiler::zone::upkeep);
 		if(any_skipping || a.silent_run)
 			snapshot_tick_placements(a, true);
 		else if(ticks == 0)

@@ -23,6 +23,9 @@ namespace openrayman::game::profiler
 		actor_floor, // of which: other actors' surfaces (standing on actors)
 		camera,      // the game camera's mechanics
 		particles,
+		step,        // the whole game step (game::step) of the ticks, brains to particles included
+		upkeep,      // after the ticks, every frame: placements, generated actors, sound sources (scripts - step - upkeep = the
+		             // per-tick extras around the steps: input, menus, rumble, sound requests)
 		posing,      // the actors' parts placed for drawing
 		visibility,  // which actors are in view
 		draw,        // building and sending the draw calls (CPU)

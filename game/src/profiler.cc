@@ -31,7 +31,7 @@ namespace openrayman::game::profiler
 	std::string_view name(zone z)
 	{
 		static constexpr std::array<std::string_view, zones> names = {
-			"frame", "scripts", "brains", "animation", "mechanics", "actor floor", "camera", "particles",
+			"frame", "scripts", "brains", "animation", "mechanics", "actor floor", "camera", "particles", "step", "upkeep",
 			"posing", "visibility", "draw", "gpu", "swap", "limiter",
 		};
 		return names[std::size_t(z)];
