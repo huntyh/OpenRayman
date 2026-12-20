@@ -239,6 +239,7 @@ namespace openrayman
 			geometric_object geometry;
 			int first = 0;
 			std::vector<std::byte> vertices;
+			float radius = 0; // the farthest vertex from the mesh's origin, in its own space
 		};
 
 		level_light_parameters lights_for(const part& p) const;

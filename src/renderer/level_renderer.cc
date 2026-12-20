@@ -907,6 +907,8 @@ namespace openrayman
 			mesh& m = m_meshes.emplace_back();
 			m.look = object.look;
 			m.geometry = object;
+			for(const vec3& v : object.vertices)
+				m.radius = std::max(m.radius, std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
 			add(object, affine{}, triangles, m.sprites, {}, true);
 			m.first = int(vertices.size());
 			append(triangles, m.batches);
@@ -1045,7 +1047,13 @@ namespace openrayman
 		std::optional<std::size_t> sector = p.sector ? p.sector : m_lights.sector_at(position);
 		if(!sector || *sector >= m_lights.sectors.size())
 			return out;
-		// How strongly each light reaches the part's origin, ignoring which way its surfaces face.
+		// How strongly each light reaches the part, ignoring which way its surfaces face. The exe lights
+		// every vertex (0x428CB0), so a spherical light counts when it reaches the part's nearest
+		// point, not only its origin: the Ski_10 dream keeper (node 67) stands just past the far
+		// edge of the orange lantern (light 131) by his origin, but his head is within it, and the
+		// game shows him lit where ours dropped the light and drew him almost black (card 244).
+		const float scale = std::max({ glm::length(glm::vec3(p.model[0])), glm::length(glm::vec3(p.model[1])), glm::length(glm::vec3(p.model[2])) });
+		const float part_radius = p.mesh < m_meshes.size() ? m_meshes[p.mesh].radius * scale : 0.0f;
 		std::vector<std::pair<float, const light*>> candidates;
 		for(std::size_t i : m_lights.sectors[*sector].lights)
 		{
@@ -1056,7 +1064,7 @@ namespace openrayman
 			if(l.type == light_type::spherical)
 			{
 				vec3 c = l.position();
-				float d = glm::length(glm::vec3(c[0], c[1], c[2]) - at);
+				float d = std::max(0.0f, glm::length(glm::vec3(c[0], c[1], c[2]) - at) - part_radius);
 				reach = d <= l.near ? 1.0f : d >= l.far ? 0.0f : (l.far * l.far - d * d) / (l.far * l.far - l.near * l.near);
 			}
 			// An alpha-only light ranks by its alpha: its colour is dropped on upload, and one with no
