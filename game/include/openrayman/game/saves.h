@@ -77,6 +77,8 @@ namespace openrayman::game
 	// The game's list of saves (0x410A80 sorting with 0x410C50): slots holding a General.sav, newest
 	// written first. The scripts' slot numbers (functions 90..95, 215..217) are positions in it, from 1.
 	std::vector<unsigned> save_order(const std::filesystem::path& root);
+	// Marks the remembered save list stale (save_order rescans next time); writes and deletes do it.
+	void forget_save_order();
 	std::optional<unsigned> read_language(const std::filesystem::path& folder);
 	bool write_language(const std::filesystem::path& folder, unsigned language);
 	std::vector<std::byte> capture_save_entries(const live_memory& memory, std::span<const save_entry> entries, std::size_t size);

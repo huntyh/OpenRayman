@@ -17,6 +17,8 @@
 #include <ctime>
 #include <chrono>
 #include <fstream>
+#include <atomic>
+#include <mutex>
 #include <tuple>
 #include <utility>
 #ifdef _WIN32
@@ -316,7 +318,53 @@ namespace openrayman::game
 		}
 	}
 
+	namespace
+	{
+		// The menu asks for the save list every tick (Continue, the Delete count). Listing the folder
+		// and reading every slot's date took ~0.85 ms a tick and stalled now and then on the disk
+		// (card 12: the menu's frame times wobbled). So the list is kept until the save folder
+		// changes: its own date moves when a slot folder is added, removed or renamed (our writes
+		// publish by renaming), and our writes and deletes mark it stale as well.
+		struct saved_order
+		{
+			std::filesystem::path root;
+			std::filesystem::file_time_type stamp{};
+			unsigned generation = 0;
+			bool valid = false;
+			std::vector<unsigned> order;
+		};
+		std::mutex order_lock;
+		saved_order cached_order;
+		std::atomic<unsigned> saves_generation{0};
+
+		struct forget_order_on_exit
+		{
+			forget_order_on_exit() { forget_save_order(); }
+			~forget_order_on_exit() { forget_save_order(); }
+		};
+
+		std::vector<unsigned> scan_save_order(const std::filesystem::path& root);
+	}
+
+	void forget_save_order() { ++saves_generation; }
+
 	std::vector<unsigned> save_order(const std::filesystem::path& root)
+	{
+		std::error_code error;
+		const auto stamp = std::filesystem::last_write_time(root, error);
+		const unsigned generation = saves_generation.load();
+		std::lock_guard lock(order_lock);
+		if(!error && cached_order.valid && cached_order.root == root && cached_order.stamp == stamp && cached_order.generation == generation)
+			return cached_order.order;
+		auto order = scan_save_order(root);
+		if(!error) cached_order = {root, stamp, generation, true, order};
+		else cached_order.valid = false;
+		return order;
+	}
+
+	namespace
+	{
+	std::vector<unsigned> scan_save_order(const std::filesystem::path& root)
 	{
 		namespace fs = std::filesystem;
 		std::vector<std::pair<fs::file_time_type, unsigned>> saves;
@@ -339,6 +387,7 @@ namespace openrayman::game
 		for(const auto& save : saves) order.push_back(save.second);
 		return order;
 	}
+	}
 
 	// Own implementation of the slot publication performed by 0x410870/0x4110E0.
 	// Build a complete replacement beside the slot; a failed encode/write never touches it.
@@ -351,6 +400,7 @@ namespace openrayman::game
 		auto protected_folder = game_folder;
 		if(protected_folder.filename() == "Data" || protected_folder.filename() == "data") protected_folder = protected_folder.parent_path();
 		if(slot < 1 || slot > max_save_slots) throw format_error(std::format("save slot must be 1 to {}", max_save_slots));
+		const forget_order_on_exit forget_after;
 		auto dest = root / ("Slot" + std::to_string(slot));
 		if(inside(root, protected_folder) || inside(dest, protected_folder)) throw format_error("save destination must be outside the game folder");
 		for(const auto& [level, bytes] : levels)
@@ -963,6 +1013,7 @@ namespace openrayman::game
 				};
 				auto dest = path(slot);
 				check(dest);
+				const forget_order_on_exit forget_after;
 				if(!fs::exists(general_of(dest)))
 					throw format_error(std::format("save slot {} does not exist (delete argument type {}, word 0x{:08X}, row var17 {}, page var31 {})",
 						slot, unsigned(arg.type), arg.word(), c.vm.get_variable(c.self, 17).as_int(), c.vm.get_variable(c.self, 31).as_float()));
