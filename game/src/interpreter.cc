@@ -2129,6 +2129,12 @@ namespace openrayman::game
 		m_camera_motion = {};
 		m_sounds.clear();
 		if(m_animations) install_level_events(m_memory, *m_animations);
+		// 0x403150 ends by re-sending the stored music event (0x40A5B0(0) -> 0x452D20), so the
+		// theme comes back after the restart stopped the sounds; a full death (0x4032A0) first
+		// puts the level's startup event back into that slot (0x40A5A0(0x5013CC, 0)).
+		if(mode == 2 && startup_channel_1_event)
+			saved_channel_1_event = current_channel_1_event = startup_channel_1_event;
+		replay_saved_channel_1();
 	}
 
 	void interpreter::think(std::uint32_t self)

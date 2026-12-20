@@ -1689,6 +1689,9 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 		std::cout << std::format(" {:08X}", memory.u32(main_actor + i * 4));
 	std::cout << "\n";
 	game::interpreter vm(memory, main_actor);
+	// The level's startup music, as the engine sets it on load (restarts replay it).
+	if(header.startup_sound)
+		vm.saved_channel_1_event = vm.current_channel_1_event = vm.startup_channel_1_event = *header.startup_sound;
 	{
 		std::vector<std::uint32_t> always_wake;
 		always_wake.reserve(header.always_wake.size());

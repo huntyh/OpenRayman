@@ -308,7 +308,8 @@ namespace openrayman::game
 			m_sounds.push_back({ event, source, procedure, selector });
 		}
 		// 0x451790 / 0x40A5A0: current descriptor and the checkpoint replay slot.
-		std::uint32_t current_channel_1_event = 0, saved_channel_1_event = 0;
+		// startup_channel_1_event: the level's GPT startup music (0x5013CC), for the full-death restart.
+		std::uint32_t current_channel_1_event = 0, saved_channel_1_event = 0, startup_channel_1_event = 0;
 		void replay_saved_channel_1() { if(saved_channel_1_event) play_sound(saved_channel_1_event, 0, 117, -1); }
 		// The sound type (game material +0x08) of what an actor touches, for footsteps (0x40A180):
 		// from its contact report, slot 5 (+0xF0) with dynamics flag 0x10 and report flag 0x10, else

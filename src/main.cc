@@ -3226,6 +3226,7 @@ namespace
 			{
 				a.vm->saved_channel_1_event = *header.startup_sound;
 				a.vm->current_channel_1_event = *header.startup_sound;
+				a.vm->startup_channel_1_event = *header.startup_sound;
 				if(a.sounds && !a.screenshot)
 					a.sounds->request(*header.startup_sound, 0, 1.0f, 0.0f, -1);
 			}
