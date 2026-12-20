@@ -9962,3 +9962,51 @@ TEST_CASE("real data: Ski_10 0-HP death restart revives type-3 red Lum and keeps
 	CHECK(vm.removed(red_lum));
 	CHECK(vm.get_variable(director, 43).as_int() == 49);
 }
+
+// Card 244: an actor's own light (actor +0x1C holder: +0 on, +0x38 colour-set mode, +0x2C light),
+// pushed by 0x45C450 on top of its sector's lights. The Ski_10 dream keeper (node 67) carries a
+// grey 0.8 parallel light; it is why the game shows him evenly lit in a sector without actor lights.
+TEST_CASE("real data: actors' own lights, the Ski_10 dream keeper's grey parallel light")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	auto byte = [](const memory_image& m, const memory_location& at) { return std::uint8_t(m.read_u32(at) & 0xFF); };
+	auto real = [](const memory_image& m, const memory_location& at) { return std::bit_cast<float>(m.read_u32(at)); };
+	std::size_t total = 0, levels_with = 0;
+	bool keeper = false;
+	for(const std::string& level : game->game_dsb().levels)
+	{
+		INFO(level);
+		level_files files = load_level_files(*game, level);
+		scene tree(files.memory, read_level_header(files));
+		std::size_t here = 0;
+		std::string which;
+		for(std::size_t n = 0; n < tree.nodes().size(); n++)
+		{
+			const auto& node = tree.nodes()[n];
+			if(node.type != 2 || !node.data) continue;
+			const auto holder = files.memory.follow(*node.data + 0x1C);
+			if(!holder || !byte(files.memory, *holder) || byte(files.memory, *holder + 0x38)) continue;
+			const auto light = files.memory.follow(*holder + 0x2C);
+			if(!light || !byte(files.memory, *light)) continue;
+			here++;
+			const std::uint32_t type = files.memory.read_u32(*light + 8);
+			which += std::format(" {}:t{}({:.2f},{:.2f},{:.2f})", n, type, real(files.memory, *light + 0x94),
+				real(files.memory, *light + 0x98), real(files.memory, *light + 0x9C));
+			if(level == "Ski_10" && n == 67)
+			{
+				keeper = true;
+				CHECK(type == 1);
+				CHECK(real(files.memory, *light + 0x94) == doctest::Approx(0.8f));
+				CHECK(byte(files.memory, *light + 0xA5) == 3);
+				CHECK(byte(files.memory, *light + 0xA6) == 0);
+			}
+		}
+		if(here) { levels_with++; MESSAGE(level << ":" << which); }
+		total += here;
+	}
+	CHECK(keeper);
+	MESSAGE("actors with an own light: " << total << " in " << levels_with << " levels");
+}

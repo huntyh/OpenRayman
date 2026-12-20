@@ -1045,19 +1045,25 @@ namespace openrayman
 		glm::vec3 at(p.model[3]);
 		vec3 position{ at.x, at.y, at.z };
 		std::optional<std::size_t> sector = p.sector ? p.sector : m_lights.sector_at(position);
-		if(!sector || *sector >= m_lights.sectors.size())
+		const bool in_sector = sector && *sector < m_lights.sectors.size();
+		if(!in_sector && !p.own_light)
 			return out;
 		// How strongly each light reaches the part, ignoring which way its surfaces face. The exe lights
 		// every vertex (0x428CB0), so a spherical light counts when it reaches the part's nearest
-		// point, not only its origin: the Ski_10 dream keeper (node 67) stands just past the far
-		// edge of the orange lantern (light 131) by his origin, but his head is within it, and the
-		// game shows him lit where ours dropped the light and drew him almost black (card 244).
+		// point, not only its origin (0x426A80 tests the bounding sphere against far + radius).
 		const float scale = std::max({ glm::length(glm::vec3(p.model[0])), glm::length(glm::vec3(p.model[1])), glm::length(glm::vec3(p.model[2])) });
 		const float part_radius = p.mesh < m_meshes.size() ? m_meshes[p.mesh].radius * scale : 0.0f;
 		std::vector<std::pair<float, const light*>> candidates;
-		for(std::size_t i : m_lights.sectors[*sector].lights)
+		std::vector<const light*> considered;
+		if(in_sector)
+			for(std::size_t i : m_lights.sectors[*sector].lights)
+				considered.push_back(&m_lights.lights[i]);
+		// The actor's own light is pushed after the sector's (0x45C450, card 244).
+		if(p.own_light)
+			considered.push_back(&*p.own_light);
+		for(const light* each : considered)
 		{
-			const light& l = m_lights.lights[i];
+			const light& l = *each;
 			if(!l.on || !(l.targets & light_target::actors) || l.type == light_type::fog)
 				continue;
 			float reach = 1;

@@ -2475,6 +2475,36 @@ namespace
 		sectors.resize(parts.size(), std::nullopt);
 	}
 
+	// An actor's own light (card 244): actor +0x1C names a holder whose +0 switches it on and +0x2C
+	// is the light; 0x45C450 pushes it on top of the sector's lights, unless the holder's +0x38
+	// picks a saved colour set (then the sector lights go off and it isn't pushed). Read from the
+	// running memory so a script that changes it (procedure 387) is followed.
+	std::optional<openrayman::light> own_light_of(const game::live_memory& m, std::uint32_t actor)
+	{
+		if(!actor || !m.contains(actor + 0x1C, 4)) return std::nullopt;
+		const std::uint32_t holder = m.u32(actor + 0x1C);
+		if(!holder || !m.contains(holder, 0x3C) || !m.u8(holder) || m.u8(holder + 0x38)) return std::nullopt;
+		const std::uint32_t at = m.u32(holder + 0x2C);
+		if(!at || !m.contains(at, 0xA8) || !m.u8(at) || !m.u8(at + 0xA4)) return std::nullopt;
+		const std::uint32_t type = m.u32(at + 8);
+		if(type != 1 && type != 2 && type != 4 && type != 5) return std::nullopt;
+		openrayman::light l;
+		l.type = openrayman::light_type(type);
+		l.far = m.f32(at + 0xC);
+		l.near = m.f32(at + 0x10);
+		openrayman::transform t;
+		t.type = m.u32(at + 0x24);
+		for(int k = 0; k < 3; k++) t.position[k] = m.f32(at + 0x28 + 4 * k);
+		for(int k = 0; k < 9; k++) t.rotation[k] = m.f32(at + 0x34 + 4 * k);
+		for(int k = 0; k < 9; k++) t.matrix[k] = m.f32(at + 0x58 + 4 * k);
+		l.placement = openrayman::affine::from(t);
+		for(int k = 0; k < 4; k++) l.color[k] = m.f32(at + 0x94 + 4 * k);
+		l.targets = m.u8(at + 0xA5);
+		l.painting = m.u8(at + 0xA6) != 0;
+		l.channels = m.u8(at + 0xA7) <= 2 ? openrayman::light::affects(m.u8(at + 0xA7)) : openrayman::light::affects::both;
+		return l;
+	}
+
 	void update_actors(app& a)
 	{
 		const float smooth_alpha = smooth_motion_alpha(a);
@@ -2496,6 +2526,7 @@ namespace
 		std::vector<bool> screen_parts; // per part: drawn by the exe's screen pass (procedure 409)
 		std::vector<std::optional<std::uint8_t>> part_colour_set;
 		std::vector<bool> part_no_lights;
+		std::vector<std::optional<openrayman::light>> part_own_light;
 		std::vector<std::optional<std::size_t>> part_sector;
 		// Visual improvements: arcs on Ly's cage in Bast_22 (card #220), placed where its bolt is drawn.
 		struct cage_bolt_drawn { openrayman::affine world; std::optional<std::size_t> sector; posed_part part; };
@@ -2722,6 +2753,7 @@ namespace
 			const bool no_lights = a.vm && a.scripts && i < a.super_object_at.size() &&
 				(a.live->u32(a.super_object_at[i] + 0x30) & 0x20000);
 			part_no_lights.resize(parts.size(), no_lights);
+			part_own_light.resize(parts.size(), a.vm && a.scripts && i < a.actor_at.size() ? own_light_of(*a.live, a.actor_at[i]) : std::nullopt);
 			std::optional<std::size_t> sector;
 			if(a.vm && a.scripts && i < a.super_object_at.size())
 			{
@@ -2750,7 +2782,8 @@ namespace
 				for(int c = 0; c < 4; c++)
 					model[c][r] = part.world.m[r][c];
 			}
-			out.push_back({ part.mesh, model, part_sector[n], part.morph_mesh, part.morph_amount, n < screen_parts.size() && screen_parts[n], part.alpha, part_colour_set[n], part_no_lights[n] });
+			out.push_back({ part.mesh, model, part_sector[n], part.morph_mesh, part.morph_amount, n < screen_parts.size() && screen_parts[n], part.alpha, part_colour_set[n], part_no_lights[n],
+				n < part_own_light.size() ? part_own_light[n] : std::nullopt });
 		}
 		a.level->set_parts(std::move(out));
 		a.level->set_world_hidden(a.vm && a.scripts && a.vm->effects_paused);

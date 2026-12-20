@@ -111,6 +111,19 @@ to them, fading out with distance, which gives the waterfall its soft edges and 
 show through the stream. The water's material has ambient alpha 0, so it's only as opaque as its
 lights make it. Solid surfaces ignore alpha.
 
+**Which lights reach an actor** (own analysis of Rayman2.exe, 2026-12-20, card 244): while a drawn
+sector's actors are drawn (0x44B1B0), the sector's static lights that target actors (+0xA5 bit 2) are
+pushed onto one list (0x426B80, 300 at most) and popped afterwards. Per actor, 0x45C450 switches each
+listed light on or off with 0x426A80: parallel and ambient lights always count, a spherical one when
+the distance to the actor's bounding-sphere centre is under its far distance plus the sphere's
+radius. Then it pushes the actor's **own light**: actor +0x1C names a holder (+0 on, +0x2C the light,
+0x416DB0); when the holder's +0x38 is set, a saved colour set is used instead, the sector lights go
+off and the own light isn't pushed. Only 4 actors carry one: Ski_10 nodes 67 (the dream keeper) and 72,
+Vulca_20 nodes 53 and 57, each a grey 0.8 parallel light shining steeply down. Sector 10 of Ski_10
+lists no sun or ambient light for actors, so without his own light the keeper was nearly black in
+ours, where the game shows him evenly lit. The graphics drivers (GliDX6vf.dll, Ray2Fix's GliFixVf.dll,
+decompiled to H:\r2export\re\gli) do no lighting: they get finished vertex colours.
+
 **Which sectors are drawn** (own analysis, 2026-11-06, first traced by GPT-6.1 Terra): 0x44B2E0 draws
 the camera's sector and then each sector of its +0x24 list, one level deep (not their lists in
 turn). The camera's sector is kept from frame to frame (0x44BF80): while its box holds the camera

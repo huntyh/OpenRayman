@@ -68,6 +68,9 @@ namespace openrayman
 			float alpha = 1;
 			std::optional<std::uint8_t> colour_set; // absent: single-LOD default; zero explicitly disables it
 			bool no_lights = false; // super object +0x30 bit 0x20000, exe 0x45C450 / 0x426BD0
+			// Its actor's own light (actor +0x1C holder +0x2C, pushed by 0x45C450 on top of the
+			// sector's): the Ski_10 dream keeper's grey parallel light (card 244).
+			std::optional<light> own_light;
 		};
 
 		// What to draw of the actors this frame. Parts naming a mesh that wasn't loaded are skipped.
