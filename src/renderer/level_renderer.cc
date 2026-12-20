@@ -43,7 +43,7 @@ namespace openrayman
 		// the viewpoint they line up from stands, and how much further back each layer goes. Even the
 		// nearest goes past where the water ends behind the card (user, 2026-12-21).
 		constexpr float backdrop_view = 40.0f;
-		constexpr float backdrop_behind[3] = { 60.0f, 120.0f, 240.0f };
+		constexpr float backdrop_behind[3] = { 30.0f, 60.0f, 110.0f };
 		constexpr float backdrop_scale(int layer) { return 1.0f + backdrop_behind[layer] / backdrop_view; }
 
 		struct vertex
@@ -844,7 +844,7 @@ namespace openrayman
 		// Ours (Visual improvements, user 2026-12-21): a marsh forest backdrop (code 9) is a flat picture
 		// pasted in front of the end of the water, with no depth. Each card becomes three copies, each
 		// scaled up around a viewpoint in front of it so all three still line up into the original
-		// picture from there, but sit 60, 120 and 240 units further back: elsewhere they slide against
+		// picture from there, but sit 30, 60 and 110 units further back: elsewhere they slide against
 		// each other like a near and a far forest. The shader gives each copy one slice of the alpha
 		// (codes 9..11: the dark tree masses nearest, the bright sunlit core furthest); stacked, the
 		// slices add up to the original alpha. Their light stays what the card got where it stood.
@@ -894,10 +894,18 @@ namespace openrayman
 					std::get<7>(k) = false; // a near layer must not hide the ones behind it
 					const float scale = backdrop_scale(layer);
 					auto& out = own[k];
+					// Across, each layer grows to fill the same view; upward only by the square root of that,
+					// from the card's foot: grown fully about the viewpoint, the far ones filled the whole
+					// sky seen from below (user, 2026-12-21). The far woods end lower, as far woods do.
+					const float upward = std::sqrt(scale);
+					auto place = [&](glm::vec3 p) {
+						const glm::vec2 across = glm::vec2(eye) + (glm::vec2(p) - glm::vec2(eye)) * scale;
+						return glm::vec3(across, lo.z + (p.z - lo.z) * upward);
+					};
 					for(vertex v : list)
 					{
-						v.position = eye + (v.position - eye) * scale;
-						if(v.cull.w > 0.5f) v.cull = glm::vec4(eye + (glm::vec3(v.cull) - eye) * scale, v.cull.w);
+						v.position = place(v.position);
+						if(v.cull.w > 0.5f) v.cull = glm::vec4(place(glm::vec3(v.cull)), v.cull.w);
 						out.push_back(v);
 					}
 				}
