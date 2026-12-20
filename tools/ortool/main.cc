@@ -88,6 +88,7 @@ static void usage()
 		"                                      behaviour changes, missing handlers; with a node, its trace;\n"
 		"                                      keys held as Up:60-200,A:100-110 (ticks)\n"
 		"                                      ORTOOL_VISIBILITY=1 uses the 4:3 game-camera frustum\n"
+		"                                      ORTOOL_RESTART=<tick>[,...] forces a death restart at those ticks\n"
 		"  camrun <game folder> <level> <ticks> <keys>\n"
 		"                                      The same run, with the camera actor's block, solve numbers,\n"
 		"                                      aim point, Rayman's axes and the resulting view every tick\n"
@@ -2044,6 +2045,18 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 			if(std::sscanf(p, "%f,%f,%f,%f@%d", &v[0], &v[1], &v[2], &v[3], &tick) == 5)
 				places[tick] = v;
 		}
+	// ORTOOL_RESTART=<tick>[,...]: force a level restart at those ticks, through the same path as
+	// procedure 79 (death restart -> game::step -> interpreter::restart_level).
+	std::set<int> restarts;
+	if(const char* restart = std::getenv("ORTOOL_RESTART"))
+		for(const char* p = restart; p && *p; p = std::strchr(p, ',') ? std::strchr(p, ',') + 1 : nullptr)
+		{
+			char* end = nullptr;
+			long tick = std::strtol(p, &end, 10);
+			if(end == p || tick < 0)
+				throw std::runtime_error("ORTOOL_RESTART expects non-negative tick numbers");
+			restarts.insert(int(tick));
+		}
 	// ORTOOL_COST=1: which actors' scripts take the most time over the run.
 	std::map<std::uint32_t, std::int64_t> costs;
 	if(std::getenv("ORTOOL_COST")) vm.think_costs = &costs;
@@ -2190,6 +2203,14 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 			// mechanics are omitted below. Otherwise crossing into a tunnel never
 			// wakes its camera controllers.
 			vm.update_activation(actors);
+		}
+		if(restarts.contains(f))
+		{
+			vm.return_player_placement.reset();
+			vm.return_camera_placement.reset();
+			vm.restart_requested = true;
+			vm.stop_sounds_requested = true;
+			std::cout << std::format("tick {:>4}: forcing level restart\n", f);
 		}
 		try
 		{
