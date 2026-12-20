@@ -795,3 +795,44 @@ face, and does not slide velocity off an airborne approach grip.
 Where this came from: own reading of the local Ghidra decompilation and capstone disassembly of
 `Rayman2.exe` (`0x437E60`, `0x438980..0x438C50`, `0x437520`, `0x499440`, `0x469600`, `0x480BD0`,
 `0x480E00`), checked against `H:\r2export\live\wall_hit_still.txt` and `wall_hit.txt`.
+
+## Complex-block swept-sphere dispatch and `0x437E60` slide step (card #242, 2026-12-14)
+
+In `0x431AD0` (`00431ad0.c:468–485`), the dispatch into `0x431960 -> 0x439660 -> 0x437E60` does
+not exclude complex-dynamics blocks (`end_flags & 4`): every actor with `(flags & 2)` and none of
+`0x10`, `0x20`, `0x40`, `end_flags & 0x100` (outside ledge climb `0x400000`) uses the swept-sphere
+resolver. OpenRayman's earlier rollout checked `(end_flags & 0x106) == 2`, which routed complex
+actors without `flags & 0x20`—notably the water-ski rider in `Ski_10` (node 24) and `Ski_60` (node
+23), whose `end_flags` is `0x1006007` and whose ramp/airborne states use `flags = 0x686`—through
+the legacy vertical-raycast floor/wall path instead.
+
+On a `45°` ramp that fallback failed in three ways:
+1. Vertical floor raycasts placed the rider's origin on the ramp plane (`0.60–0.93` units lower than
+   its Zone 0 collision sphere, radius `1.2`, local centre `(-0.05, -0.4, 1.1)`), blocking
+   `condition_54` line-of-sight to Ssssam and triggering Ssssam's `macro 0` rope-snag spin
+   (`procedure_165(-30 * sign)` each tick, spinning the rider up to `154°` backwards).
+2. Because `flags & 0x20` was clear, `end_flags & 0x20000` was not set and the legacy floor path
+   zeroed `speed.z` instead of projecting velocity up the ramp (`+4.35..+14.04` units/s in the real
+   game).
+3. `follow_down` kept `condition_27()` true past the ramp lip instead of launching into behaviour 1
+   after 4–7 ticks, causing death on `Ski_10` Ramp 2.
+
+`sweep_basic_actor` now runs for `(end_flags & 0x102) == 2 && !(end_flags & 0x400000)` and
+implements `0x437E60`'s single-pass resolution:
+- Start penetration push-out (`0x43FA40`, Z zeroed under `end_flags & 0x400000`).
+- `0x4360B0` / `0x436130` tangent and bounce coefficients, full reflection term
+  `tangent * (d - into * n) + bounce * (d - 2 * into * n)` (`0x437E60`), `flags & 0x100` steep-wall
+  vertical speed preservation (`0x438AB6..0x438B3B`), and radial outward slide normal on edge/vertex
+  contacts (`0x438500..0x438700`) while `0x43F510` still classifies slots by triangle face normal.
+- Remaining travel step `contact_pos + (1 - fraction) * slide` (`0x437E60` lines 516–572) and
+  `speed = slide / dt` (`0x436A30`), plus swim water ceiling clamp (`end_flags & 0x100000`,
+  `0x438DB1`).
+- Full 6-slot `0x43F510`/`0x43F940` publication including `base +0x174`, `+0x1C0`, `+0x1CC`,
+  `end_flags & 0x20000`, and mobile-actor slot 3 (`0x10000`, gated on receiving actors with
+  dynamics `actor + 8 != 0` or mobile class `standard + 0x28 != 0`, matching `0x43F510` /
+  `0x43F470`).
+
+Where this came from: own read-only reading of the local Ghidra decompilation of `Rayman2.exe`
+(`0x431AD0`, `0x431960`, `0x439660`, `0x437E60`, `0x4360B0`, `0x436130`, `0x43FA40`, `0x43F510`,
+`0x43F470`, `0x43F940`), checked against `H:\r2export\live\ski10_ride_full\rayman_frames.txt` and
+`H:\r2export\live\ski10_ride\rayman_frames.txt`. No executable code was copied.
