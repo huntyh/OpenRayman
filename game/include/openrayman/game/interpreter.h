@@ -431,13 +431,16 @@ namespace openrayman::game
 		// Procedures 86/87 (0x4054D0): the level the scripts asked to go to, for the engine to load
 		// after the tick; `level_request_flag` is true for 86 (what the exe does with it isn't read).
 		bool quit_requested = false; // procedure 101: host closes after the current tick
-		bool restart_requested = false; // procedure 79, 0x406490: game mode 8
-		std::uint64_t restart_count = 0; // incremented by restart_level() (checkpoint return)
+		bool restart_requested = false; // procedure 79/92, 0x406490/0x4064D0: game mode 8
+		// Optional forced restart mode (2 = full 0-HP reset 0x4032A0/0x406470, 4 = checkpoint
+		// return 0x406600); unset chooses from main actor's HP byte (+0x21 == 0 ? 2 : 4), 0x403150.
+		std::optional<unsigned> restart_mode;
+		std::uint64_t restart_count = 0; // incremented by restart_level() (checkpoint/0-HP return)
 		// 0x4064D0: optional temporary player/camera placements for the next return.
 		std::optional<affine> return_player_placement, return_camera_placement;
 		void request_checkpoint_return(std::uint32_t player_marker, std::uint32_t camera_marker);
-		// Consume the return request between frames (0x403150 -> 0x406600, mode 4).
-		void restart_level();
+		// Consume the return request between frames (0x403150: mode 2 at 0 HP, else mode 4).
+		void restart_level(std::optional<unsigned> forced_mode = std::nullopt);
 		std::string level_request;
 		bool level_request_flag = false;
 		// Function 252: the language index (the low byte of 0x500FA8, from ubi.ini at start-up).
@@ -472,10 +475,10 @@ namespace openrayman::game
 		void initialize_generated_sector(std::uint32_t self, std::uint32_t creator);
 		const generated_actors& generated() const { return m_generated; }
 		void restore(std::uint32_t super_object) { m_removed.erase(super_object); }
-		// Puts a placed actor back as the level started it (the exe's mode-4 reset, 0x405E50 with
-		// 4): its first placement, both intelligences in their initial behaviours, the designer
-		// variables that reset at this level, and its initial state and object list.
-		void reset_actor(std::uint32_t super_object);
+		// Puts a placed actor back as the level started it (0x405E50 with mode 2 or 4): its first
+		// placement, both intelligences in their initial behaviours, the designer variables whose
+		// reset level is at least `reset_level` (0x466950), and its initial state and object list.
+		void reset_actor(std::uint32_t super_object, unsigned reset_level = 4);
 		void reset_variables(std::uint32_t super_object, unsigned reset_level);
 		// The actor ("perso") of a super object, and back.
 		std::uint32_t actor_of(std::uint32_t super_object) const;

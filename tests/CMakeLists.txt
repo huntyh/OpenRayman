@@ -54,7 +54,7 @@ function(ortool_check name expected)
 endfunction()
 
 ortool_check(help
-	012a025aaa2c8dc1548309e9efd42853c4556780dd6cf67833367c8e290120a0
+	66ff3a867fdd7c20cf5d6fd1abcff24f1da0a34ca373076fd8f23e5e02231435
 	help)
 ortool_check(level_learn_10
 	489746cf2620b2de2776894f6ba725e6d3edce4258767693b1a9a0b64ec9539d

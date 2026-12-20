@@ -9574,3 +9574,217 @@ TEST_CASE("real data: Rodeo_10 camera follows Rayman down the narrow hole (cards
 	const vec3 eye{ cam_pose->m[0][3], cam_pose->m[1][3], cam_pose->m[2][3] };
 	CHECK_FALSE(vm.world().first_hit(anchor, eye, 0, false, 0, true).has_value());
 }
+
+TEST_CASE("restart_level uses mode 2 at 0 HP (0x403150/0x4032A0/0x4132A0) and mode 4 otherwise")
+{
+	memory_image base;
+	game::live_memory m(base);
+	auto make_actor = [&](std::uint32_t type, std::uint8_t flags, std::uint8_t init_flags, std::uint8_t hp, vec3 pos) {
+		const std::uint32_t so = m.allocate(0x48), actor = m.allocate(0x38), standard = m.allocate(0x34);
+		const std::uint32_t xform = m.allocate(0x58);
+		m.write<std::uint32_t>(so, 2);
+		m.write<std::uint32_t>(so + 4, actor);
+		m.write<std::uint32_t>(so + 0x24, xform);
+		m.write<std::uint32_t>(actor + 4, standard);
+		m.write<std::uint32_t>(standard + 0x0C, so);
+		m.write<std::uint32_t>(standard + 0x14, type);
+		m.write<std::uint8_t>(standard + 0x21, hp);
+		m.write<std::uint8_t>(standard + 0x30, hp);
+		m.write<std::uint8_t>(standard + 0x29, flags);
+		m.write<std::uint8_t>(standard + 0x32, init_flags);
+		game::write_transform(m, so, { pos[0], pos[1], pos[2] }, { 1, 0, 0, 0, 1, 0, 0, 0, 1 });
+		return std::tuple{ so, actor, standard };
+	};
+	auto attach_vars = [&](std::uint32_t actor) {
+		const std::uint32_t brain = m.allocate(0x10), mind = m.allocate(0x20), vars = m.allocate(0x10);
+		const std::uint32_t decl_ptr = m.allocate(4), decl = m.allocate(0x10), info = m.allocate(0x30);
+		const std::uint32_t initial = m.allocate(12), current = m.allocate(12);
+		m.write<std::uint32_t>(actor + 0x0C, brain);
+		m.write<std::uint32_t>(brain, mind);
+		m.write<std::uint32_t>(mind + 0x0C, vars);
+		m.write<std::uint32_t>(vars, decl_ptr);
+		m.write<std::uint32_t>(decl_ptr, decl);
+		m.write<std::uint32_t>(vars + 4, initial);
+		m.write<std::uint32_t>(vars + 8, current);
+		m.write<std::uint32_t>(decl + 4, info);
+		m.write<std::uint8_t>(decl + 0x0C, 3);
+		// var0: reset level 0 (persistent), var1: reset level 2, var2: reset level 4.
+		const std::uint32_t levels[3] = { 0, 2, 4 };
+		for(std::uint32_t i = 0; i < 3; ++i)
+		{
+			m.write<std::uint32_t>(info + i * 0x10 + 0, i * 4);
+			m.write<std::uint32_t>(info + i * 0x10 + 4, 5); // int32
+			m.write<std::uint32_t>(info + i * 0x10 + 0x0C, levels[i]);
+			m.write<std::int32_t>(initial + i * 4, std::int32_t(10 + i));
+			m.write<std::int32_t>(current + i * 4, std::int32_t(10 + i));
+		}
+		return current;
+	};
+
+	const auto [player, player_actor, player_std] = make_actor(1, 0x0A, 0x02, 12, { 1, 2, 3 });
+	const auto [marker, marker_actor, marker_std] = make_actor(0, 0x0A, 0x02, 0, { 9, 8, 7 });
+	const auto [type3, type3_actor, type3_std] = make_actor(3, 0x0A, 0x02, 0, { 4, 5, 6 });
+	const auto [inactive_start, inactive_actor, inactive_std] = make_actor(0, 0x08, 0x00, 0, { 7, 8, 9 });
+	(void)marker_actor; (void)marker_std; (void)inactive_actor;
+	const std::uint32_t player_vars = attach_vars(player_actor);
+	const std::uint32_t type3_vars = attach_vars(type3_actor);
+	(void)type3_vars;
+
+	game::interpreter vm(m, player);
+	const std::vector<std::uint32_t> actors{ player, marker, type3, inactive_start };
+	vm.set_actors(actors);
+	vm.update_activation(actors);
+
+	// Mutate variables and remove the type-3 actor.
+	for(std::uint32_t i = 0; i < 3; ++i) m.write<std::int32_t>(player_vars + i * 4, std::int32_t(99));
+	vm.remove(type3);
+	REQUIRE(vm.removed(type3));
+	CHECK((m.u8(type3_std + 0x29) & 1) != 0);
+
+	// Mode 4 (HP > 0): checkpoint marker applies, reset level 4 only, removed type-3 actor stays out.
+	vm.request_checkpoint_return(marker, 0);
+	vm.restart_level();
+	CHECK(vm.removed(type3));
+	CHECK(m.read<std::int32_t>(player_vars + 0) == 99); // level 0 survives
+	CHECK(m.read<std::int32_t>(player_vars + 4) == 99); // level 2 survives mode 4
+	CHECK(m.read<std::int32_t>(player_vars + 8) == 12); // level 4 resets
+	auto p4 = game::global_placement(m, player);
+	REQUIRE(p4);
+	CHECK(p4->m[0][3] == doctest::Approx(9.0f));
+
+	// Mode 2 (0 HP): checkpoint marker is discarded (returns to level start), removed type-3 actor
+	// is restored, reset level 2 resets (level 0 still survives), and +0x32 restores initial flags.
+	m.write<std::int32_t>(player_vars + 8, 99);
+	m.write<std::uint8_t>(inactive_std + 0x29, 0x0E); // turned on during play
+	m.write<std::uint8_t>(player_std + 0x21, 0);      // 0 HP -> 0x403150 selects mode 2
+	vm.request_checkpoint_return(marker, 0);
+	vm.restart_level();
+	CHECK_FALSE(vm.removed(type3));
+	CHECK((m.u8(type3_std + 0x29) & 7) == 0x02);
+	CHECK((m.u8(inactive_std + 0x29) & 7) == 0x00); // copied from standard +0x32
+	CHECK(m.read<std::int32_t>(player_vars + 0) == 99); // level 0 still survives
+	CHECK(m.read<std::int32_t>(player_vars + 4) == 11); // level 2 resets in mode 2
+	CHECK(m.read<std::int32_t>(player_vars + 8) == 12); // level 4 resets in mode 2
+	auto p2 = game::global_placement(m, player);
+	REQUIRE(p2);
+	CHECK(p2->m[0][3] == doctest::Approx(1.0f));
+}
+
+TEST_CASE("real data: Ski_10 0-HP death restart revives type-3 red Lum and keeps collected yellow Lum gone")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Ski_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	{
+		std::vector<std::uint32_t> always_wake;
+		always_wake.reserve(header.always_wake.size());
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(world);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+	const std::uint32_t director = tree.node(9).at.address();
+	const std::uint32_t red_lum = tree.node(20).at.address();
+	const std::uint32_t yellow_lum = tree.node(39).at.address();
+	const std::uint32_t rayman_std = m.u32(vm.actor_of(rayman) + 4);
+	const std::uint32_t red_std = m.u32(vm.actor_of(red_lum) + 4);
+	const std::uint32_t yellow_std = m.u32(vm.actor_of(yellow_lum) + 4);
+	REQUIRE(m.u32(red_std + 0x14) == 3);
+	REQUIRE(m.u32(yellow_std + 0x14) == 3);
+	const auto start_pose = game::global_placement(m, rayman);
+	const auto red_pose = game::global_placement(m, red_lum);
+	const auto yellow_pose = game::global_placement(m, yellow_lum);
+	REQUIRE(start_pose);
+	REQUIRE(red_pose);
+	REQUIRE(yellow_pose);
+
+	game::input keys(m, actions);
+	auto place_rayman = [&](const affine& p) {
+		const float at[3] = { p.m[0][3], p.m[1][3], p.m[2][3] };
+		const float axes[9] = { 0, 1, 0, -1, 0, 0, 0, 0, 1 };
+		game::write_transform(m, rayman, at, axes);
+	};
+	auto step_once = [&]() {
+		keys.step();
+		game::step(vm, actors);
+		for(std::uint32_t so : actors)
+			if(vm.active(so))
+				if(auto a = vm.actor_of(so); a && m.contains(a + 4, 4))
+					if(auto st = m.u32(a + 4); st && m.contains(st + 0x24, 4))
+						m.write<std::uint32_t>(st + 0x24, m.u32(st + 0x24) & ~0x800u);
+	};
+
+	for(int tick = 0; tick < 300; ++tick) step_once();
+	REQUIRE(vm.get_variable(director, 44).as_int() == 50);
+	REQUIRE(vm.get_variable(director, 43).as_int() == 50);
+	REQUIRE_FALSE(vm.removed(yellow_lum));
+	REQUIRE_FALSE(vm.removed(red_lum));
+
+	// Collect yellow Lum (node 39, var0=1, var3=76).
+	place_rayman(*yellow_pose);
+	for(int i = 0; i < 10; ++i) step_once();
+	CHECK(vm.removed(yellow_lum));
+	CHECK(vm.get_variable(director, 43).as_int() == 49);
+
+	// Collect red Lum (node 20, var0=0, type 3).
+	place_rayman(*red_pose);
+	for(int i = 0; i < 10; ++i) step_once();
+	CHECK(vm.removed(red_lum));
+	CHECK(vm.get_variable(director, 43).as_int() == 49);
+
+	// Trigger a 0-HP death restart (0x403150 -> 0x4032A0 -> 0x406470 -> 0x406310(2)).
+	// Pass yellow_lum as a checkpoint marker to verify mode 2 discards it and returns to start.
+	m.write<std::uint8_t>(rayman_std + 0x21, 0);
+	vm.request_checkpoint_return(yellow_lum, 0);
+	step_once();
+	CHECK(vm.restart_count == 1);
+	CHECK_FALSE(vm.restart_requested);
+	CHECK(m.u8(rayman_std + 0x21) > 0); // Rayman's behaviour 0 restores HP via procedure 2
+	const auto after_restart = game::global_placement(m, rayman);
+	REQUIRE(after_restart);
+	CHECK(std::hypot(after_restart->m[0][3] - start_pose->m[0][3], after_restart->m[1][3] - start_pose->m[1][3]) < 5.0f);
+
+	// Mode 2 revived the type-3 red Lum, while the type-3 yellow Lum's behaviour-0 guard removed it.
+	CHECK_FALSE(vm.removed(red_lum));
+	CHECK((m.u8(red_std + 0x29) & 3) == 2);
+	CHECK(vm.removed(yellow_lum));
+	CHECK(vm.get_variable(director, 43).as_int() == 49);
+
+	// Let the post-restart intro finish, then revisit the yellow Lum spot: var43 must stay 49.
+	for(int i = 0; i < 300; ++i) step_once();
+	place_rayman(*yellow_pose);
+	for(int i = 0; i < 15; ++i) step_once();
+	CHECK(vm.removed(yellow_lum));
+	CHECK(vm.get_variable(director, 43).as_int() == 49);
+
+	// Revisit the revived red Lum spot: it can be collected again without changing var43.
+	place_rayman(*red_pose);
+	for(int i = 0; i < 15; ++i) step_once();
+	CHECK(vm.removed(red_lum));
+	CHECK(vm.get_variable(director, 43).as_int() == 49);
+}

@@ -88,7 +88,7 @@ static void usage()
 		"                                      behaviour changes, missing handlers; with a node, its trace;\n"
 		"                                      keys held as Up:60-200,A:100-110 (ticks)\n"
 		"                                      ORTOOL_VISIBILITY=1 uses the 4:3 game-camera frustum\n"
-		"                                      ORTOOL_RESTART=<tick>[,...] forces a death restart at those ticks\n"
+		"                                      ORTOOL_RESTART=<tick>[:<mode>][,...] forces a restart at those ticks (mode 2 = 0-HP full reset, 4 = checkpoint)\n"
 		"  camrun <game folder> <level> <ticks> <keys>\n"
 		"                                      The same run, with the camera actor's block, solve numbers,\n"
 		"                                      aim point, Rayman's axes and the resulting view every tick\n"
@@ -2045,17 +2045,30 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 			if(std::sscanf(p, "%f,%f,%f,%f@%d", &v[0], &v[1], &v[2], &v[3], &tick) == 5)
 				places[tick] = v;
 		}
-	// ORTOOL_RESTART=<tick>[,...]: force a level restart at those ticks, through the same path as
-	// procedure 79 (death restart -> game::step -> interpreter::restart_level).
-	std::set<int> restarts;
+	// ORTOOL_RESTART=<tick>[:<mode>][,...]: force a level restart at those ticks, through the same
+	// path as procedure 79 (game::step -> interpreter::restart_level). Optional :2 forces the 0-HP
+	// full level reset (0x4032A0 -> 0x406310(2)); :4 forces mode 4; omitted uses the HP check.
+	std::map<int, std::optional<unsigned>> restarts;
 	if(const char* restart = std::getenv("ORTOOL_RESTART"))
 		for(const char* p = restart; p && *p; p = std::strchr(p, ',') ? std::strchr(p, ',') + 1 : nullptr)
 		{
 			char* end = nullptr;
 			long tick = std::strtol(p, &end, 10);
 			if(end == p || tick < 0)
-				throw std::runtime_error("ORTOOL_RESTART expects non-negative tick numbers");
-			restarts.insert(int(tick));
+				throw std::runtime_error("ORTOOL_RESTART expects <tick>[:<mode>][,...]");
+			std::optional<unsigned> restart_kind;
+			if(*end == ':')
+			{
+				char* mode_end = nullptr;
+				long m = std::strtol(end + 1, &mode_end, 10);
+				if(mode_end == end + 1 || (m != 2 && m != 4))
+					throw std::runtime_error("ORTOOL_RESTART mode must be 2 or 4");
+				restart_kind = unsigned(m);
+				end = mode_end;
+			}
+			if(*end != '\0' && *end != ',')
+				throw std::runtime_error("ORTOOL_RESTART expects <tick>[:<mode>][,...]");
+			restarts[int(tick)] = restart_kind;
 		}
 	// ORTOOL_COST=1: which actors' scripts take the most time over the run.
 	std::map<std::uint32_t, std::int64_t> costs;
@@ -2204,13 +2217,15 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 			// wakes its camera controllers.
 			vm.update_activation(actors);
 		}
-		if(restarts.contains(f))
+		if(auto r = restarts.find(f); r != restarts.end())
 		{
 			vm.return_player_placement.reset();
 			vm.return_camera_placement.reset();
+			vm.restart_mode = r->second;
 			vm.restart_requested = true;
 			vm.stop_sounds_requested = true;
-			std::cout << std::format("tick {:>4}: forcing level restart\n", f);
+			if(r->second) std::cout << std::format("tick {:>4}: forcing level restart (mode {})\n", f, *r->second);
+			else std::cout << std::format("tick {:>4}: forcing level restart\n", f);
 		}
 		try
 		{

@@ -5475,6 +5475,7 @@ namespace openrayman::game
 		{
 			c.vm.return_player_placement.reset();
 			c.vm.return_camera_placement.reset();
+			c.vm.restart_mode.reset();
 			c.vm.restart_requested = true;
 			c.vm.stop_sounds_requested = true;
 			return c.args;
