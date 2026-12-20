@@ -1,4 +1,5 @@
 #include "test_util.h"
+#include <openrayman/actor.h>
 #include <openrayman/game/dialog.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/input.h>
@@ -667,4 +668,159 @@ TEST_CASE("real data: the Delete list shows every save, the newest first in yell
 	CHECK(rows[1].starts_with("/C:9AA/o200:"));
 	CHECK(rows[4].starts_with("/C:RAY/o200:"));        // and the oldest still fits
 	std::filesystem::remove_all(root);
+}
+
+TEST_CASE("real data: F1 Knowledge of the World opens, pages with 0x1C, ignores text hover, and closes once (card #38)")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Chase_10");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	game::live_memory memory(files.memory);
+	REQUIRE(header.main_actor);
+	game::interpreter vm(memory, header.main_actor->address());
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree, true), memory));
+	vm.set_animations(&bank);
+	{
+		std::vector<std::uint32_t> always_wake;
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
+	game::install_level_events(memory, bank);
+	game::apply_sound_slots(memory, *data, "Chase_10");
+	for(const auto& e : read_actors(files.memory, tree, bank).actors)
+		game::set_global_placement(memory, tree.node(e.node).at.address(), e.world);
+
+	std::vector<std::uint32_t> fix_actors;
+	for(const auto& placed : header.placements) fix_actors.push_back(placed.super_object.address());
+	for(std::uint32_t bit : game::start_story_bits("Chase_10", false)) vm.set_story_bit(fix_actors, bit);
+	// 50 yellow Lums + story bit 1399 (Knowledge unlocked) -> 2 pages unlocked.
+	for(std::uint32_t bit = 1; bit <= 50; ++bit) vm.set_story_bit(fix_actors, bit);
+	vm.set_story_bit(fix_actors, 1399);
+
+	std::vector<std::uint32_t> actors;
+	for(const auto& n : tree.nodes())
+		if(n.type == super_object_type::actor) actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	game::apply_revisit_state(vm, tree, "Chase_10");
+
+	const auto* fix_objects = files.memory.find({0x04, 0}); REQUIRE(fix_objects);
+	const std::uint32_t pause_actor = fix_objects->base + 0x13E64;
+	std::uint32_t controller = 0;
+	for(auto so : actors) if(vm.actor_of(so) == pause_actor) { controller = so; break; }
+	REQUIRE(controller != 0);
+
+	game::input keys(memory, read_input_actions(files));
+	game::install_pause_input_routing(vm, keys, controller);
+
+	const auto behaviour_of = [&](std::uint32_t so) {
+		const auto mind = memory.u32(memory.u32(memory.u32(so + 4) + 0xC));
+		const auto list = memory.u32(memory.u32(memory.u32(mind)));
+		return (memory.u32(memory.u32(mind + 4) + 8) - list) / 12;
+	};
+	const auto rayman = header.main_actor->address();
+	const auto step_tick = [&] {
+		keys.step();
+		game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+	};
+
+	// 1. Settle into gameplay, then hold F1 (DirectInput 0x3B) until Knowledge of the World opens.
+	bool saw_zoom = false, saw_thinking = false;
+	int opened_tick = -1;
+	for(int tick = 0; tick < 250; ++tick)
+	{
+		keys.set_key(0x3B, tick >= 120 && tick < 230);
+		step_tick();
+		if(behaviour_of(controller) == 12) saw_zoom = true;
+		if(behaviour_of(rayman) == 42) saw_thinking = true;
+		if(opened_tick < 0 && behaviour_of(controller) == 10) opened_tick = tick;
+	}
+	CHECK(saw_zoom);
+	CHECK(saw_thinking);
+	REQUIRE(opened_tick >= 120);
+	CHECK(game::pause_knowledge_open(vm, controller));
+	CHECK(vm.paused());
+	CHECK(vm.effects_paused);
+
+	// Slots 0..3 hold the page body, rank title, Lum counter, and page arrows; none are hover-selectable menu rows.
+	for(int slot = 0; slot < 4; ++slot)
+	{
+		CHECK(vm.screen_text().at(std::size_t(slot)).used);
+		CHECK_FALSE(vm.screen_text().at(std::size_t(slot)).text.empty());
+		CHECK_FALSE(game::script_menu_entry(vm, controller, slot, true));
+	}
+	const int page_initial = vm.get_variable(controller, 67).as_int();
+	REQUIRE(page_initial >= 2);
+	const std::string text_initial = vm.screen_text().at(0).text;
+	CHECK(vm.screen_text().at(2).text.find("LUMS") != std::string::npos);
+
+	// 2. Keyboard Left turns to previous page and queues sound event 0x0000001C (Menu1.wav).
+	vm.take_sounds();
+	bool played_page_sound = false;
+	for(int tick = 0; tick < 20; ++tick)
+	{
+		keys.set_key(0xCB, tick < 3);
+		step_tick();
+		for(const auto& s : vm.take_sounds())
+			if(s.event == 0x0000001Cu && s.procedure == 119) played_page_sound = true;
+	}
+	CHECK(played_page_sound);
+	CHECK(vm.get_variable(controller, 67).as_int() == page_initial - 1);
+	CHECK(vm.screen_text().at(0).text != text_initial);
+
+	// 3. Gamepad Right (via knowledge_right_button routed onto action 4) turns back and plays 0x0000001C.
+	keys.set_extra_button(4, 0, game::input::knowledge_right_button, true);
+	played_page_sound = false;
+	for(int tick = 0; tick < 20; ++tick)
+	{
+		keys.set_pad_button(0, game::input::knowledge_right_button, tick < 3);
+		step_tick();
+		for(const auto& s : vm.take_sounds())
+			if(s.event == 0x0000001Cu && s.procedure == 119) played_page_sound = true;
+	}
+	keys.set_extra_button(4, 0, game::input::knowledge_right_button, false);
+	CHECK(played_page_sound);
+	CHECK(vm.get_variable(controller, 67).as_int() == page_initial);
+	CHECK(vm.screen_text().at(0).text == text_initial);
+
+	// 4. Pressing and holding F1 while open closes once and stays in behaviour 11 until F1 is released
+	// (no close-and-reopen or thinking-mode jerk).
+	for(int tick = 0; tick < 25; ++tick)
+	{
+		keys.set_key(0x3B, true);
+		step_tick();
+		CHECK_FALSE(vm.paused());
+		CHECK_FALSE(vm.effects_paused);
+		CHECK_FALSE(game::pause_knowledge_open(vm, controller));
+		CHECK(behaviour_of(controller) == 11);
+		CHECK(behaviour_of(rayman) != 42);
+	}
+	keys.set_key(0x3B, false);
+	step_tick();
+	step_tick();
+	CHECK(behaviour_of(controller) == 1);
+
+	// 5. Releasing and holding F1 again opens Knowledge of the World again, and Esc closes it once.
+	int reopened_tick = -1;
+	for(int tick = 0; tick < 130; ++tick)
+	{
+		keys.set_key(0x3B, tick < 115);
+		step_tick();
+		if(reopened_tick < 0 && behaviour_of(controller) == 10) reopened_tick = tick;
+	}
+	REQUIRE(reopened_tick >= 0);
+	CHECK(vm.paused());
+	for(int tick = 0; tick < 15; ++tick)
+	{
+		keys.set_key(0x01, tick < 10); // Esc held 10 ticks, then released
+		step_tick();
+		CHECK_FALSE(vm.paused());
+		CHECK_FALSE(game::pause_knowledge_open(vm, controller));
+	}
+	CHECK(behaviour_of(controller) == 1);
 }

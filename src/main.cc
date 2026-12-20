@@ -777,6 +777,7 @@ namespace
 		int w = 0, h = 0; SDL_GetWindowSize(a.window(), &w, &h);
 		auto slots = menu_text_now(a);
 		const bool naming = editing_save_name(a);
+		const bool knowledge = a.pause_controller && game::pause_knowledge_open(*a.vm, a.pause_controller);
 		if(a.saves->question || a.saves->explaining) {
 			slots.clear();
 			if(a.saves->question) { slots.set(2,390,580,game::ui_text(game::ui_key::yes,a.vm->language),255,14); slots.set(3,560,580,game::ui_text(game::ui_key::no,a.vm->language),255,14); }
@@ -794,6 +795,12 @@ namespace
 				if(i < 1 || i > entries.size()) continue;
 				auto id = entries[i-1].id;
 				values = id != game::option_id::sound && id != game::option_id::display && id != game::option_id::graphics && id != game::option_id::game && id != game::option_id::back;
+			}
+			else if(knowledge) {
+				// Knowledge of the World (behaviour 10): only slot 3's page arrows are clickable
+				// (left half = previous page, right half = next page); text blocks are never selectable.
+				if(i != 3) continue;
+				values = true;
 			}
 			else if(a.menu_back.active && i == game::menu_back_entry::slot) {}
 			else if(a.menu_continue.active && i == game::menu_continue_entry::slot) {}
@@ -826,6 +833,7 @@ namespace
 		}
 		else if(a.saves->explaining) {}
 		else if(a.options_ui.active) { changed = a.options_ui.selected != target.entry-1; a.options_ui.selected = target.entry-1; }
+		else if(a.pause_controller && game::pause_knowledge_open(*a.vm, a.pause_controller)) {}
 		else if(a.menu_back.active && target.entry == game::menu_back_entry::slot) changed = a.menu_back.select(*a.vm,a.menu_controller,true);
 		else if(a.menu_continue.active && target.entry == game::menu_continue_entry::slot) changed = a.menu_continue.select(*a.vm,a.menu_controller,true);
 		else {
@@ -1274,14 +1282,28 @@ namespace
 		const std::int32_t turn = axis(SDL_GAMEPAD_AXIS_RIGHTX);
 		down[12] = down[12] || turn > 16384;
 		down[13] = down[13] || turn < -16384;
-		for(std::size_t b = 0; b < down.size(); b++)
-			a.input->set_pad_button(p.pad, b, down[b]);
 		std::int32_t x = pad_map::with_dead_zone(axis(SDL_GAMEPAD_AXIS_LEFTX));
 		std::int32_t y = pad_map::with_dead_zone(axis(SDL_GAMEPAD_AXIS_LEFTY));
 		if(pressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT)) x = -32768;
 		if(pressed(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) x = 32767;
 		if(pressed(SDL_GAMEPAD_BUTTON_DPAD_UP)) y = -32768;
 		if(pressed(SDL_GAMEPAD_BUTTON_DPAD_DOWN)) y = 32767;
+		// Knowledge of the World (behaviour 10) reads keyboard-only arrow actions 2..5 (Up, Down,
+		// Right, Left) with no reflex, so feed pad 0's d-pad / left stick into them while it is open.
+		const bool knowledge = a.vm && a.pause_controller && game::pause_knowledge_open(*a.vm, a.pause_controller);
+		if(p.pad == 0)
+		{
+			down[openrayman::game::input::knowledge_up_button] = knowledge && y < -16384;
+			down[openrayman::game::input::knowledge_down_button] = knowledge && y > 16384;
+			down[openrayman::game::input::knowledge_right_button] = knowledge && x > 16384;
+			down[openrayman::game::input::knowledge_left_button] = knowledge && x < -16384;
+			a.input->set_extra_button(2, p.pad, openrayman::game::input::knowledge_up_button, knowledge);
+			a.input->set_extra_button(3, p.pad, openrayman::game::input::knowledge_down_button, knowledge);
+			a.input->set_extra_button(4, p.pad, openrayman::game::input::knowledge_right_button, knowledge);
+			a.input->set_extra_button(5, p.pad, openrayman::game::input::knowledge_left_button, knowledge);
+		}
+		for(std::size_t b = 0; b < down.size(); b++)
+			a.input->set_pad_button(p.pad, b, down[b]);
 		a.input->set_pad_axis(p.pad, 4, x);
 		a.input->set_pad_axis(p.pad, 5, y);
 		// SDL's triggers read 0..32767; the game wants the combined trigger axis below -50%.
@@ -3417,6 +3439,8 @@ namespace
 				if(!pause) SDL_Log("Pause menu controller not found: the game's own Options stay in the pause menu");
 				a.pause_controller = pause;
 				if(pause)
+				{
+					game::install_pause_input_routing(*a.vm, *a.input, pause);
 					a.vm->before_think = [&a, pause](std::uint32_t self) {
 						if(self != pause || !a.input || !a.vm->paused()) return false;
 						auto& vm = *a.vm;
@@ -3467,6 +3491,7 @@ namespace
 						}
 						return true;
 					};
+				}
 			}
 			if(std::ranges::equal(levels[index], std::string_view("Menu"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }))
 			{

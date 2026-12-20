@@ -1,6 +1,7 @@
 // OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #include <openrayman/game/dialog.h>
+#include <openrayman/game/menu.h>
 #include <openrayman/game/screen_text.h>
 #include <openrayman/game/interpreter.h>
 #include <openrayman/pointer_stream.h>
@@ -726,6 +727,7 @@ namespace openrayman::game
 	bool script_menu_entry(interpreter& vm, std::uint32_t owner, int entry, bool pause)
 	{
 		if(!owner || entry < 0 || entry >= vm.get_variable(owner, pause ? 17 : 21).as_int()) return false;
+		if(pause && pause_knowledge_open(vm, owner)) return false;
 		int flag = menu_array(vm, owner, pause ? 12 : 14, entry);
 		return flag == 2 || flag == 3;
 	}
