@@ -18,11 +18,15 @@ namespace openrayman
 
 	inline constexpr std::size_t jail_10_backdrop[] = { 7 }, jail_10_skies[] = { 2, 3, 4 };
 	inline constexpr std::size_t jail_20_backdrop[] = { 0 };
+	// Sector 3 is the same mountain/valley panorama as Jail_10's sector 7 (mount1-4_nz,
+	// vallee_*; 48 triangles, scaled 0.4). Anchor: where the ship cutscene's camera starts.
+	inline constexpr std::size_t batam_10_backdrop[] = { 3 };
 	inline constexpr backdrop_recipe backdrop_recipes[] = {
 		{ "Jail_10", jail_10_backdrop, jail_10_skies, { -101.584f, 139.372f, 541.117f }, 0.1f },
 		// Sector 0 contains only the sky shell and distant valley cards. The chute,
 		// its exit and all actors remain in the normal pass.
 		{ "Jail_20", jail_20_backdrop, {}, { 393.22f, 321.303f, 275.931f }, 0.1f },
+		{ "Batam_10", batam_10_backdrop, {}, { -13.236f, -73.517f, 136.352f }, 0.1f },
 	};
 
 	enum class sky_mapping { mesh_uv, spherical };
