@@ -479,6 +479,13 @@ namespace openrayman
 					texel.a = sharpened(texel.a, v_uv);
 				if(v_culled > 0.5)
 					discard;
+				if(u_well.x > 8.5 && u_well.x < 9.5)
+				{
+					// Ours (docs/IMPROVEMENTS.md): one depth layer of a marsh forest backdrop keeps its slice
+					// u_well.y..z of the alpha; stacked, 1 - (1 - a1) / (1 - a0) per slice gives back the whole.
+					float a0 = min(texel.a, u_well.y), a1 = min(texel.a, u_well.z);
+					texel.a = a0 < 0.999 ? 1.0 - (1.0 - a1) / (1.0 - a0) : 0.0;
+				}
 				float alpha = texel.a * (u_light_alpha > 0.5 ? v_light.a : 1.0) * u_part_alpha;
 				if(!u_alpha_to_coverage && alpha < u_alpha_cut)
 					discard;
