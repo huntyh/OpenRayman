@@ -903,72 +903,242 @@ namespace openrayman::game
 			return out;
 		}
 
-		// Initial rollout: basic dynamics' simple resolver only. Full dynamics (including
-		// Rayman), slope/hold/complex resolvers and non-colliding fast shots retain their paths.
+		// 0x431AD0 (0x431960 -> 0x439660 -> 0x437E60): the swept-sphere slide/bounce resolver
+		// runs whenever collision (flag 2) is on without the ground-follow (0x20), wall-hold (0x40),
+		// ceiling-hang (0x10) or complex-hold (end 0x100) resolvers, and outside ledge climb (0x400000).
 		bool basic_sweep_enabled(const live_memory& m, std::uint32_t b, std::uint32_t flags)
 		{
-			return (flags & 2) && !(flags & 0x70) && (m.u32(b + base::end_flags) & 0x106) == 2;
+			const std::uint32_t end_flags = m.u32(b + base::end_flags);
+			return (flags & 2) && !(flags & 0x70) && (end_flags & 0x102) == 2 && !(end_flags & 0x400000);
 		}
 
-		bool sweep_basic_actor(live_memory& m, std::uint32_t actor, std::uint32_t b, std::uint32_t transform,
-			const vec& start, vec& target, vec& speed, const world_collision& world, const world_collision& actors)
+		bool sweep_basic_actor(live_memory& m, std::uint32_t super_object, std::uint32_t actor, std::uint32_t b, std::uint32_t transform,
+			const vec& start, vec& target, vec& speed, float dt, const world_collision& world, const world_collision& actors,
+			interpreter* vm, const std::array<vec, 3>& axes,
+			bool* out_landed = nullptr, std::uint32_t* out_ground_actor = nullptr)
 		{
 			const auto zones = sweep_zones(m, actor);
 			if(zones.empty() && !m.u32(actor + 0x14)) return false;
-			std::optional<world_collision::sweep_hit> best;
-			std::uint32_t own = 0;
-			for(const auto& zone : zones)
+
+			struct sweep_result
 			{
+				world_collision::sweep_hit hit{};
+				std::uint32_t own = 0;
 				vec offset{};
-				for(std::uint32_t axis = 0; axis < 3; axis++)
-					offset = vadd(offset, vmul(read_vec(m, transform + 0x10 + axis * 12), zone.centre[axis]));
-				for(const auto* geometry : { &world, &actors })
-					if(auto hit = geometry->sweep_sphere(vadd(start, offset), vadd(target, offset), zone.radius);
-						hit && (!best || hit->fraction < best->fraction))
+				float radius = 0;
+			};
+			auto sweep_once = [&](const vec& from, const vec& to) -> std::optional<sweep_result> {
+				std::optional<sweep_result> best;
+				for(const auto& zone : zones)
+				{
+					vec offset{};
+					for(std::uint32_t axis = 0; axis < 3; axis++)
+						offset = vadd(offset, vmul(read_vec(m, transform + 0x10 + axis * 12), zone.centre[axis]));
+					for(const auto* geometry : { &world, &actors })
+						if(auto hit = geometry->sweep_sphere(vadd(from, offset), vadd(to, offset), zone.radius);
+							hit && (!best || hit->fraction < best->hit.fraction))
+							best = sweep_result{ *hit, zone.material, offset, zone.radius };
+				}
+				return best;
+			};
+			auto push_out = [](const vec& at, const sweep_result& r, bool no_z) -> vec {
+				if(r.hit.fraction > 0.0f || r.radius <= 0.0f) return {};
+				const vec c = vadd(at, r.offset);
+				const vec outward = r.hit.edge ? r.hit.outward : r.hit.normal;
+				const float dist = r.hit.edge ? vlen(vsub(c, r.hit.point)) : vdot(vsub(c, r.hit.point), r.hit.normal);
+				const float pen = r.radius - dist;
+				if(pen <= 0.0f || pen > r.radius) return {};
+				vec p = vmul(outward, pen);
+				if(no_z) p[2] = 0.0f;
+				return p;
+			};
+
+			const auto flags = m.u32(b + base::flags);
+			const auto end_flags = m.u32(b + base::end_flags);
+			const float threshold = m.f32(b + 0x18) > 0 ? m.f32(b + 0x18) : floor_normal;
+			auto compute_response = [&](const vec& d, const vec& n, std::uint32_t mat_addr, float& out_tangent) -> vec {
+				// 0x437E60 / 0x4360B0 / 0x436130: default material coefficients or actor override (flag 0x80).
+				const auto mat = material_flags(m, mat_addr);
+				const float tangent = flags & 0x80 ? m.f32(b + 0x1C) : (mat & 1 ? 1.0f : 0.0f);
+				const float bounce = flags & 0x80 ? m.f32(b + 0x20) : (mat & 2 ? 1.0f : 0.0f);
+				out_tangent = tangent;
+				const float into = std::min(vdot(d, n), 0.0f);
+				vec slide = vadd(vmul(vsub(d, vmul(n, into)), tangent), vmul(vsub(d, vmul(n, 2.0f * into)), bounce));
+				// 0x438AB6..0x438B3B: flag 0x100 preserves requested vertical speed along a steep wall.
+				if((flags & 0x100) && std::abs(n[2]) <= threshold && slide[2] != 0.0f)
+				{
+					const float ratio = d[2] / slide[2];
+					if(ratio > 1.0f)
 					{
-						best = hit;
-						own = zone.material;
+						const vec t_h = { -n[1], n[0], 0.0f };
+						const vec t_u = { -n[0] * n[2], -n[1] * n[2], n[0] * n[0] + n[1] * n[1] };
+						if(t_u[2] > 1e-6f)
+						{
+							const float a = vdot(t_h, slide);
+							const float c = vdot(n, slide);
+							const float k = d[2] / t_u[2];
+							for(std::size_t i = 0; i < 3; ++i)
+								slide[i] = a * t_h[i] + k * t_u[i] + c * n[i];
+						}
 					}
-			}
+					else if(ratio > -1.0f)
+						slide = vmul(slide, ratio);
+				}
+				return slide;
+			};
+
 			set_bit(m, b + base::end_flags, 0x10000, false); // 0x439660, no blocked hold
-			std::uint32_t word = 0, slot = 0;
 			m.write<float>(b + 0x174, 0);
 			set_bit(m, b + base::end_flags, 0x20000, false);
-			if(best)
+
+			const vec asked = vsub(target, start);
+			std::optional<sweep_result> first = sweep_once(start, target);
+			float first_tangent = 0.0f;
+			if(first)
 			{
-				target = vadd(start, vmul(vsub(target, start), best->fraction));
-				const float threshold = m.f32(b + 0x18) > 0 ? m.f32(b + 0x18) : floor_normal;
-				slot = best->normal[2] > threshold ? 1u : best->normal[2] < -threshold ? 5u : 2u;
-				word = slot == 1 ? 1u : slot == 5 ? 0x10u : 4u;
-				// 0x437E60/0x4360B0/0x436130: default coefficients, or actor override.
-				const auto flags = m.u32(b + base::flags);
-				const auto material = material_flags(m, best->material);
-				const float tangent = flags & 0x80 ? m.f32(b + 0x1C) : (material & 1 ? 1.0f : 0.0f);
-				const float bounce = flags & 0x80 ? m.f32(b + 0x20) : (material & 2 ? 1.0f : 0.0f);
-				const float into = std::min(vdot(speed, best->normal), 0.0f);
-				speed = vsub(vmul(vsub(speed, vmul(best->normal, into)), tangent), vmul(best->normal, into * bounce));
-				if(m.u32(b + base::end_flags) & 2) m.write<float>(b + 0x174, tangent);
-				set_bit(m, b + base::end_flags, 0x20000, slot == 1 && tangent != 0);
+				const vec d = vsub(target, start);
+				const vec contact_pos = vadd(vadd(start, vmul(d, first->hit.fraction)),
+					push_out(start, *first, (end_flags & 0x400000) != 0));
+				// 0x437E60 (0x438500..0x438700): edge/vertex contacts (types 7/8) resolve
+				// velocity along the radial outward normal, while 0x43F510 classifies by face normal.
+				const vec n1 = first->hit.edge ? first->hit.outward : first->hit.normal;
+				vec slide = compute_response(d, n1, first->hit.material, first_tangent);
+				const float rem = std::max(0.0f, 1.0f - first->hit.fraction);
+				const vec slide_step = vmul(slide, rem);
+				target = vadd(contact_pos, slide_step);
+				if(dt > 0.0f)
+					speed = vmul(slide, 1.0f / dt);
 			}
-			const auto block = m.u32(b + base::contacts);
+
+			// 0x437E60 (0x438DB1): swim water ceiling clamp (end flag 0x100000).
 			auto water = world.water_at(target[0], target[1], target[2] + body_height, target[2]);
 			if(auto other = actors.water_at(target[0], target[1], target[2] + body_height, target[2]);
 				other && (!water || other->height > water->height)) water = other;
-			if(water) word |= in_water;
-			if((m.u32(b + base::end_flags) & 0x4000) && block && m.contains(block, contacts_size))
+			if(end_flags & 0x100000)
+			{
+				auto water_ceiling = world.water_at(target[0], target[1],
+					std::max(start[2], target[2]) + body_height, std::min(start[2], target[2]));
+				if(auto other = actors.water_at(target[0], target[1],
+					std::max(start[2], target[2]) + body_height, std::min(start[2], target[2]));
+					other && (!water_ceiling || other->height > water_ceiling->height)) water_ceiling = other;
+				if(water_ceiling && target[2] > water_ceiling->height - 1.2f)
+				{
+					target[2] = start[2];
+					speed[2] = 0.0f;
+					water = world.water_at(target[0], target[1], target[2] + body_height, target[2]);
+					if(auto other = actors.water_at(target[0], target[1], target[2] + body_height, target[2]);
+						other && (!water || other->height > water->height)) water = other;
+				}
+			}
+
+			// 0x43F510 / 0x431AD0: classify contacts into slots 0..5, word bits and inertia2 coefficient.
+			struct slot_info
+			{
+				bool present = false;
+				vec normal{};
+				vec point{};
+				std::uint32_t own = 0;
+				std::uint32_t material = 0;
+				std::uint32_t actor = 0;
+			};
+			slot_info slots[6]{};
+			std::uint32_t word = 0;
+			float ground_tangent = 0.0f;
+			auto record = [&](const sweep_result& r, float tangent_coeff) {
+				const auto& h = r.hit;
+				if(!slots[0].present)
+					slots[0] = { true, h.normal, h.point, r.own, h.material, h.actor };
+				const std::uint32_t s = h.normal[2] > threshold ? 1u : h.normal[2] < -threshold ? 5u : 2u;
+				if(!slots[s].present)
+				{
+					slots[s] = { true, h.normal, h.point, r.own, h.material, h.actor };
+					word |= s == 1 ? on_ground : s == 5 ? against_ceiling : against_wall;
+					if(s == 1) ground_tangent = tangent_coeff;
+				}
+				if(h.actor && !slots[3].present)
+				{
+					const auto hit_actor = m.contains(h.actor + 4, 4) ? m.u32(h.actor + 4) : 0;
+					const auto hit_std = hit_actor && m.contains(hit_actor + 4, 4) ? m.u32(hit_actor + 4) : 0;
+					const bool mobile_actor = hit_actor && ((m.contains(hit_actor + 8, 4) && m.u32(hit_actor + 8) != 0)
+						|| (hit_std && m.contains(hit_std + 0x28, 1) && m.u8(hit_std + 0x28) != 0));
+					if(mobile_actor)
+					{
+						slots[3] = { true, h.normal, h.point, r.own, h.material, h.actor };
+						word |= 0x10000u;
+					}
+				}
+			};
+			if(first) record(*first, first_tangent);
+			// Vine facing filter & approach grip for Rayman (same rules as legacy path, 0x43F510 / macro 29).
+			if(vm && super_object == vm->main_actor() && !(end_flags & 0x400000) && !(flags & 0x40))
+			{
+				if(slots[2].present && (material_flags(m, slots[2].material) & climbable_wall)
+					&& vdot(slots[2].normal, axes[1]) < vine_facing)
+				{
+					slots[2] = {};
+					word &= ~against_wall;
+				}
+				if(!slots[2].present && !world.empty())
+				{
+					const float radius = zones.empty() ? foot_radius : (zones.front().radius > 0.05f && zones.front().radius < 3.0f ? zones.front().radius : foot_radius);
+					const vec grip_centre = vadd(target, vmul(axes[2], grip_height));
+					const auto holdable = [&](const world_collision::segment_hit& s) {
+						return std::abs(s.normal[2]) < floor_normal && vdot(s.normal, axes[1]) >= vine_facing
+							&& !(asked[0] * s.normal[0] + asked[1] * s.normal[1] > 0);
+					};
+					if(auto grip = world.sphere_touch(grip_centre, radius + grip_reach, climbable_wall, holdable))
+					{
+						const std::uint32_t own = zones.empty() ? 0 : zones.front().material;
+						slots[2] = { true, grip->normal, grip->point, own, grip->material, 0 };
+						if(!slots[0].present) slots[0] = slots[2];
+						word |= against_wall;
+					}
+				}
+			}
+			// Ledge probe (collide flag 0x8) while descending in the air.
+			if(!slots[1].present && speed[2] < 0.0f && !world.empty())
+				for(const zone_sphere& z : zone_spheres(m, actor))
+				{
+					if(!z.in_use || !(material_flags(m, z.material) & ledge_probe)) continue;
+					vec c = target;
+					for(std::uint32_t axis = 0; axis < 3; axis++)
+						c = vadd(c, vmul(axes[axis], z.centre[axis]));
+					if(auto probe = world.sphere_touch(c, z.radius, grabbable))
+					{
+						slots[1] = { true, probe->normal, probe->point, z.material, probe->material, 0 };
+						if(!slots[0].present) slots[0] = slots[1];
+						word |= on_ground;
+						break;
+					}
+				}
+			if(water)
+			{
+				word |= in_water;
+				slots[water_slot] = { true, water->normal, { target[0], target[1], water->height }, 0, water->material, 0 };
+			}
+			if(end_flags & 2)
+			{
+				m.write<float>(b + 0x174, first ? first_tangent : 0.0f);
+				if(slots[1].present) write_vec(m, b + 0x1C0, slots[1].normal);
+				if(slots[2].present) write_vec(m, b + 0x1CC, slots[2].normal);
+			}
+			set_bit(m, b + base::end_flags, 0x20000, slots[1].present && ground_tangent != 0.0f);
+			if(out_landed) *out_landed = slots[1].present;
+			if(out_ground_actor) *out_ground_actor = slots[1].present ? slots[1].actor : 0;
+
+			const auto block = m.u32(b + base::contacts);
+			if((end_flags & 0x4000) && block && m.contains(block, contacts_size))
 			{
 				m.write<std::uint32_t>(block, word);
 				m.write<std::uint32_t>(block + 4, word);
 				for(std::uint32_t i = 0; i < 6; i++)
 				{
 					const auto entry = block + slots_at + i * slot_size;
-					const bool contact = best && (i == 0 || i == slot);
-					const bool wet = water && i == water_slot;
-					write_vec(m, entry + slot_normal, contact ? best->normal : wet ? water->normal : vec{});
-					write_vec(m, entry + slot_point, contact ? best->point : wet ? vec{ target[0], target[1], water->height } : vec{});
-					m.write<std::uint32_t>(entry + slot_own, contact ? own : 0);
-					m.write<std::uint32_t>(entry + slot_material, contact ? best->material : wet ? water->material : 0);
-					m.write<std::uint32_t>(entry + 0x24, contact ? best->actor : 0);
+					write_vec(m, entry + slot_normal, slots[i].present ? slots[i].normal : vec{});
+					write_vec(m, entry + slot_point, slots[i].present ? slots[i].point : vec{});
+					m.write<std::uint32_t>(entry + slot_own, slots[i].present ? slots[i].own : 0);
+					m.write<std::uint32_t>(entry + slot_material, slots[i].present ? slots[i].material : 0);
+					m.write<std::uint32_t>(entry + 0x24, slots[i].present ? slots[i].actor : 0);
 				}
 			}
 			return true;
@@ -1529,7 +1699,10 @@ namespace openrayman::game
 			if(basic_sweep_enabled(m, b, flags))
 			{
 				const world_collision actors(vm ? actor_collision_triangles(*vm, super_object, &target) : std::vector<collision_triangle>{}, true);
-				sweep_basic_actor(m, actor, b, t, start, target, speed, world, actors);
+				std::array<vec, 3> identity_axes = { vec{1, 0, 0}, vec{0, 1, 0}, vec{0, 0, 1} };
+				for(std::uint32_t k = 0; k < 3; k++)
+					if(vec a = read_vec(m, t + 0x10 + k * 12); vlen(a) > 0) identity_axes[k] = vmul(a, 1.0f / vlen(a));
+				sweep_basic_actor(m, super_object, actor, b, t, start, target, speed, dt, world, actors, vm, identity_axes);
 			}
 			write_vec(m, b + base::speed, speed);
 			write_vec(m, t + 4, target);
@@ -1958,10 +2131,12 @@ namespace openrayman::game
 		const vec asked = move();
 		vec swept_speed = vmul(asked, 1 / dt);
 		bool swept = false;
+		bool swept_landed = false;
+		std::uint32_t swept_ground_actor = 0;
 		if(basic_sweep_enabled(m, b, flags))
 		{
 			const world_collision swept_actors(vm ? actor_collision_triangles(*vm, super_object, &target) : std::vector<collision_triangle>{}, true);
-			swept = sweep_basic_actor(m, actor, b, t, current, target, swept_speed, world, swept_actors);
+			swept = sweep_basic_actor(m, super_object, actor, b, t, current, target, swept_speed, dt, world, swept_actors, vm, axes, &swept_landed, &swept_ground_actor);
 		}
 		const auto zones = swept ? std::vector<zone_sphere>{} : zone_spheres(m, actor);
 		// Climbing over a ledge (end flag 0x400000, procedure 297): the exe leaves out floor contacts
@@ -2381,7 +2556,12 @@ namespace openrayman::game
 			speed[2] = (target[2] - current[2]) / dt;
 		else if(landed && !lip_contact)
 			speed[2] = carried[2] / dt;
-		if(swept) speed = swept_speed;
+		if(swept)
+		{
+			speed = swept_speed;
+			landed = swept_landed;
+			ground.actor = swept_ground_actor;
+		}
 		if(vm)
 		{
 			std::uint32_t support = landed ? ground.actor : 0;
@@ -2422,6 +2602,11 @@ namespace openrayman::game
 			m.write<float>(block + 0x120, 1); // 0x431AD0's rotation report coefficient
 			write_vec(m, block + 0x14C, target);
 		}
+		// Condition 27 (0x48A330) reads this ground bit. Take the downward speed from
+		// the move before floor resolution (0x43B337), which zeroes the reported speed.
+		if(has_block && (flags & collides) && vm && super_object == vm->main_actor() && landed && !stood_last_tick && !water &&
+			!external_placement && !lip_contact && asked[2] < 0.0f)
+			vm->main_actor_landing_speed = -asked[2] / dt;
 		if(!swept && has_block && (flags & collides))
 		{
 			// The word at +4 is what the scripts read; +0 is this tick's, published at its end
@@ -2469,11 +2654,6 @@ namespace openrayman::game
 			// bounces his push (var87) off it, which ends the portal hop against the tablet's wall.
 			std::uint32_t word = (landed || probe ? on_ground : 0) | (water ? in_water : 0) |
 				(on_wall ? against_wall : 0) | (ceiling ? against_ceiling : 0);
-			// Condition 27 (0x48A330) reads this ground bit. Take the downward speed from
-			// the move before floor resolution (0x43B337), which zeroes the reported speed.
-			if(vm && super_object == vm->main_actor() && landed && !stood_last_tick && !water &&
-				!external_placement && !lip_contact && asked[2] < 0.0f)
-				vm->main_actor_landing_speed = -asked[2] / dt;
 			// The same diagnostic at the point the contact is written, for every way of losing it:
 			// whether the floor search ran at all (collides flag, collision present, not climbing).
 			if(stood_last_tick && !(word & on_ground) && vm && super_object == vm->main_actor())

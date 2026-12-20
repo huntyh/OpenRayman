@@ -2339,6 +2339,37 @@ show the rider again at 32 ms. The real-data test drives the bomb approach
 without steering and places the rider at the L4 approach for the pole check.
 It also checks steering and jumping after repeated returns.
 
+#### Steering, tow path and ramps (card #242 follow-up, 2026-12-14)
+
+The rider actor (`Ski_10` node 24, `Ski_60` node 23) and Ssssam (`Ski_10` node 18,
+`Ski_60` node 24) run identical steering and tow scripts across both levels:
+- **Tow pull**: Ssssam follows waypoints along the river (`var5` ~30 units/s, rising
+  towards ~40 units/s during crouch/boost behaviour 7) with a periodic `every 4 frames`
+  lateral wiggle (`var13`). The rider stays ~14 units behind Ssssam via `procedure_346`
+  (`0x46E450`) and `procedure_165` (`0x46AB20`).
+- **Steering**: holding Left/Right ramps the keyboard stick (`-39, -63, -78, -87, -92,
+  -95, -97`) and turns the rider up to ~`3.1°/tick` into a lateral swing; releasing
+  auto-returns at ~`0.72°/tick`. Against `ski10_ride_full\rayman_frames.txt` on the
+  straight stretch (`rt=66..123`) and 7-tick Left turn (`rt=124..130`), our yaw matches
+  within `0.10°–0.20°` (`23.74°` vs `23.64°`), velocity within `0.1` units/s (`(+10.82,
+  -25.43)` vs `(+10.76, -25.41)`), and horizontal position within `0.07–0.09` units.
+- **Rope snag (`Ssssam macro 0`)**: tests line-of-sight to the rider (`condition_54` +
+  `function_198`); when obstructed it pulls the rider's yaw with `procedure_165(-30 * sign)`
+  and `procedure_433`.
+- **Ramps (`beh 4 -> beh 1`)**: the rider carries complex dynamics (`end_flags = 0x1006007`,
+  `flags = 0x686` on ramps/airborne) with Zone 0 sphere radius `1.2`, centre `(-0.05, -0.4,
+  1.1)`. Routing complex blocks without `flags & 0x70` through `0x437E60` swept-sphere
+  dynamics (see `docs/formats/dynamics.md`) resolves both `Ski_10` ramps (`rt=259..264`
+  and `rt=805..814`, matching launch velocities `(+25.34, +43.10, +23.00)` vs `(+25.16,
+  +43.21, +23.00)` and completing the full 1,500-tick ride within `0.08–0.98` units except
+  a transient `2.72`-unit offset after Ramp 1) and `Ski_60` L10's double-ramp / wall-bounce
+  sequence (`tk=514..676`).
+
+Where this came from (2026-12-14): own analysis of `Ski_10`/`Ski_60` scripts (`ortool brain`),
+`Rayman2.exe` Ghidra decompilation (`0x46E450`, `0x46AB20`, `0x46A890`, `0x4329B0`,
+`0x431AD0`, `0x437E60`), and real-game logs `H:\r2export\live\ski10_ride_full\rayman_frames.txt`
+and `H:\r2export\live\ski10_ride\rayman_frames.txt`.
+
 Bast_20's piranha capture illustrates why this matters: held behaviour 9/10 is
 followed by event 50's death/return behaviour **21**. Its finished animation runs
 macro 7, which requests procedure 79 while health remains. Without the return,

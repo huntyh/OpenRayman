@@ -6770,6 +6770,8 @@ TEST_CASE("real data: Bast_20 barrel aimed toward cave meets a wall")
 	vm.set_actors(actors);
 	const auto* templates = files.memory.find({4, 1}); REQUIRE(templates);
 	// Recorded throwing position; cave target is a diagnostic input, not a recorded throw.
+	// With 0x437E60's remaining (1 - fraction) * slide step (flags & 0x80, tangent = 1.0),
+	// the barrel slides down the vertical cave wall under gravity instead of freezing at contact.
 	const auto so = vm.generated().create(m, templates->base + 0x1F04, rayman, {54.54f, 33.62f, -38.03f}, 0);
 	REQUIRE(so);
 	vm.set_variable(so, 0, game::value::vector(82.4f, 76.6f, -51.8f));
@@ -6780,9 +6782,9 @@ TEST_CASE("real data: Bast_20 barrel aimed toward cave meets a wall")
 		game::move_actor(m, so, actor, 1000.0 / 60, vm.world(), &vm);
 	}
 	const auto p = game::global_placement(m, so); REQUIRE(p);
-	CHECK(p->m[0][3] == doctest::Approx(70.7561f).epsilon(0.0001));
-	CHECK(p->m[1][3] == doctest::Approx(58.6365f).epsilon(0.0001));
-	CHECK(p->m[2][3] == doctest::Approx(-36.4175f).epsilon(0.0001));
+	CHECK(p->m[0][3] == doctest::Approx(70.8038f).epsilon(0.0001));
+	CHECK(p->m[1][3] == doctest::Approx(58.5531f).epsilon(0.0001));
+	CHECK(p->m[2][3] == doctest::Approx(-37.4063f).epsilon(0.0001));
 	CHECK((m.u32(m.u32(base + 0x150) + 4) & 4) != 0); // wall report, 0x43F940
 }
 
@@ -8857,6 +8859,221 @@ TEST_CASE("real data: falling off Ssssam in Ski_10 plays water death and respawn
 	auto sam_pos = game::global_placement(m, sam_so);
 	REQUIRE(sam_pos);
 	CHECK(std::hypot(sam_pos->m[0][3] - 8.93f, sam_pos->m[1][3] - (-28.47f)) < 1.0f);
+}
+
+TEST_CASE("real data: Ski_60 rider steering lateral speed, swing and return behind Ssssam")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Ski_60");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+	REQUIRE(header.main_actor);
+
+	auto run = [&](std::uint8_t hold_key) {
+		game::live_memory m(files.memory);
+		const std::uint32_t rayman = header.main_actor->address();
+		game::interpreter vm(m, rayman);
+		std::vector<std::uint32_t> always_wake;
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+		game::register_handlers(vm);
+		game::register_dialog_handlers(vm);
+		game::set_dialog_resolver(vm, files);
+		vm.set_world(world);
+		vm.set_animations(&bank);
+		game::install_level_events(m, bank);
+		std::vector<std::uint32_t> actors;
+		for(const scene_node& n : tree.nodes())
+			if(n.type == super_object_type::actor)
+				actors.push_back(n.at.address());
+		vm.set_actors(actors);
+		for(const actor_set::entry& e : initial_actors.actors)
+			game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+		game::input keys(m, actions);
+		const std::uint32_t rider = tree.node(23).at.address();
+		const std::uint32_t snake = tree.node(24).at.address();
+		const std::uint32_t rider_base = m.u32(m.u32(vm.actor_of(rider) + 8));
+
+		struct sample { float x = 0, y = 0, z = 0, vx = 0, vy = 0, dist_to_sam = 0; };
+		std::map<int, sample> out;
+		for(int tick = 0; tick <= 150; ++tick)
+		{
+			if(hold_key) keys.set_key(hold_key, tick >= 80 && tick < 120);
+			keys.step();
+			game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+			if(tick == 75 || tick == 90 || tick == 100 || tick == 120 || tick == 130 || tick == 150)
+			{
+				auto p = game::global_placement(m, rider);
+				auto s = game::global_placement(m, snake);
+				REQUIRE(p);
+				REQUIRE(s);
+				out[tick] = {
+					p->m[0][3], p->m[1][3], p->m[2][3],
+					m.f32(rider_base + 0x3C), m.f32(rider_base + 0x40),
+					std::hypot(p->m[0][3] - s->m[0][3], p->m[1][3] - s->m[1][3])
+				};
+			}
+		}
+		REQUIRE(vm.main_actor() == rider);
+		CHECK(vm.missing.empty());
+		return out;
+	};
+
+	const auto straight = run(0);
+	const auto left = run(0xCB);
+	const auto right = run(0xCD);
+
+	// Straight tow behind Ssssam: ~14 units trailing distance at ~29 units/s on the water surface.
+	CHECK(straight.at(75).z == doctest::Approx(-3505.552f).epsilon(0.001));
+	CHECK(straight.at(120).dist_to_sam == doctest::Approx(14.0f).epsilon(0.25));
+	CHECK(straight.at(120).vy == doctest::Approx(-28.98f).epsilon(0.5));
+	// Holding Left for 10 ticks (80..90) swings laterally (+X) at ~+8.40 units/s (+12.5 over straight),
+	// reaching ~+6.05 units lateral offset at release (tick 120) and swinging back after release.
+	CHECK(left.at(90).vx == doctest::Approx(8.40f).epsilon(0.3));
+	CHECK(left.at(90).x - straight.at(90).x == doctest::Approx(1.52f).epsilon(0.15));
+	CHECK(left.at(120).x - straight.at(120).x == doctest::Approx(6.05f).epsilon(0.25));
+	CHECK(left.at(150).vx < -10.0f);
+	CHECK(left.at(150).x - straight.at(150).x < left.at(130).x - straight.at(130).x);
+	// Holding Right for 10 ticks (80..90) swings symmetrically (-X) at ~-16.17 units/s (-12.1 over straight).
+	CHECK(right.at(90).vx == doctest::Approx(-16.17f).epsilon(0.3));
+	CHECK(right.at(90).x - straight.at(90).x == doctest::Approx(-1.53f).epsilon(0.15));
+	CHECK(right.at(120).x - straight.at(120).x == doctest::Approx(-6.74f).epsilon(0.25));
+}
+
+TEST_CASE("real data: Ski_10 rider climbs Ramp 1 via swept-sphere dynamics without spinning backwards")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Ski_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	{
+		std::vector<std::uint32_t> always_wake;
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(world);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	REQUIRE(vm.set_story_bit(actors, 852));
+
+	game::input keys(m, actions);
+	const std::uint32_t cage_so = tree.node(6).at.address();
+	const std::uint32_t ski_so = tree.node(24).at.address();
+	const std::uint32_t ski_actor = vm.actor_of(ski_so);
+	const std::uint32_t ski_base = m.u32(m.u32(ski_actor + 8));
+	const std::uint32_t ski_mind = m.u32(m.u32(ski_actor + 0xC));
+	const std::uint32_t ski_normal = m.u32(ski_mind + 4);
+	const std::uint32_t ski_behaviours = m.u32(m.u32(m.u32(ski_mind)));
+	auto ski_beh = [&](unsigned index) { return m.u32(ski_normal + 8) == ski_behaviours + 12 * index; };
+
+	// Recorded ski10_ride_full keyboard spans from dock grab through Ramp 1 landing.
+	struct span { std::uint8_t key; int from, to; };
+	const span spans[] = {
+		{ 0x39, 260, 275 }, // Space: grab Ssssam
+		{ 0xCB, 410, 417 }, // Left turn
+		{ 0xCD, 436, 441 }, // Right
+		{ 0xCB, 448, 457 }, // Left
+		{ 0xCB, 482, 489 }, // Left
+		{ 0xCB, 506, 512 }, // Left
+		{ 0x1E, 518, 523 }, // A: jump onto Ramp 1
+		{ 0xCB, 534, 567 }, // Left
+		{ 0xCD, 578, 620 }, // Right
+	};
+	constexpr float rad = -54.0f * 0.01745329f;
+	const float fx = std::cos(rad), fy = std::sin(rad);
+
+	int ramp_enter_tick = -1, ramp_launch_tick = -1;
+	float peak_ramp_vz = 0.0f, launch_vz = 0.0f, launch_yaw_deg = 180.0f;
+	float left_turn_yaw = 0.0f, left_turn_vx = 0.0f;
+	bool landed_after_ramp = false, died = false;
+	for(int tick = 0; tick <= 615; ++tick)
+	{
+		if(tick == 240) vm.remove(cage_so);
+		if(tick == 250)
+			game::write_transform(m, rayman, { 4.253f, -22.078f, -27.749f }, { -fy, fx, 0, -fx, -fy, 0, 0, 0, 1 });
+		std::array<bool, 256> down{};
+		for(const auto& s : spans)
+			if(tick >= s.from && tick < s.to) down[s.key] = true;
+		for(std::uint8_t k : { std::uint8_t(0x39), std::uint8_t(0xCB), std::uint8_t(0xCD), std::uint8_t(0x1E) })
+			keys.set_key(k, down[k]);
+		keys.step();
+		game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+		for(std::uint32_t so : actors)
+			if(vm.active(so))
+				if(auto a = vm.actor_of(so); a && m.contains(a + 4, 4))
+					if(auto st = m.u32(a + 4); st && m.contains(st + 0x24, 4))
+						m.write<std::uint32_t>(st + 0x24, m.u32(st + 0x24) & ~0x800u);
+
+		if(tick == 416) // end of 7-tick Left turn (real ski10_ride_full rt=130: yaw +23.64 deg, vx +10.76)
+		{
+			auto p = game::global_placement(m, ski_so);
+			REQUIRE(p);
+			left_turn_yaw = std::atan2(p->m[1][0], p->m[0][0]) * 57.29578f;
+			left_turn_vx = m.f32(ski_base + 0x3C);
+		}
+		if(tick >= 540 && tick <= 560)
+		{
+			const float vz = m.f32(ski_base + 0x44);
+			if(ski_beh(4))
+			{
+				if(ramp_enter_tick < 0) ramp_enter_tick = tick;
+				peak_ramp_vz = std::max(peak_ramp_vz, vz);
+			}
+			else if(ramp_enter_tick >= 0 && ramp_launch_tick < 0 && ski_beh(1))
+			{
+				ramp_launch_tick = tick;
+				launch_vz = vz;
+				auto p = game::global_placement(m, ski_so);
+				REQUIRE(p);
+				launch_yaw_deg = std::atan2(p->m[1][0], p->m[0][0]) * 57.29578f;
+			}
+		}
+		if(ramp_launch_tick >= 0 && tick > ramp_launch_tick + 20 && ski_beh(9))
+			landed_after_ramp = true;
+		if(ski_beh(10))
+			died = true;
+	}
+	CHECK(left_turn_yaw == doctest::Approx(23.74f).epsilon(0.5));
+	CHECK(left_turn_vx == doctest::Approx(10.82f).epsilon(0.4));
+	REQUIRE(ramp_enter_tick >= 544);
+	REQUIRE(ramp_enter_tick <= 550);
+	REQUIRE(ramp_launch_tick > ramp_enter_tick);
+	CHECK(ramp_launch_tick - ramp_enter_tick <= 6); // leaves ramp lip cleanly (real: 4 ticks)
+	CHECK(peak_ramp_vz > 10.0f); // 0x437E60 3D ramp climb (real peak +14.04; old vertical raycast gave 0)
+	CHECK(launch_vz >= 20.0f); // beh 4 -> beh 1 jump launch (+23 u/s)
+	CHECK(std::abs(launch_yaw_deg - (-30.4f)) < 5.0f); // real -30.2 deg (old raycast spun to -178 deg)
+	CHECK(landed_after_ramp);
+	CHECK_FALSE(died);
 }
 
 TEST_CASE("screen-pass procedures 409/410/411 set super-object flag 0x21, skip sector following, and wake across sector changes")
