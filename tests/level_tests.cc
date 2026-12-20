@@ -9175,6 +9175,56 @@ TEST_CASE("real data: Ski_60 rider steering lateral speed, swing and return behi
 	CHECK(right.at(120).x - straight.at(120).x == doctest::Approx(-6.74f).epsilon(0.25));
 }
 
+TEST_CASE("real data: Chase_22 opening ride hands Rayman over on the walkway like the real game")
+{
+	// The level starts with a scripted ride (a generated double of Rayman) that carries him from
+	// y 6.1 to about y 17.5 along the walkway and then gives control back. Real game
+	// (r2record bayou_full, 2026-12-20): spawned at z 2.146, gone after ~0.93 s with Rayman at
+	// (0.119, 17.491, 1.764). Before 0064a83 ours flew off along -Z and softlocked (#70).
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Chase_22");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+	REQUIRE(header.main_actor);
+
+	game::live_memory m(files.memory);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	std::vector<std::uint32_t> always_wake;
+	for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+	vm.set_always_wake(std::move(always_wake));
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(world);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+	for(int tick = 0; tick < 150; ++tick)
+		game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+
+	auto p = game::global_placement(m, rayman);
+	REQUIRE(p);
+	// Ours ends at (0.13, 17.30, 1.77).
+	CHECK(std::abs(p->m[0][3] - 0.12f) < 0.1f);
+	CHECK(std::abs(p->m[1][3] - 17.49f) < 0.35f);
+	CHECK(std::abs(p->m[2][3] - 1.76f) < 0.1f);
+	CHECK(vm.main_actor() == rayman);
+}
+
 TEST_CASE("real data: Ski_10 rider climbs Ramp 1 via swept-sphere dynamics without spinning backwards")
 {
 	auto dir = real_game_dir();
