@@ -12,6 +12,12 @@ namespace openrayman::game
 	class screen_text;
 	// Route Escape on script sub-pages to their own Backspace action.
 	void install_menu_back_routing(interpreter& vm, input& keys, std::uint32_t controller);
+	// True while Fix's pause/F1 controller (04/00 +0x13E64) is in behaviour 10 (Knowledge of the World).
+	bool pause_knowledge_open(interpreter& vm, std::uint32_t controller);
+	// Holds Fix's pause/F1 controller in behaviour 11 until F1 (action 23) is released after closing
+	// Knowledge of the World (behaviour 10), so a normal press or hold closes once instead of
+	// immediately re-entering behaviour 12 on behaviour 1's F1-held rule (card #38).
+	void install_pause_input_routing(interpreter& vm, input& keys, std::uint32_t controller);
 	inline constexpr std::uint32_t menu_move_sound = 29, menu_confirm_sound = 28;
 	class menu_name_editor
 	{

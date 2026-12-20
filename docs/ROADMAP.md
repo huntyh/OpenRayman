@@ -307,11 +307,14 @@ Everything the PC game has, working before we port it anywhere.
   coming in after the load with their hops starting once shown, and the level's DSB found
   case-insensitively (Linux had none for many levels) (fd0ad9d, 967ac6c, 57ce79c, 1fbc03d,
   867fdb3, 6166b5c, 119c9b0, 1068f16, b80d2ea)
-- The pause menu (#38): Esc freezes the world and only the menu runs, the HUD's level counters wait
+- The pause menu and F1 Knowledge of the World (#38): Esc freezes the world and only the menu runs, the HUD's level counters wait
   and the HUD head gives way to the selection Lum, and the swirl draws with the exe's dark
   background, alpha order and actor colours, its centre a seamless polar spiral that continues the
   funnel's own spiral to a soft dark point (8a2a0c7, 314fc5f, f5bc014, ea71f43, 624c9c4, 0d9340a,
-  ae5560b, 6fbb85a; menu.md has when its Hall of Doors unlocks and F1's close/reopen path)
+  ae5560b, 6fbb85a); F1 Knowledge of the World opens with Rayman's thinking pose and camera zoom,
+  browses pages with keyboard arrows, gamepad d-pad/stick, mouse wheel or arrow clicks (playing
+  `0x0000001C`), no longer treats text blocks as hoverable menu items, and closes once on F1/Esc
+  without immediately re-entering behaviour 12 (see `docs/formats/menu.md`)
 - The Options page (cards 25, 61): our own, engine-driven, in the game's look (6985334), with the
   visual improvements behind one On/Off switch in Options > Display (#146, 36c9ab4) and fullscreen
   modes and prompts on their own screen (b256bdd)

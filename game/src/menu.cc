@@ -304,6 +304,57 @@ namespace openrayman::game
 			return action == keys.action(8);
 		};
 	}
+
+	bool pause_knowledge_open(interpreter& vm, std::uint32_t controller)
+	{
+		if(!controller) return false;
+		auto& m = vm.memory();
+		auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+		auto field = [&](std::uint32_t base, std::uint32_t offset) { return base ? word(base + offset) : 0u; };
+		const auto actor = field(controller, 4), brain = field(actor, 0xC), mind = word(brain), model = word(mind);
+		if(!model) return false;
+		const auto list = word(word(model));
+		const auto normal = field(field(mind, 4), 8);
+		return list && normal == list + 10 * 12;
+	}
+
+	void install_pause_input_routing(interpreter& vm, input& keys, std::uint32_t controller)
+	{
+		if(!controller) return;
+		auto previous = vm.on_input_condition;
+		// Fix's pause/F1 controller (04/00 +0x13E64) closes Knowledge of the World (behaviour 10)
+		// on F1 pressed-this-frame (condition 45, action 23 = 06/00 +0xC9C) and returns through
+		// behaviours 2 -> 0 -> 11 -> 1. Behaviour 11 only waits for Esc (action 7) and an unbound
+		// action (action 48, 06/00 +0xEF4) to be released, not F1, so behaviour 1's F1-held rule
+		// (condition 44, action 23) immediately re-triggers behaviour 12 while the closing key is
+		// still down (card #38). Hold behaviour 11 on action 48 until action 23 is released.
+		auto f1_closing = std::make_shared<bool>(false);
+		vm.on_input_condition = [&vm, &keys, controller, previous, f1_closing](std::uint32_t actor, unsigned condition, std::uint32_t action) -> std::optional<bool> {
+			if(previous) if(auto result = previous(actor, condition, action)) return result;
+			if(actor != controller || !action) return std::nullopt;
+			auto& m = vm.memory();
+			auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+			auto field = [&](std::uint32_t base, std::uint32_t offset) { return base ? word(base + offset) : 0u; };
+			const auto a = field(controller, 4), brain = field(a, 0xC), mind = word(brain), model = word(mind);
+			const auto list = model ? word(word(model)) : 0u;
+			const auto current = field(field(mind, 4), 8);
+			if(!list || !current) return std::nullopt;
+			const auto f1 = keys.action(23);
+			if(!f1 || !m.contains(f1 + input_action::counter, 4)) return std::nullopt;
+			const std::int32_t f1_counter = m.read<std::int32_t>(f1 + input_action::counter);
+			if(f1_counter < 0) *f1_closing = false;
+			if(current == list + 10 * 12 && condition == 45 && action == f1 && f1_counter == 1)
+				*f1_closing = true;
+			if(*f1_closing && f1_counter > 0)
+			{
+				if(current == list + 11 * 12 && condition == 46 && action == keys.action(48))
+					return false;
+				if(current == list + 1 * 12 && condition == 44 && action == f1)
+					return false;
+			}
+			return std::nullopt;
+		};
+	}
 	bool menu_back_entry::select(interpreter& vm, std::uint32_t controller, bool back)
 	{
 		if(!active || selected == back) return false;

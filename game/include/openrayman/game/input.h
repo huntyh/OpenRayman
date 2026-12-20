@@ -24,6 +24,12 @@ namespace openrayman::game
 		static constexpr std::size_t select_button = 40;
 		// Ours (user, 2026-12-13): unused pad button slot for SDL Right Stick click -> End (actions 19, 120: snap camera behind Rayman).
 		static constexpr std::size_t camera_reset_button = 41;
+		// Ours (card #38): unused pad button slots to feed d-pad / left stick into keyboard-only
+		// actions 2..5 (Up/Down/Right/Left) while the F1 Knowledge of the World screen is open.
+		static constexpr std::size_t knowledge_up_button = 36;
+		static constexpr std::size_t knowledge_down_button = 37;
+		static constexpr std::size_t knowledge_right_button = 38;
+		static constexpr std::size_t knowledge_left_button = 39;
 		static constexpr std::size_t pad_first_axis = 4;
 		static constexpr std::size_t pad_axis_count = 6;
 

@@ -18,6 +18,7 @@
 #include <openrayman/game/input.h>
 #include <openrayman/game/interpreter.h>
 #include <openrayman/game/live_memory.h>
+#include <openrayman/game/menu.h>
 #include <openrayman/game/sound_slots.h>
 #include <openrayman/game/visibility.h>
 #include <openrayman/cnt_archive.h>
@@ -1845,6 +1846,12 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	game::initialize_level_cage_counter(vm, header, name);
 	game::initialize_hall_door_counts(vm, header, tree, name);
 	game::install_gameplay_fixes(vm, tree, name);
+	if(const auto* fix_objects = files.memory.find({0x04, 0}); fix_objects && name != "Menu" && name != "menu")
+	{
+		const std::uint32_t pause_actor = fix_objects->base + 0x13E64;
+		for(auto so : vm.actors())
+			if(vm.actor_of(so) == pause_actor) { game::install_pause_input_routing(vm, keys, so); break; }
+	}
 	// ORTOOL_IDS=1: each actor's id, flags and type (standard game +8, +0x29, +0x14).
 	if(std::getenv("ORTOOL_IDS"))
 		for(std::uint32_t so : actors)

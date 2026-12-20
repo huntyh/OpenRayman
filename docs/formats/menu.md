@@ -666,20 +666,74 @@ first byte of the entry pair that procedures 343/344 carry between levels (0x500
 grey in Learn_10 reached from the intro, as in the real game. Not yet checked in ours: entering
 the Fairy Glade from the Hall and pressing Esc should show it available.
 
-F1 (Murfy's help, behaviour 10) closes on F1 *pressed this frame* (condition 45) and returns
-through behaviours 2, 0 and 11 to behaviour 1, whose F1 rule opens it on F1 *held*
-(condition 44). Behaviour 11 waits only for Esc and an action with no keys (+0xEF4) to be
-released, not F1, so a press that lasts until behaviour 1 runs again opens the help again.
-Ours does this (user, 2026-11-15); whether the real game's frame-by-frame behaviour changes
-leave enough time for the key to come up is not checked yet.
+F1 (Knowledge of the World, behaviour 10) closes on F1 *pressed this frame* (condition 45,
+action 23 at `06/00 +0xC9C`), or on Esc / Backspace / Enter (`+0xB1C`, `+0xB34`, `+0xB4C`), and
+returns through behaviours 2, 0 and 11 to behaviour 1, whose F1 rule (`0d/00 +0x230C0`) opens it
+on F1 *held* (condition 44) once story bit 1399 is set.
+
+### F1 Knowledge of the World (card 38, 2026-12-20)
+
+Trace of the Fix actors on `Chase_10` (matched against the real-game recording in
+`H:\r2export\live\f1_menu`):
+
+- **Menu/F1 controller** (`04/00 +0x13E64`, `Chase_10` node 109 / `Learn_10` node 43, custom bits
+  `0x00100800`):
+  - Behaviour 1 rule `0d/00 +0x230C0` opens on `condition_44(action 23)` (F1 held) when story bit
+    1399 is set and Rayman is idle on the ground (`var9 == 0`, `var16 != 0`, `condition_27()`).
+    It counts yellow Lums (`var69` via `function_249` over bits `1..800` and `1201..1400`),
+    computes unlocked pages `var68 = floor(var69 / 50) + 1` (21 at 999) and Lums needed `var70`,
+    formats the rank title (`0x1c6..0x1ca` into `0x5062`) and `"FIND N LUMS TO ADVANCE."`
+    (`0x1cb`/`0x1cc` into `0x503f`), sends Rayman to behaviour 9 (`var8 := 11`), and switches to
+    behaviour 12.
+  - Behaviour 12 (`0d/00 +0x364B4`) zooms the camera actor (`04/00 +0x12C4C`, `Chase_10` node 22,
+    which switches `behaviour 0 -> 8`) towards `Rayman.pos + (0, 0, 1.8)` while F1 stays held
+    (aborting to behaviour 2 if released early). Once distance `var65 < 1` (~1.3–1.5 s), it pauses
+    sounds (`procedure_426`), stacks screen objects (`procedure_413(1)`), freezes the world clock
+    and non-`0x100000` actors (`procedure_306(1)`), spawns the swirl actor `04/00 +0x1B0A4` at the
+    camera in state `04/00 +0x1B33C` (animation 275, physical object `05/01 +0x656B78` sharing
+    funnel geometry `05/01 +0x656BB4`), hides world geometry and non-`0x100000` actors
+    (`procedure_504(1)`), fills screen text slots `0..3` (page `0x1b1..0x1c5`, rank `0x5062`, Lum
+    counter `0x503f`, and when `var68 > 1` page arrows `0x505f`), sets `var17 := 4, var16 := 4`
+    (no selectable menu row), and enters behaviour 10 (`reflex 0`).
+  - Behaviour 10 (`0d/00 +0x3419C`, `+0x341A0`, `+0x341A4`): closes on `condition_45` of actions
+    7 (Esc), 8 (Backspace / pad button 11), 9 (Enter / Space / pad button 10), or 23 (F1 / pad
+    Back). Browses pages on `condition_45` of keyboard-only arrow actions 5/3 (Left/Down = prev)
+    and 4/2 (Right/Up = next), playing `0x66c03d0` (mapped by `Fix.snd` to event `0x0000001C`,
+    bank 0 resource 23 `Menu1.wav`) via `procedure_119` on every page move and close.
+- **Rayman** (`04/00 +0xD0`, `Chase_10` node 128): enters behaviour 9 (`0d/00 +0xC2C`, reflex 13),
+  then behaviour 42 (`0d/00 +0xDB8`, reflex 3, thinking states `04/00 +0xE7B0` -> `+0xE814`,
+  `var9 := 9`) until F1 closes.
+- **HUD counters in `text_draw.txt`**: slots 15 and 16 (`50;50`, `7;7`) belong to the in-level
+  HUD actor (`04/00 +0x1411C`, `Chase_10` node 108) with `alpha 0`; `0x465C10` skips slots `>= 15`
+  while paused (`0x500FAA != 0`). Knowledge of the World's own Lum progress counter is slot 2.
+
+OpenRayman's fixes in `game/src/menu.cc`, `game/src/dialog.cc` and `src/main.cc`:
+
+- **Close once without reopening**: behaviour 0 calls `procedure_341(2)` (`0x46E2A0` ->
+  `0x418850`, think every 2 frames) and `procedure_88(1)` (`0x467970`), then enters behaviour 11
+  (`0d/00 +0x36448`), which waits only for Esc (`+0xB1C`) and an unbound action 48 (`+0xEF4`,
+  `slots == 0`) to be released, not F1 (`+0xC9C`). Because OpenRayman runs brains every frame
+  (`honour_brain_period == false`), behaviour 1 ran 2 ticks (~33 ms) after closing and immediately
+  re-entered behaviour 12 while the closing press was still held. `install_pause_input_routing`
+  holds behaviour 11 on action 48 while the closing F1 press (`action 23`) remains held, so F1
+  closes once like Esc and reopens cleanly on the next press.
+- **Mouse/touch**: `script_menu_entry` now returns `false` while `pause_knowledge_open` is true
+  (behaviour 10), so hovering over the paragraph/title/counter text no longer highlights, wobbles,
+  or selects it. Only slot 3's page arrows (`◄▼` / `▲►`) are clickable (`Left`/`Right`), while
+  scroll wheel turns pages and right-click closes.
+- **Gamepad**: `feed_pad` routes pad 0's d-pad and left stick into actions 2..5 (via extra button
+  slots 36..39) while `pause_knowledge_open` is true, so a controller can browse pages as well as
+  close with A, B, Start, or Back/Select.
 
 **Where this came from (pause menu and F1 help):**
 
-Own analysis of the installed GOG executable, the game's Fix and Learn_10 scripts
-(`ortool input` and `ortool brain`), and OpenRayman baseline screenshots. Addresses
-above are executable virtual addresses unless marked as data block offsets. No original
-code or game assets are included here. This describes observed script and executable
-paths, not a claim that OpenRayman implements them all.
+Own analysis of the installed GOG executable (`0x465C10`, `0x467970`, `0x469600`, `0x46E2A0`,
+`0x418850`, `0x478A20`, `0x480BD0`, `0x480D10`, `0x480E00`, `0x489C80`), the game's Fix,
+`Chase_10`, and `Learn_10` scripts (`ortool scene`, `ortool input`, `ortool brain`, `ortool peek`,
+`ortool mesh`, `ortool sound`, `ortool run`), the real-game `Chase_10` `r2record` capture
+(`H:\r2export\live\f1_menu`), and OpenRayman headless screenshots. Addresses above are executable
+virtual addresses unless marked as data block offsets. No original code or game assets are
+included here.
 
 ### Selection Lum: screen depth and ordering (follow-up to card 38)
 
