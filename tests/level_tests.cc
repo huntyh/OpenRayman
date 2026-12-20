@@ -8568,6 +8568,130 @@ TEST_CASE("real data: Ski_10 side-tunnel chickens rise clear of the ground and s
 	}
 }
 
+TEST_CASE("real data: shots kill chasing Ski_10 side-tunnel chickens")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Ski_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	auto behaviour_index = [](const game::live_memory& m, const game::interpreter& vm, std::uint32_t so) -> int {
+		const std::uint32_t actor = vm.actor_of(so);
+		const std::uint32_t brain = actor ? m.u32(actor + 0x0C) : 0;
+		const std::uint32_t mind = brain ? m.u32(brain) : 0;
+		const std::uint32_t model = mind ? m.u32(mind) : 0;
+		const std::uint32_t normal = mind ? m.u32(mind + 4) : 0;
+		const std::uint32_t list = model ? m.u32(model) : 0;
+		const std::uint32_t array = list ? m.u32(list) : 0;
+		const std::uint32_t current = normal ? m.u32(normal + 8) : 0;
+		if(!array || current < array) return -1;
+		return int((current - array) / 0x0C);
+	};
+	auto state_anim = [](const game::live_memory& m, std::uint32_t data) -> std::uint16_t {
+		const std::uint32_t state = m.u32(data + 4);
+		const std::uint32_t anim_ref = state ? m.u32(state + 4) : 0;
+		return anim_ref ? m.read<std::uint16_t>(anim_ref + 0x18) : 0xFFFF;
+	};
+
+	struct target { std::size_t node; vec3 rayman_pos; };
+	constexpr target targets[] = {
+		{ 33, { 48.0f, 108.9f, -4.5f } },
+		{ 34, { 72.0f, 108.6f,  0.5f } },
+	};
+
+	for(const target& t : targets)
+	{
+		CAPTURE(t.node);
+		game::live_memory m(files.memory);
+		const std::uint32_t rayman = header.placements.at(0).super_object.address();
+		game::interpreter vm(m, rayman);
+		game::register_handlers(vm);
+		game::register_dialog_handlers(vm);
+		game::set_dialog_resolver(vm, files);
+		vm.set_world(world);
+		vm.set_animations(&bank);
+		game::install_level_events(m, bank);
+		std::vector<std::uint32_t> actors;
+		for(const scene_node& n : tree.nodes())
+			if(n.type == super_object_type::actor)
+				actors.push_back(n.at.address());
+		vm.set_actors(actors);
+		for(const actor_set::entry& e : initial_actors.actors)
+			game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+		game::install_gameplay_fixes(vm, tree, "Ski_10");
+
+		game::input keys(m, actions);
+		const std::uint32_t chicken_so = tree.node(t.node).at.address();
+		const std::uint32_t chicken = vm.actor_of(chicken_so);
+		const std::uint32_t chicken_data = m.u32(chicken);
+		const std::uint32_t chicken_standard = m.u32(chicken + 4);
+		const std::uint32_t chicken_set = m.u32(chicken + 0x14);
+
+		bool chased = false;
+		int hit_tick = -1;
+		int die_tick = -1;
+		bool saw_particle = false;
+		vec3 death_pos{};
+		std::size_t errors = 0;
+
+		for(int tick = 0; tick < 420; ++tick)
+		{
+			if(tick == 200)
+				game::write_transform(m, rayman, { t.rayman_pos[0], t.rayman_pos[1], t.rayman_pos[2] }, { 0, 1, 0, -1, 0, 0, 0, 0, 1 });
+			keys.set_key(0x39, tick >= 260 && tick < 265); // Space shot
+			keys.step();
+			vm.update_activation(actors);
+			game::step(vm, actors, [&](std::uint32_t, const std::exception& e) {
+				if(errors++ == 0) MESSAGE(e.what());
+			});
+			// Headless test: keep chicken in view (clear out-of-view bit 0x800).
+			m.write<std::uint32_t>(chicken_standard + 0x24, m.u32(chicken_standard + 0x24) & ~0x800u);
+
+			if(tick <= 265 && behaviour_index(m, vm, chicken_so) == 2)
+				chased = true;
+			if(hit_tick < 0 && tick >= 260 && m.u8(chicken_set + 0x65) != 0)
+			{
+				hit_tick = tick;
+				CHECK(behaviour_index(m, vm, chicken_so) == 2);
+			}
+			if(hit_tick >= 0 && die_tick < 0 && state_anim(m, chicken_data) == 331)
+			{
+				die_tick = tick;
+				saw_particle = !vm.particles().all().empty();
+				const auto placed = game::global_placement(m, chicken_so);
+				REQUIRE(placed);
+				death_pos = { placed->m[0][3], placed->m[1][3], placed->m[2][3] };
+			}
+		}
+
+		CHECK(errors == 0);
+		REQUIRE(chased);
+		REQUIRE(hit_tick > 260);
+		REQUIRE(die_tick == hit_tick + 1);
+		CHECK(saw_particle);
+		CHECK(m.u8(chicken_set + 0x65) == 0);
+		const std::uint32_t custom = m.u32(chicken_standard + 0x24);
+		CHECK((custom & 0x38000u) == 0x38000u);
+		CHECK((custom & 0x2000u) == 0u);
+		CHECK_FALSE(vm.brain_runs(chicken_so));
+		CHECK_FALSE(vm.mechanics_runs(chicken_so));
+		// Death animation 331 (50 frames) finishes and moves to state 10 (animation 330) without moving further.
+		CHECK(state_anim(m, chicken_data) == 330);
+		const auto final_pos = game::global_placement(m, chicken_so);
+		REQUIRE(final_pos);
+		CHECK(final_pos->m[0][3] == doctest::Approx(death_pos[0]).epsilon(0.01));
+		CHECK(final_pos->m[1][3] == doctest::Approx(death_pos[1]).epsilon(0.01));
+		CHECK(final_pos->m[2][3] == doctest::Approx(death_pos[2]).epsilon(0.01));
+	}
+}
+
 TEST_CASE("real data: shots from multiple dock angles break Ski_10's Sam cage")
 {
 	auto dir = real_game_dir();

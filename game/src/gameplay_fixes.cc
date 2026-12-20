@@ -37,6 +37,14 @@ namespace openrayman::game
 		// `ground_clearance` units (2.5 above the static floor, well inside the ~6-7 unit tunnel
 		// arch), switch its normal intelligence to behaviour 2 via the interpreter's normal
 		// behaviour transition so it homes in on Rayman like node 26.
+		//
+		// Behaviour 2 has no condition_66() hit rule (only behaviour 1 has rule 0d/01 +0x9C90,
+		// which switches to death state 9 -> 10, spawns the kind-1 effect and sets custom bits
+		// 0x38000 while clearing 0x2000). While a side-tunnel chicken is chasing in behaviour 2,
+		// a pending collision event (+0x14 -> +0x65 != 0) switches it back to behaviour 1 right
+		// before normal rules run so the original hit rule runs unchanged. River node 26 stays
+		// untouched: it lives in the waterski section where Rayman rides behind Ssssam and has
+		// no shooting action.
 		struct rising_chicken_spec
 		{
 			std::size_t node;
@@ -52,6 +60,18 @@ namespace openrayman::game
 		constexpr float chicken_start_tolerance = 1.0f;
 		constexpr float chicken_ground_clearance = 2.5f;
 		constexpr float chicken_floor_search = 8.0f;
+		constexpr std::uint32_t actor_collision_offset = 0x14;
+		constexpr std::uint32_t collision_event_priority_offset = 0x65;
+
+		bool has_collision_event(const live_memory& m, const interpreter& vm, std::uint32_t so)
+		{
+			const std::uint32_t actor = vm.actor_of(so);
+			if(!actor || !m.contains(actor + actor_collision_offset, 4))
+				return false;
+			const std::uint32_t collision = m.u32(actor + actor_collision_offset);
+			return collision && m.contains(collision + collision_event_priority_offset, 1)
+				&& m.u8(collision + collision_event_priority_offset) != 0;
+		}
 
 		struct rising_chicken_target
 		{
@@ -154,7 +174,18 @@ namespace openrayman::game
 				if(c.super_object != self)
 					continue;
 				const live_memory& mem = vm.memory();
-				if(!mem.contains(c.normal + 0x08, 4) || mem.u32(c.normal + 0x08) != c.launch_behaviour)
+				if(!mem.contains(c.normal + 0x08, 4))
+					return;
+				const std::uint32_t current = mem.u32(c.normal + 0x08);
+				if(current == c.chase_behaviour)
+				{
+					if(has_collision_event(mem, vm, self))
+						vm.change_behaviour(c.normal, c.launch_behaviour, true);
+					return;
+				}
+				if(current != c.launch_behaviour)
+					return;
+				if(has_collision_event(mem, vm, self))
 					return;
 				const auto placed = global_placement(mem, self);
 				if(!placed)
