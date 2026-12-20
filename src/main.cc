@@ -1291,16 +1291,25 @@ namespace
 		// Knowledge of the World (behaviour 10) reads keyboard-only arrow actions 2..5 (Up, Down,
 		// Right, Left) with no reflex, so feed pad 0's d-pad / left stick into them while it is open.
 		const bool knowledge = a.vm && a.pause_controller && game::pause_knowledge_open(*a.vm, a.pause_controller);
+		// Ours (user, 2026-12-20): the bonus level's race (Bonux, node 8 macro 0) speeds Rayman up
+		// for each alternate press of actions 25 and 26, which the data gives as keyboard Left/Right
+		// or pad buttons 10/11 (B/A) only, so the d-pad and the left stick did nothing. Feed them in
+		// there through the same spare slots, left to 25 and right to 26.
+		const bool bonus_race = a.game && a.level_index < a.game->game_dsb().levels.size() &&
+			std::ranges::equal(a.game->game_dsb().levels[a.level_index], std::string_view("Bonux"),
+				[](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
 		if(p.pad == 0)
 		{
 			down[openrayman::game::input::knowledge_up_button] = knowledge && y < -16384;
 			down[openrayman::game::input::knowledge_down_button] = knowledge && y > 16384;
-			down[openrayman::game::input::knowledge_right_button] = knowledge && x > 16384;
-			down[openrayman::game::input::knowledge_left_button] = knowledge && x < -16384;
+			down[openrayman::game::input::knowledge_right_button] = (knowledge || bonus_race) && x > 16384;
+			down[openrayman::game::input::knowledge_left_button] = (knowledge || bonus_race) && x < -16384;
 			a.input->set_extra_button(2, p.pad, openrayman::game::input::knowledge_up_button, knowledge);
 			a.input->set_extra_button(3, p.pad, openrayman::game::input::knowledge_down_button, knowledge);
 			a.input->set_extra_button(4, p.pad, openrayman::game::input::knowledge_right_button, knowledge);
 			a.input->set_extra_button(5, p.pad, openrayman::game::input::knowledge_left_button, knowledge);
+			a.input->set_extra_button(25, p.pad, openrayman::game::input::knowledge_left_button, bonus_race);
+			a.input->set_extra_button(26, p.pad, openrayman::game::input::knowledge_right_button, bonus_race);
 		}
 		for(std::size_t b = 0; b < down.size(); b++)
 			a.input->set_pad_button(p.pad, b, down[b]);
