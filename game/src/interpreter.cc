@@ -1889,7 +1889,7 @@ namespace openrayman::game
 		m_channel_edits.clear();
 	}
 
-	void interpreter::reset_actor(std::uint32_t self)
+	void interpreter::reset_actor(std::uint32_t self, unsigned reset_level)
 	{
 		clear_channel_overrides(self);
 		first_look_done.erase(self); // back in its saved state: it picks its look again
@@ -1913,7 +1913,7 @@ namespace openrayman::game
 		{
 			if(m_memory.contains(data, 0x103))
 			{
-				// 0x418340 mode 4 restores draw flags, opacity and the think divider.
+				// 0x418340 modes 2/3/4 restore draw flags, opacity and the think divider.
 				m_memory.write<std::uint32_t>(self + 0x2C, m_memory.u32(data + 0xE4));
 				m_memory.write<std::uint32_t>(data + 0xE8, m_memory.u32(data + 0xE4));
 				m_memory.write<float>(self + 0x38, float(m_memory.u8(data + 0x102)));
@@ -1924,11 +1924,14 @@ namespace openrayman::game
 				change_state(m_memory, data, initial, true, m_clock, true, actor);
 		}
 		std::uint32_t brain = m_memory.u32(actor + actor_field::brain);
+		// 0x417F40 clears brain +8 (written by procedure 237) before calling 0x466D30.
+		if(brain && m_memory.contains(brain, 9))
+			m_memory.write<std::uint8_t>(brain + 8, 0);
 		std::uint32_t mind = brain && m_memory.contains(brain, 4) ? m_memory.u32(brain) : 0;
 		if(!mind)
 			return;
-		// 0x466CC0 -> 0x481060: each intelligence back to its initial behaviour (+0x14), with no
-		// previous one and no actions in progress.
+		// 0x417F40 (cases 2, 3, 4) -> 0x466D30 -> 0x466CC0 -> 0x481060: each intelligence back to
+		// its initial behaviour (+0x14), with no previous one and no actions in progress.
 		for(std::uint32_t field : { mind_field::normal, mind_field::reflex })
 		{
 			std::uint32_t intelligence = m_memory.u32(mind + field);
@@ -1941,7 +1944,7 @@ namespace openrayman::game
 			std::uint32_t schedule = behaviour ? m_memory.u32(behaviour + behaviour_field::schedule) : 0;
 			m_memory.write<std::uint32_t>(intelligence + intelligence_field::schedule_at, schedule ? m_memory.u32(schedule) : 0);
 		}
-		reset_variables(self, 4);
+		reset_variables(self, reset_level);
 	}
 
 	void interpreter::reset_variables(std::uint32_t self, unsigned reset_level)
@@ -2008,34 +2011,53 @@ namespace openrayman::game
 		// 0x4064D0 copies the markers now, before any further scripts can move them.
 		return_player_placement = player_marker ? global_placement(m_memory, player_marker) : std::nullopt;
 		return_camera_placement = camera_marker ? global_placement(m_memory, camera_marker) : std::nullopt;
+		restart_mode.reset();
 		restart_requested = true;
 		stop_sounds_requested = true;
 	}
 
-	void interpreter::restart_level()
+	void interpreter::restart_level(std::optional<unsigned> forced_mode)
 	{
-		// 0x403150 takes the mode-4 path (0x406600) while Rayman still has health;
-		// 0x406620 resets types 0/1/2, and types 3/5 only while they are present.
-		// Persistent designer variables and custom-bit-31 health survive reset_actor.
+		// 0x403150 checks the main actor's hit points (standard game +0x21):
+		// - 0 HP: 0x4032A0 -> 0x406470 -> 0x406310(2) -> 0x406620(2), mode-2 full level restart.
+		//   Temporary return placements are discarded (0x4032A0 clears 0x500FAB), every placed
+		//   actor type is reset via 0x405E50(..., 2) with variable reset level 2 (0x417F40 ->
+		//   0x466D30 -> 0x466950), and 0x4132A0 copies standard +0x32 into the low 3 bits of +0x29.
+		// - >0 HP: 0x406600 -> 0x406310(4) -> 0x406620(4), mode-4 checkpoint return.
+		//   0x406620 resets types 0/1/2, and types 3/5 only while they are present (bit 0x1 clear),
+		//   with variable reset level 4.
+		// Persistent designer variables (reset level 0) and custom-bit-31 health survive both.
 		restart_requested = false;
+		const auto explicit_mode = forced_mode ? forced_mode : restart_mode;
+		restart_mode.reset();
+		unsigned mode = 4;
+		if(explicit_mode)
+			mode = *explicit_mode;
+		else if(auto actor = actor_of(m_main_actor); actor && m_memory.contains(actor + 4, 4))
+			if(auto standard = m_memory.u32(actor + 4); standard && m_memory.contains(standard + 0x21, 1) && m_memory.u8(standard + 0x21) == 0)
+				mode = 2;
 		++restart_count;
-		// 0x403150 calls 0x409D40 before resetting actors. Use the same time
-		// origin as a fresh VM so reset animations and script timers agree.
+		// 0x403150 calls 0x409D40 before resetting actors (and 0x4032A0 calls it again at the end).
+		// Use the same time origin as a fresh VM so reset animations and script timers agree.
 		set_paused(false);
 		m_ticks = m_clock_skipped = 0;
 		m_clock = m_paused_clock = 0;
 		m_particles.restart_level();
-		// 0x4064D0 temporarily changes the reset transforms; 0x403150 restores the
-		// original saved transforms after resetting the world.
+		// 0x4064D0 temporarily changes the reset transforms; 0x403150 restores the original saved
+		// transforms after mode-4 reset, whereas 0x4032A0 (mode 2) clears 0x500FAB first so the
+		// full restart returns to the level start.
 		auto saved_placements = m_start_placements;
-		if(return_player_placement) m_start_placements[m_main_actor] = *return_player_placement;
-		if(return_camera_placement)
-			for(auto self : m_actors)
-				if(auto actor = actor_of(self); actor && m_memory.u32(actor + 0x10))
-				{
-					m_start_placements[self] = *return_camera_placement;
-					break;
-				}
+		if(mode != 2)
+		{
+			if(return_player_placement) m_start_placements[m_main_actor] = *return_player_placement;
+			if(return_camera_placement)
+				for(auto self : m_actors)
+					if(auto actor = actor_of(self); actor && m_memory.u32(actor + 0x10))
+					{
+						m_start_placements[self] = *return_camera_placement;
+						break;
+					}
+		}
 		return_player_placement.reset();
 		return_camera_placement.reset();
 		for(auto self : m_generated.alive())
@@ -2052,10 +2074,17 @@ namespace openrayman::game
 			m_memory.write<std::uint32_t>(standard + 0x18, 0);
 			auto type = m_memory.u32(standard + 0x14);
 			auto flags = m_memory.u8(standard + 0x29);
-			if(type > 2 && !((type == 3 || type == 5) && !(flags & 1))) continue;
-			reset_actor(self);
-			restore(self);
-			m_memory.write<std::uint8_t>(standard + 0x29, (flags & ~5u) | 2u);
+			if(mode != 2 && type > 2 && !((type == 3 || type == 5) && !(flags & 1))) continue;
+			reset_actor(self, mode);
+			// 0x4132A0 case 2 clears removed bit 0x1, sets activable bit 0x2, then copies the
+			// saved low 3 bits from standard +0x32 into +0x29 (0x4132A0 end: param_2 == 2).
+			// Case 4 clears 0x1 and 0x4 and sets 0x2.
+			const std::uint8_t restored = (mode == 2 && m_memory.contains(standard, 0x33))
+				? std::uint8_t((flags & 0xF8u) | (m_memory.u8(standard + 0x32) & 0x07u))
+				: std::uint8_t((flags & ~5u) | 2u);
+			if(restored & 1u) remove(self, false);
+			else restore(self);
+			m_memory.write<std::uint8_t>(standard + 0x29, restored);
 			auto data = m_memory.u32(actor);
 			if(data && m_memory.contains(data, 0x103))
 			{

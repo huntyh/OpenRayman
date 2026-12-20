@@ -2304,21 +2304,65 @@ script. Our handler records a return request and asks the host to clear sound ef
 The adaptive theme continues through the return.
 The next game step consumes the return before running another frame of actors.
 
-The return path with health remaining is **0x403150 -> 0x406600**, resetting the
-world with mode **4**. **0x406620** resets standard types 0/1/2 and present types
-3/5; absent types 3/5 and other types retain their absence. Eligible actors regain
-their initial placement, brain behaviours, reset-level-4 variables, state, draw
-flags and opacity; persistent variables and custom-bit-31 health survive.
-**0x412F20 -> 0x435B70/0x435AC0** clears transient dynamics while retaining the
-block kind/contact allocation. Generated actors and movement/animation caches
-are cleared, then sector activation is rebuilt at the restored position, even when the
-checkpoint is in the same sector as the death (Learn_31 checkpoint node 25).
-The return also restarts the level clock. Before the actor reset, 0x403150 calls
-0x409D40, which starts a new timer sample for 0x5003EC and initializes the frame
-counter at 0x5003E4 to 1. 0x409DD0 advances both. OpenRayman uses its fresh-level
-tick sequence (first simulated tick at 16 ms, frame 1). We invalidate actor update
-stamps and reset transient particles and emitter deadlines so timestamps from the
-previous attempt cannot suppress updates or leave effects alive on the new clock.
+The return path is chosen by **0x403150**, which checks the main actor's
+current hit points (`standard + 0x21`):
+
+- **Mode 4 (health remaining, `0x403150 -> 0x406600`)**: checkpoint return.
+  **0x406620** resets standard types 0/1/2 and present types 3/5; absent types
+  3/5 and other types retain their absence (routed to `0x405F00`). Eligible
+  actors regain their initial placement, brain behaviours, reset-level-4
+  variables, state, draw flags and opacity; persistent variables and
+  custom-bit-31 health survive.
+- **Mode 2 (0 HP, `0x403150 -> 0x4032A0 -> 0x406470 -> 0x406310(2)`)**: full
+  level restart from the start. **0x4032A0** resets the saved player/camera
+  return transforms (`0x4447E0` on `0x50058C` and `0x5005E4`) and clears
+  `0x500FAB = 0` so temporary checkpoint placements are discarded, releases
+  generated actors (`0x40C200`), unparents children (`0x40B0E0`), restores the
+  `0x10` snapshot (`0x449E80(0x10)`), calls `0x406470 -> 0x406310(2)`, resets
+  screen objects (`0x45B940`), clears the active sector (`0x500FB0 = 0`), and
+  restarts the clock (`0x409D40`). Unlike mode 4, **0x406620** case 2 runs
+  **0x405E50(actor, 2)** on **every** placed actor type regardless of its
+  removed bit (`standard + 0x29` bit `0x1`):
+  - **3D data (`0x418340`, slot 0 at `0x49F4D8`)**: cases 2/3/4 restore draw
+    flags (`+0xE4 -> +0xE8` and `so + 0x2C`), opacity (`+0x102 -> so + 0x38`),
+    think divider (`+0xFF = 0xFF`), initial object list (`+0x10 -> +0x0C`),
+    and initial state (`+0x00`).
+  - **Standard (`0x4132A0`, slot 1)**: clears `+0x18`, restores `+0x24 = +0x2C`,
+    and restores `+0x21 = +0x30` unless custom bit 31 (`0x80000000`) is set.
+    Case 2 clears removed bit `0x1`, sets activable bit `0x2`, and at the end
+    (`mode == 1 || mode == 2`) copies the low 3 bits of `standard + 0x32`
+    (snapshotted by `0x4135A0` and already stored in SNA data) back into
+    `standard + 0x29`. Because Rayman carries custom bit 31, his `+0x21` stays
+    `0` across the reset until his initial behaviour 0 checks `!function 43`
+    and restores HP via `procedure 2`.
+  - **Brain (`0x417F40`, slot 3)**: clears `brain + 8` and calls
+    `0x466D30(mind, 2)` -> `0x466CC0` / `0x466D20` (reset intelligences) and
+    `0x466950(mind, 2)` (reset variables with reset level `>= 2`). Level-0
+    variables survive (e.g. `Ski_10` node 9's collected-Lum bit array `var42`
+    and remaining count `var43`), so a collected yellow Lum restarts in
+    behaviour 0, hits its `function 248` guard and calls `procedure 139(me)`
+    again, while a collected type-3 red Lum has no persistent flag and
+    reappears.
+
+In both modes, **0x412F20 -> 0x435B70/0x435AC0** clears transient dynamics
+while retaining the block kind/contact allocation. Generated actors and
+movement/animation caches are cleared, then sector activation is rebuilt at
+the restored position, even when the checkpoint is in the same sector as the
+death (Learn_31 checkpoint node 25). The return also restarts the level clock.
+Before the actor reset, 0x403150 calls 0x409D40, which starts a new timer
+sample for 0x5003EC and initializes the frame counter at 0x5003E4 to 1.
+0x409DD0 advances both. OpenRayman uses its fresh-level tick sequence (first
+simulated tick at 16 ms, frame 1). We invalidate actor update stamps and reset
+transient particles and emitter deadlines so timestamps from the previous
+attempt cannot suppress updates or leave effects alive on the new clock.
+
+Where this came from (mode 2 vs mode 4, 2026-12-20): own analysis of the local
+GOG `Rayman2.exe` decompilation and disassembly at `0x403150`, `0x4032A0`,
+`0x406470`, `0x406310`, `0x406600`, `0x406620`, `0x405E50`, the `0x49F4D8`
+callback table (`0x418340`, `0x4132A0`, `0x4135A0`, `0x412F20`, `0x417F40`),
+`0x466D30`, `0x466CC0` and `0x466950`, confirmed against `Ski_10` SNA
+`standard` blocks (`node 39`, `node 10`, Rayman) and synthetic + real-data
+`Ski_10` tests. No executable code was copied.
 
 Pending meta-action 0 waits survive on actors excluded from the mode-4 reset.
 The new clock must reach the old absolute deadline, so such a wait can last longer
