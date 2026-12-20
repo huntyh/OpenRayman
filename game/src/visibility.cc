@@ -67,6 +67,11 @@ namespace openrayman::game
 					}
 				}
 			memory.write<std::uint32_t>(standard + 0x24, outside ? bits | 0x800u : bits & ~0x800u);
+			// Was it moving when its own limit paused it? (interpreter::frozen_in_motion)
+			if(bits & 0x200000)
+				if(auto placement = global_placement(memory, so))
+					vm.follow_motion(vm.limit_motions, vm.frozen_by_limit, so,
+						{ placement->m[0][3], placement->m[1][3], placement->m[2][3] }, outside, (bits & 0x800u) != 0);
 			if(fade < 1) vm.distance_alpha[so] = std::max(fade, 0.0f);
 			else vm.distance_alpha.erase(so);
 		};

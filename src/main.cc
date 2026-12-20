@@ -2157,7 +2157,8 @@ namespace
 		const auto standard = actor ? a.live->u32(actor + 4) : 0;
 		// Visual improvements: actors with their own distance limit (Lums, the Globox kids) stay
 		// drawn from afar; their scripts still pause past the limit as in the game (card 245).
-		if(a.options.visual_improvements) return false;
+		// But one the far gate froze mid-move (Ski_10's piranha mid-jump) is hidden as in the game.
+		if(a.options.visual_improvements) return a.vm->frozen_in_motion(super_object);
 		return standard && (a.live->u32(standard + 0x24) & 0x200800) == 0x200800;
 	}
 

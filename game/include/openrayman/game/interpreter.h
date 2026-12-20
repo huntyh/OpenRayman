@@ -10,6 +10,7 @@
 #include <openrayman/game/screen_text.h>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -166,6 +167,38 @@ namespace openrayman::game
 		// that look from afar instead of the saved placeholder. Later steps keep the gate.
 		bool first_look = true;
 		std::set<std::uint32_t> first_look_done;
+
+		// Actors paused while they were moving (they had moved within the last half second), by their
+		// own distance limit (custom 0x200000, update_visibility) or by the far gate to the main
+		// actor (+0x29 bit 0x80, the actor update pass). Visual improvements keeps such actors drawn
+		// and animating (card 245), but one paused mid-move (Ski_10's piranha half out of the water,
+		// mid-jump) is hidden instead (user, 2026-12-20). The renderer reads frozen_in_motion().
+		struct far_motion
+		{
+			std::array<float, 3> at{};
+			std::uint32_t moved = 0; // frame number of the last move seen
+			bool seen = false;
+		};
+		std::map<std::uint32_t, far_motion> limit_motions, gate_motions;
+		std::set<std::uint32_t> frozen_by_limit, frozen_by_gate;
+		bool frozen_in_motion(std::uint32_t so) const { return frozen_by_limit.contains(so) || frozen_by_gate.contains(so); }
+		// Follows one actor's position while it runs; on the frame it gets paused, marks it frozen
+		// when it had moved in the last 30 frames.
+		void follow_motion(std::map<std::uint32_t, far_motion>& motions, std::set<std::uint32_t>& frozen,
+			std::uint32_t so, const std::array<float, 3>& at, bool paused, bool was_paused)
+		{
+			auto& seen = motions[so];
+			if(!paused)
+			{
+				if(!seen.seen || std::abs(at[0] - seen.at[0]) + std::abs(at[1] - seen.at[1]) + std::abs(at[2] - seen.at[2]) > 0.001f)
+					seen.moved = frame_number();
+				seen.at = at;
+				seen.seen = true;
+				frozen.erase(so);
+			}
+			else if(!was_paused && seen.seen && frame_number() - seen.moved < 30)
+				frozen.insert(so);
+		}
 
 		void on_condition(std::uint32_t index, condition_handler h) { m_conditions[index] = std::move(h); }
 		void on_function(std::uint32_t index, function_handler h) { m_functions[index] = std::move(h); }

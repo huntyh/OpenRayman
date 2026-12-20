@@ -704,7 +704,10 @@ namespace openrayman::game
 					for(int axis = 0; axis < 3; axis++)
 						distance += std::abs(here->m[axis][3] - main->m[axis][3]);
 					std::uint8_t flags = m.u8(standard + 0x29);
-					m.write<std::uint8_t>(standard + 0x29, float(m.u8(standard + 0x33)) <= distance ? flags | 0x80 : flags & 0x7F);
+					const bool far = float(m.u8(standard + 0x33)) <= distance;
+					m.write<std::uint8_t>(standard + 0x29, far ? flags | 0x80 : flags & 0x7F);
+					vm.follow_motion(vm.gate_motions, vm.frozen_by_gate, self,
+						{ here->m[0][3], here->m[1][3], here->m[2][3] }, far, (flags & 0x80) != 0);
 				}
 			}
 			// Our first-look step (interpreter::first_look): one step past the far gate.
