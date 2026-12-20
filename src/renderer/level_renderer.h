@@ -154,8 +154,9 @@ namespace openrayman
 		// Before load: key the near-black background of black-keyed textures no pixel of which is
 		// exactly black (Visual improvements; takes effect at the next load).
 		void set_loose_color_keys(bool enabled) { m_loose_keys = enabled; }
-		// Before load: draw the marsh levels' flat forest backdrops (fd_marais01..03) as three layers at
-		// growing depths, cut from their alpha (Visual improvements; takes effect at the next load).
+		// Before load: give the marsh levels' flat forest backdrops (fd_marais01..03) depth, as three
+		// slices of their alpha seen behind the card, and run their water on into the fog (Visual
+		// improvements; takes effect at the next load).
 		void set_layered_backdrops(bool enabled) { m_layered_backdrops = enabled; }
 		// Laser beams this frame (their two ends), lit as line lights when Visual improvements are on.
 		void set_beam_lights(std::vector<std::pair<glm::vec3, glm::vec3>> beams) { m_beams = std::move(beams); }

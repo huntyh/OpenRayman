@@ -39,13 +39,6 @@ namespace openrayman
 			return soft * 10 > pixels;
 		}
 
-		// The marsh forest backdrop layers (see layer_backdrops in load): how far in front of the card
-		// the viewpoint they line up from stands, and how much further back each layer goes. Even the
-		// nearest goes past where the water ends behind the card (user, 2026-12-21).
-		constexpr float backdrop_view = 40.0f;
-		constexpr float backdrop_behind[3] = { 30.0f, 60.0f, 110.0f };
-		constexpr float backdrop_scale(int layer) { return 1.0f + backdrop_behind[layer] / backdrop_view; }
-
 		struct vertex
 		{
 			glm::vec3 position;
@@ -627,6 +620,7 @@ namespace openrayman
 			bool, std::array<float, 2>, std::size_t>, std::vector<vertex>>;
 		// Static geometry is lit once here, by the lights its sector lists for scenery; meshes placed
 		// per frame (`lit` empty) are lit as they're drawn.
+		bool marsh_backdrops = false; // a marsh forest backdrop (code 9) is in this level
 		auto add = [&](const geometric_object& object, const affine& world, by_texture& triangles, std::vector<sprite_instance>& sprites,
 			std::span<const light* const> lit, bool element_order = false) {
 			stats.meshes++;
@@ -702,6 +696,8 @@ namespace openrayman
 					// 9: the marsh levels' flat forest backdrops (Ski_10/60, Chase_10/22), three stacked
 					// panels per card, white with the picture in alpha; drawn in depth layers (m_layered_backdrops).
 					: m_layered_backdrops && star_name->starts_with("textures_background\\fd_marais0") ? 9 : 0;
+				if(well == 9)
+					marsh_backdrops = true;
 				gpu_texture texture{ m_white, blend::none };
 				int animation = -1;
 				std::array<float, 2> scroll{};
@@ -841,76 +837,6 @@ namespace openrayman
 			}
 		};
 
-		// Ours (Visual improvements, user 2026-12-21): a marsh forest backdrop (code 9) is a flat picture
-		// pasted in front of the end of the water, with no depth. Each card becomes three copies, each
-		// scaled up around a viewpoint in front of it so all three still line up into the original
-		// picture from there, but sit 30, 60 and 110 units further back: elsewhere they slide against
-		// each other like a near and a far forest. The shader gives each copy one slice of the alpha
-		// (codes 9..11: the dark tree masses nearest, the bright sunlit core furthest); stacked, the
-		// slices add up to the original alpha. Their light stays what the card got where it stood.
-		glm::vec3 level_centre(0.0f);
-		{
-			glm::dvec3 sum(0.0);
-			std::size_t count = 0;
-			for(const placed_geometry& placed : geometry)
-				if(placed.visible && placed.object.bounding_centre)
-				{
-					const vec3 c = placed.world.apply(*placed.object.bounding_centre);
-					sum += glm::dvec3(c[0], c[1], c[2]);
-					count++;
-				}
-			if(count) level_centre = glm::vec3(sum / double(count));
-		}
-		bool marsh_backdrops = false;
-		auto layer_backdrops = [&](by_texture& own) {
-			std::vector<std::pair<by_texture::key_type, std::vector<vertex>>> panels;
-			for(auto it = own.begin(); it != own.end();)
-				if(std::get<6>(it->first) == 9) { panels.emplace_back(it->first, std::move(it->second)); it = own.erase(it); }
-				else ++it;
-			if(panels.empty())
-				return;
-			marsh_backdrops = true;
-			glm::vec3 lo(1e30f), hi(-1e30f), facing(0.0f);
-			for(const auto& [key, list] : panels)
-				for(const vertex& v : list)
-					lo = glm::min(lo, v.position), hi = glm::max(hi, v.position), facing += v.normal;
-			const glm::vec3 centre = (lo + hi) * 0.5f;
-			glm::vec3 inward(facing.x, facing.y, 0.0f);
-			const glm::vec3 to_level(level_centre.x - centre.x, level_centre.y - centre.y, 0.0f);
-			if(glm::dot(inward, inward) < 1e-8f) inward = to_level;
-			if(glm::dot(inward, to_level) < 0) inward = -inward; // the side the level is on
-			if(glm::dot(inward, inward) < 1e-8f)
-			{
-				for(auto& [key, list] : panels) { auto k = key; std::get<6>(k) = 0; own[k] = std::move(list); }
-				return;
-			}
-			inward = glm::normalize(inward);
-			const glm::vec3 eye = glm::vec3(centre.x, centre.y, lo.z + 5.0f) + inward * backdrop_view;
-			for(const auto& [key, list] : panels)
-				for(int layer = 0; layer < 3; layer++)
-				{
-					auto k = key;
-					std::get<6>(k) = 9 + layer;
-					std::get<7>(k) = false; // a near layer must not hide the ones behind it
-					const float scale = backdrop_scale(layer);
-					auto& out = own[k];
-					// Across, each layer grows to fill the same view; upward only by the square root of that,
-					// from the card's foot: grown fully about the viewpoint, the far ones filled the whole
-					// sky seen from below (user, 2026-12-21). The far woods end lower, as far woods do.
-					const float upward = std::sqrt(scale);
-					auto place = [&](glm::vec3 p) {
-						const glm::vec2 across = glm::vec2(eye) + (glm::vec2(p) - glm::vec2(eye)) * scale;
-						return glm::vec3(across, lo.z + (p.z - lo.z) * upward);
-					};
-					for(vertex v : list)
-					{
-						v.position = place(v.position);
-						if(v.cull.w > 0.5f) v.cull = glm::vec4(place(glm::vec3(v.cull)), v.cull.w);
-						out.push_back(v);
-					}
-				}
-		};
-
 		std::map<std::size_t, by_texture> level_triangles; // by sector
 		std::vector<std::size_t> cards;
 		for(std::size_t g = 0; g < geometry.size(); g++)
@@ -934,7 +860,6 @@ namespace openrayman
 			// back to front (a leaf in front of the waterfall must go over it, not under).
 			by_texture own;
 			add(placed.object, placed.world, own, m_sprites, lit);
-			layer_backdrops(own);
 			for(auto& [key, list] : own)
 			{
 				const std::size_t sector = g < sectors.size() && sectors[g] ? *sectors[g] : no_sector;
@@ -1765,18 +1690,9 @@ namespace openrayman
 					m_device.set_level_well({2.0f, 0.0f, 0.0f, 0.0f});
 					m_device.set_level_lake({1.0f, float(std::fmod(m_time, 6283.1853))});
 				}
-				else if(b.well >= 9 && b.well <= 11)
-				{
-					// A marsh backdrop layer's slice of the alpha (shader): near layer the faint tree masses,
-					// far layer the bright core.
-					constexpr float cuts[4] = { 0.0f, 0.35f, 0.7f, 1.0f };
-					const int layer = b.well - 9;
-					m_device.set_level_well({9.0f, cuts[layer], cuts[layer + 1], 0.0f});
-					// Fogged as if it still stood where the card did: the fog hides the water's end, not
-					// the woods behind it (user, 2026-12-21). Restored after the draw.
-					const float scale = backdrop_scale(layer);
-					m_device.set_level_fog({current_fog.x * scale, current_fog.y * scale, current_fog.z, current_fog.w});
-				}
+				else if(b.well == 9)
+					// A marsh forest backdrop: its alpha in three slices seen at these depths behind the card (shader).
+					m_device.set_level_well({9.0f, 8.0f, 25.0f, 60.0f});
 				else if(m_soft_beams && b.well == 7)
 					m_device.set_level_well({7.0f, 0.0f, 0.0f, 0.0f}); // the lasers' floor glow fades out (shader)
 				else if(m_lanterns_glow && b.well == 6)
@@ -1822,8 +1738,6 @@ namespace openrayman
 				if(angular_sky) m_device.set_level_angular_sky(0.0f);
 				m_device.set_level_swirl({0, 0});
 				depth_write = mode == blend::none || cores;
-				if(b.well >= 9 && b.well <= 11)
-					m_device.set_level_fog(current_fog);
 				m_device.set_level_well({0, 0, 0, 0});
 				m_device.set_level_falls({0, 0, 0, 0}); m_device.set_level_falls_second({0, 0, 0, 0});
 				if(flash_near)

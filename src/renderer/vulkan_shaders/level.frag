@@ -179,6 +179,7 @@ void main()
 	// follows the mip level in use (rounded up, as trilinear filtering blends two levels).
 	vec2 uv = v_uv;
 	vec2 uv_dx = dFdx(v_uv), uv_dy = dFdy(v_uv);
+	vec3 world_dx = dFdx(v_world_position), world_dy = dFdy(v_world_position);
 	// 2: nothing outside the bounds shows (the shadow blob), instead of clamping to its edge
 	// texels, which stretched the blob's middle row and column out along the actor's axes.
 	if(u_edge_clamp > 1.5 && (any(lessThan(v_uv, v_uv_bounds.xy)) || any(greaterThan(v_uv, v_uv_bounds.zw))))
@@ -291,10 +292,37 @@ void main()
 		discard;
 	if(u_well.x > 8.5 && u_well.x < 9.5)
 	{
-		// Ours (docs/IMPROVEMENTS.md): one depth layer of a marsh forest backdrop keeps its slice
-		// u_well.y..z of the alpha; stacked, 1 - (1 - a1) / (1 - a0) per slice gives back the whole.
-		float a0 = min(texel.a, u_well.y), a1 = min(texel.a, u_well.z);
-		texel.a = a0 < 0.999 ? 1.0 - (1.0 - a1) / (1.0 - a0) : 0.0;
+		// Ours (docs/IMPROVEMENTS.md): a marsh forest backdrop, white with the picture in its alpha, seen
+		// as three slices of that alpha lying 8, 25 and 60 units (u_well.yzw) behind the card: the faint
+		// tree masses nearest, the bright sunlit core furthest. Each slice is looked up where the view ray
+		// meets its depth, sideways only (the card's panels are stacked, so up and down would cross into
+		// the next panel's texture). The card's surface directions come from the screen derivatives.
+		vec3 across = cross(world_dx, world_dy);
+		float area = dot(across, across);
+		if(area > 1e-12)
+		{
+			vec3 grad_u = (uv_dx.x * cross(world_dy, across) + uv_dy.x * cross(across, world_dx)) / area;
+			vec3 grad_v = (uv_dx.y * cross(world_dy, across) + uv_dy.y * cross(across, world_dx)) / area;
+			vec3 facing = across * inversesqrt(area);
+			vec3 ray = normalize(v_world_position - u_camera);
+			if(dot(facing, ray) > 0.0) facing = -facing;
+			vec3 side = cross(vec3(0.0, 0.0, 1.0), facing);
+			side = dot(side, side) > 1e-6 ? normalize(side) : vec3(0.0);
+			float steep = max(-dot(ray, facing), 0.5);
+			float cuts[4] = float[4](0.0, 0.35, 0.7, 1.0);
+			float depths[3] = float[3](u_well.y, u_well.z, u_well.w);
+			float clear = 1.0;
+			for(int k = 0; k < 3; k++)
+			{
+				vec3 shift = side * dot(ray * (depths[k] / steep), side);
+				vec2 at = uv + vec2(dot(grad_u, shift), dot(grad_v, shift));
+				float a = any(lessThan(at, v_uv_bounds.xy)) || any(greaterThan(at, v_uv_bounds.zw))
+					? 0.0 : textureGrad(u_texture, at, uv_dx, uv_dy).a;
+				float a0 = min(a, cuts[k]), a1 = min(a, cuts[k + 1]);
+				clear *= a0 < 0.999 ? (1.0 - a1) / (1.0 - a0) : 1.0;
+			}
+			texel.a = 1.0 - clear;
+		}
 	}
 	float alpha = texel.a * (u_light_alpha > 0.5 ? v_light.a : 1.0) * u_part_alpha;
 	if(u_alpha_to_coverage == 0 && alpha < u_alpha_cut)
