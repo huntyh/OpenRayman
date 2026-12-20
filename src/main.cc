@@ -412,12 +412,15 @@ namespace
 		std::optional<std::array<std::uint8_t, 4>> carried_entry;
 		openrayman::save_registry registry;
 		std::optional<std::vector<std::byte>> carried_general;
-		// The world controller (Fix actor 2) and its chapter cage counters, vars 4 (total) and 5
-		// (freed). In the exe they live in Fix's memory, which stays loaded from level to level, so
-		// what the Hall's door wrote on departure is still there in the chapter's next levels. They
-		// are not in General.sav, and ours reloads Fix with every level: carry them across.
+		// The world controller (Fix actor 2) and its chapter counters: cages, vars 4 (total) and 5
+		// (freed), and Lums, vars 44 (total) and 43 (still to find). In the exe they live in Fix's
+		// memory, which stays loaded from level to level, so what the Hall's door or the last level
+		// wrote is still there in the next levels and on the score screen (Raycap draws 44 - 43 of
+		// 44; Fix's own values are 40 and -1, which showed as "41/40", #246). They are not in
+		// General.sav, and ours reloads Fix with every level: carry them across.
 		std::uint32_t world_controller = 0;
-		std::optional<std::pair<std::int32_t, std::int32_t>> carried_cages;
+		static constexpr std::array<std::uint32_t, 4> carried_counter_variables{ 4, 5, 43, 44 };
+		std::optional<std::array<std::int32_t, 4>> carried_cages;
 		// What the Menu level started from (Fix's own state) and which story bits it only inherited
 		// from the game it was reached from: New Game drops those (a fresh game after Abandon).
 		std::optional<std::vector<std::byte>> menu_boot_general;
@@ -1381,7 +1384,11 @@ namespace
 		// Not into the Menu (Abandon), so they can't come back with a save it loads.
 		const bool to_menu = std::ranges::equal(*found, std::string_view("Menu"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
 		if(a.world_controller && !starting_new_game && !to_menu)
-			a.carried_cages = std::pair{ a.vm->get_variable(a.world_controller, 4).as_int(), a.vm->get_variable(a.world_controller, 5).as_int() };
+		{
+			a.carried_cages.emplace();
+			for(std::size_t i = 0; i < a.carried_counter_variables.size(); i++)
+				(*a.carried_cages)[i] = a.vm->get_variable(a.world_controller, a.carried_counter_variables[i]).as_int();
+		}
 		if(starting_new_game)
 		{
 			// A new game starts from Fix's own state even when the menu was reached from a game
@@ -3485,8 +3492,8 @@ namespace
 			a.world_controller = header.fix_actors.size() >= 3 ? a.vm->super_object_of(header.fix_actors[2].address()) : 0;
 			if(a.carried_cages && a.world_controller)
 			{
-				a.vm->set_variable(a.world_controller, 4, openrayman::game::value::integer(a.carried_cages->first));
-				a.vm->set_variable(a.world_controller, 5, openrayman::game::value::integer(a.carried_cages->second));
+				for(std::size_t i = 0; i < a.carried_counter_variables.size(); i++)
+					a.vm->set_variable(a.world_controller, a.carried_counter_variables[i], openrayman::game::value::integer((*a.carried_cages)[i]));
 			}
 			a.carried_cages.reset();
 			openrayman::game::initialize_level_cage_counter(*a.vm, header, levels[index]);
