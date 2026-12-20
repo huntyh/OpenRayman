@@ -509,6 +509,12 @@ def light_list(m, first, count):
 	return out
 
 
+def light_list_one(m, light):
+	# One light, as light_list prints it, plus where it is and how far it reaches.
+	colour = m.f32s(light + 0x94, 3)
+	return [f"{light:X} type {m.u32(light + 8)} on {m.u8(light)} send {m.u8(light + 0xA4)} targets {m.u8(light + 0xA5)} colour {fmt(colour)} far {m.f32s(light + 0xC, 1)[0]:.3f} near {m.f32s(light + 0x10, 1)[0]:.3f}"]
+
+
 def watch_sector_lights(m, point, radius, say):
 	# Card 244: for every dynamic-world actor within `radius` of `point`, the sector the exe files it
 	# under (actor +0x20 -> first word, kept by 0x4128D0) with that sector's box, its static light list
@@ -535,6 +541,14 @@ def watch_sector_lights(m, point, radius, say):
 						lines.append("  static " + line)
 					for line in light_list(m, m.u32(data + 0x18), m.u32(data + 0x20)):
 						lines.append("  dynamic " + line)
+				# The actor's own light, pushed for it and its child super objects while they are drawn
+				# (0x45C450 / 0x45C360 -> 0x416DB0: actor +0x1C holder, +0 on, +0x2C light).
+				holder = m.u32(actor + 0x1C) if actor else 0
+				if holder:
+					own = m.u32(holder + 0x2C)
+					lines.append(f"  own holder {holder:X} on {m.u8(holder)} light {own:X} bytes {m.u32(holder):08X} {m.u32(holder + 0x38):08X} {m.u32(holder + 0x3C):08X}")
+					if own and m.u8(holder):
+						lines.extend("  own " + line for line in light_list_one(m, own))
 				text = "\n".join(lines)
 				if last.get(so) != text:
 					last[so] = text
