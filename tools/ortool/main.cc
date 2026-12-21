@@ -2480,6 +2480,19 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 				std::cout << std::format("tick {:>4}: contacts at {:.4f} {:.4f} {:.4f}, word 0x{:X}, support 0x{:X}\n", f,
 					p->m[0][3], p->m[1][3], p->m[2][3], report ? memory.u32(report + 4) : 0,
 					base && memory.contains(base + 0x284, 4) ? memory.u32(base + 0x284) : 0);
+			// Every slot with a contact: its normal (+0xC), point (+0x18) and surface flags (material +0xC -> +2).
+			if(report && memory.u32(report + 4))
+				for(std::uint32_t slot = 0; slot < 6; slot++)
+				{
+					const std::uint32_t at = report + 8 + slot * 0x28;
+					if(!memory.contains(at, 0x28)) break;
+					const std::uint32_t material = memory.u32(at + 0x20);
+					if(!material || material == 0xCDCDCDCD) continue;
+					const std::uint32_t collide = memory.contains(material + 0xC, 4) ? memory.u32(material + 0xC) : 0;
+					const std::uint32_t flags = collide && collide != 0xFFFFFFFF && memory.contains(collide + 2, 2) ? memory.read<std::uint16_t>(collide + 2) : 0;
+					std::cout << std::format("tick {:>4}:   slot {} normal {:.3f} {:.3f} {:.3f} point {:.2f} {:.2f} {:.2f} surface 0x{:X}\n", f, slot,
+						memory.f32(at + 4), memory.f32(at + 8), memory.f32(at + 0xC), memory.f32(at + 0x10), memory.f32(at + 0x14), memory.f32(at + 0x18), flags);
+				}
 			}
 			// ORTOOL_DYNAMICS=n: every n ticks, the traced actor's dynamics flags, end flags, proposed
 			// speed (+0x30), speed (+0x3C), gravity (+0x10) and contact coefficient (+0x174).
