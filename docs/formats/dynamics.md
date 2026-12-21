@@ -212,6 +212,13 @@ exceeds 100 degrees, and holding Up turns him into the corner wall and back out
 into the cell. OpenRayman now records whether `sweep_sphere` hit an edge/vertex
 and publishes `end_flags & 0x40` and `+0x1FC..+0x204` from `lip_contact`.
 
+The swept path decides this flag too (own analysis, 2026-12-21): `0x439660` gathers the contacts
+(`0x43EEC0`) and, when there are any, calls `0x43FF20` before resolving the move. That clears 0x40
+first and sets it again only if the first contact facing up past the floor threshold is an edge or
+vertex (types 7/8) tilted that far. A pass that touches nothing leaves the flag as it was. In
+Jail_20 Rayman gets 0x40 slipping off the chute's lip and lands on a face; until our swept path
+cleared it there, macro 28 never let the fall land and the slide never started.
+
 **Where this came from:** own inspection of the installed GOG Rayman2.exe, the local
 Ghidra decompilation, OpenRayman's collision geometry and the user's recording.
 `0x499A80` transforms the selected kind-1 sphere centres at both ends of the move and
@@ -828,9 +835,14 @@ implements `0x437E60`'s single-pass resolution:
   `speed = slide / dt` (`0x436A30`), plus swim water ceiling clamp (`end_flags & 0x100000`,
   `0x438DB1`).
 - Full 6-slot `0x43F510`/`0x43F940` publication including `base +0x174`, `+0x1C0`, `+0x1CC`,
-  `end_flags & 0x20000`, and mobile-actor slot 3 (`0x10000`, gated on receiving actors with
-  dynamics `actor + 8 != 0` or mobile class `standard + 0x28 != 0`, matching `0x43F510` /
-  `0x43F470`).
+  `end_flags & 0x20000`, and actor slot 3 (`0x10000`) for any surface of another actor's physical
+  parts, moving or not (2026-12-21, card 242; earlier gated on the touched actor having dynamics,
+  a misreading): the gatherer `0x494610` sweeps actors through `0x494420` and scenery through
+  `0x4948A0`, which give `0x4990F0` source 1 and 0; `0x494290` makes that record type 2 or 1 (|4
+  for its bit 1), and `0x43F510` takes type 2 (or type & 9 == 9) as an actor contact. `0x43F470`
+  then mirrors the contact into the touched actor's own report (word 0x80) only when its dynamics
+  +0xC has 0x4000; we don't do that mirror yet. Own reading of the decompilation, lead from an
+  office-Qwen helper (H:\r2export\pi\ski60_ramps\NOTES.md).
 
 Where this came from: own read-only reading of the local Ghidra decompilation of `Rayman2.exe`
 (`0x431AD0`, `0x431960`, `0x439660`, `0x437E60`, `0x4360B0`, `0x436130`, `0x43FA40`, `0x43F510`,
