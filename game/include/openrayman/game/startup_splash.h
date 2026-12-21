@@ -16,7 +16,6 @@ namespace openrayman::game
 		static constexpr float fade_in_seconds = 0.25f;
 		static constexpr float hold_seconds = 1.75f;
 		static constexpr float fade_out_seconds = 0.25f;
-		static constexpr float total_seconds = fade_in_seconds + hold_seconds + fade_out_seconds;
 
 		phase at = phase::none;
 		float time = 0.0f;

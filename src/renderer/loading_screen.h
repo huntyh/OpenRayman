@@ -45,7 +45,6 @@ namespace openrayman
 		vertex_layout_handle m_vao;
 		vertex_buffer_handle m_vbo;
 		texture_handle m_white;
-		int m_width = 1, m_height = 1;
 		std::map<std::string, texture_handle> m_textures;
 		// Where a picture's art is (pixels, x0 y0 x1 y1, of its width and height): most pictures
 		// hold a wide band with black above and below inside their 640x480.

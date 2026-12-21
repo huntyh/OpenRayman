@@ -96,9 +96,6 @@ namespace openrayman::submission
 	};
 	inline void Uniform1f(GLint at, GLfloat x) { std::array data{x}; if(!active || active->uniform(at, data.data(), sizeof(data))) glUniform1f(at, x); }
 	inline void Uniform1i(GLint at, GLint x) { std::array data{x}; if(!active || active->uniform(at, data.data(), sizeof(data))) glUniform1i(at, x); }
-	inline void Uniform2f(GLint at, GLfloat x, GLfloat y) { std::array data{x,y}; if(!active || active->uniform(at, data.data(), sizeof(data))) glUniform2f(at, x, y); }
-	inline void Uniform3f(GLint at, GLfloat x, GLfloat y, GLfloat z) { std::array data{x,y,z}; if(!active || active->uniform(at, data.data(), sizeof(data))) glUniform3f(at, x, y, z); }
-	inline void Uniform4f(GLint at, GLfloat x, GLfloat y, GLfloat z, GLfloat w) { std::array data{x,y,z,w}; if(!active || active->uniform(at, data.data(), sizeof(data))) glUniform4f(at, x, y, z, w); }
 	inline void Uniform1iv(GLint at, GLsizei count, const GLint* data) {  if(!active || active->uniform(at, data, sizeof(GLint) * count * 1)) glUniform1iv(at, count, data); }
 	inline void Uniform2fv(GLint at, GLsizei count, const GLfloat* data) {  if(!active || active->uniform(at, data, sizeof(GLfloat) * count * 2)) glUniform2fv(at, count, data); }
 	inline void Uniform3fv(GLint at, GLsizei count, const GLfloat* data) {  if(!active || active->uniform(at, data, sizeof(GLfloat) * count * 3)) glUniform3fv(at, count, data); }

@@ -67,14 +67,12 @@ namespace openrayman::game
 
 		// Ours: while set, action `index` is also down whenever this pad button is, on top of what
 		// its own expression tests (the controller's A turning dialogue pages, action 21, while the
-		// data only names B). Takes effect at the next step(); clear_extra_buttons() drops them all.
+		// data only names B). Takes effect at the next step().
 		void set_extra_button(std::size_t index, std::size_t pad, std::size_t button, bool on);
-		void clear_extra_buttons() { m_extra.clear(); }
 
 		// Ours: while set, action `index` is also down whenever this keyboard scan code is down
 		// (e.g. E -> End for actions 19/120 on keyboards without a dedicated End key).
 		void set_extra_key(std::size_t index, std::uint8_t scan_code, bool on);
-		void clear_extra_keys() { m_extra_keys.clear(); }
 
 	private:
 		bool evaluate(std::uint32_t& at, std::uint32_t end);

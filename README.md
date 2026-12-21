@@ -123,11 +123,11 @@ scripts in another behaviour, e.g. `--behaviour 4:1` for The Woods of Light's fl
 Gameplay (The Woods of Light first):
 
 ```
-openrayman --game "<Rayman 2 folder>" --level Learn_10 [--start new|portal|intro] [--save 1|2|3] [--story-bits 1095,1143]
+openrayman --game "<Rayman 2 folder>" --level Learn_10 [--start new|portal|intro] [--save <1..999>] [--story-bits 1095,1143]
             [--keys <name:from-to,...>] [--camera x,y,z,yaw,pitch]
 ```
 
-`--save 1` (or 2/3) restores an OpenRayman slot at level load and takes precedence over `--start`.
+`--save 1` (up to 999) restores an OpenRayman slot at level load and takes precedence over `--start`.
 On Windows, slots live in `%APPDATA%\OpenRayman\OpenRayman\SaveGame`. Place `portable.txt` next to the executable to use its `SaveGame` folder, or set `OPENRAYMAN_SAVE_DIR` to choose a save root. `ortool mksave Learn_10 1` creates a mock slot (set `OPENRAYMAN_GAME_DIR` first). The game installation's saves are never used by default.
 
 Without `--save`, Learn_10 defaults to a first visit, including Rayman's opening scene and the
@@ -142,7 +142,8 @@ diagnostic). `--loading-screens off` cuts straight between levels instead of sho
 picture. `--autosave on|off` sets autosave for the `--save` slot (or slot 1). For reproducible
 captures, `--place x,y,z,yaw[@seconds]` puts Rayman at a spot at load or at that time,
 `--entry <level>,<reason>` passes procedure 343's arrival bytes, and `--window-size <w>x<h>` sets
-the window size at start.
+the window size at start. `--renderer gl|vulkan` picks the renderer, `--antialiasing 0|2|4|8` the
+number of samples, and `--texture <n>` opens the texture browser at that texture.
 
 On first start without `--game`, a folder picker asks for your Rayman 2 folder and remembers it.
 It opens the main menu, as the game does, or the level given with `--level`. A `--save` without

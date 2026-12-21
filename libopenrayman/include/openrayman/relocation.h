@@ -51,8 +51,6 @@ namespace openrayman
 		// Opens the file and decodes its header. Throws format_error if it doesn't look right.
 		explicit levels_dat(const std::filesystem::path& path);
 
-		std::uint32_t level_count() const { return m_level_count; }
-
 		// Reads the table of one type for a level, by its index in the Game.dsb level list.
 		relocation_table read(std::uint32_t level, relocation_type type) const;
 
