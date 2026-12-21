@@ -976,7 +976,7 @@ namespace openrayman
 					const glm::vec3 centre = (lo + hi) * 0.5f, side = glm::normalize(right);
 					m_marsh_cards.push_back({ one.front(), centre, side, glm::normalize(down),
 						one.front().texture == marsh_layers(archives, true).id ? 0.7f : 0.55f,
-						marsh::usual_sight(m_marsh_path, { centre.x, centre.y, centre.z }, { side.x, side.y, side.z }) });
+						marsh::usual_side(m_marsh_path, { centre.x, centre.y, centre.z }, { side.x, side.y, side.z }) });
 				}
 				it = own.erase(it);
 			}
@@ -2025,7 +2025,7 @@ namespace openrayman
 		// camera moves round it: by the sine of the angle it is seen at, so the slide has an end. Up
 		// and down it is a third of that; the ride looks up at every card.
 		// Where the marsh ends in the open they also shift along their own width with a camera that moves
-		// sideways and grow a little slower when approached, as if they stood further off (marsh_paths.h).
+		// sideways, as if they stood further off (marsh_paths.h).
 		const bool marsh_far = !m_marsh_path.empty(), marsh_shown = !m_marsh_cards.empty() && !m_world_hidden;
 		auto draw_marsh = [&] {
 			m_device.set_level_lighting(m_lighting ? level_lighting::scenery : level_lighting::stand_in);
@@ -2034,14 +2034,12 @@ namespace openrayman
 				marsh_foot = card.foot;
 				const glm::vec3& c = card.centre;
 				const glm::vec3& r = card.right;
-				glm::vec3 shift = marsh_far ? r * marsh::side_shift({ c.x, c.y, c.z }, { r.x, r.y, r.z }, card.usual.side, { eye.x, eye.y, eye.z }) : glm::vec3(0.0f);
+				const glm::vec3 shift = marsh_far ? r * marsh::side_shift({ c.x, c.y, c.z }, { r.x, r.y, r.z }, card.usual_side, { eye.x, eye.y, eye.z }) : glm::vec3(0.0f);
+				set_model(glm::translate(identity, shift));
 				const glm::vec3 to = card.centre + shift - eye;
 				const float distance = glm::length(to);
 				if(distance < 1e-3f)
 					continue;
-				if(marsh_far)
-					shift += to / distance * marsh::push_back(distance, card.usual.distance);
-				set_model(glm::translate(identity, shift));
 				marsh_slide = glm::vec2(0.3f * glm::dot(to, card.right), 0.1f * glm::dot(to, card.down)) / distance;
 				set_blend(card.b.mode);
 				draw_batches(std::span(&card.b, 1), card.b.mode);

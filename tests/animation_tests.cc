@@ -661,21 +661,14 @@ TEST_CASE("marsh backdrops shift with a camera moving sideways, not with one hea
 	std::vector<point> path;
 	for(int i = -10; i <= 10; i++) path.push_back({ float(i * 30), 0, 0 });
 	const point centre{ 0, 120, 0 }, right{ 1, 0, 0 };
-	const marsh::sight sight = marsh::usual_sight(path, centre, right);
-	const float usual = sight.side;
-	CHECK(sight.distance >= 120.0f);
-	CHECK(sight.distance < 200.0f);
+	const float usual = marsh::usual_side(path, centre, right);
 	CHECK(std::abs(usual) < 0.001f); // the path passes it evenly
 	const auto shift = [&](const point& eye) { return marsh::side_shift(centre, right, usual, eye); };
 	CHECK(std::abs(shift({ 0, 0, 0 })) < 0.05f);
 	CHECK(shift({ 40, 0, 0 }) > 5.0f); // the same way as the camera
 	CHECK(shift({ -40, 0, 0 }) == doctest::Approx(-shift({ 40, 0, 0 })));
 	CHECK(shift({ 80, -40, 0 }) == doctest::Approx(shift({ 60, 0, 0 }))); // straight for it: it stays put
-	for(int x = -400; x <= 400; x += 20) CHECK(std::abs(shift({ float(x), 0, 0 })) <= 30.0f);
-	CHECK(marsh::push_back(150, 150) == 0.0f);
-	CHECK(marsh::push_back(110, 150) == doctest::Approx(10.0f)); // 40 nearer looks 30 nearer
-	for(int d = 1; d < 400; d++) CHECK(d + 1 + marsh::push_back(float(d + 1), 150) > d + marsh::push_back(float(d), 150)); // always grows
-	CHECK(marsh::push_back(100, 0) == 0.0f);
+	for(int x = -400; x <= 400; x += 20) CHECK(std::abs(shift({ float(x), 0, 0 })) <= 25.0f);
 	for(const char* level : { "Ski_10", "Ski_60" }) CHECK(marsh::camera_path(level).size() > 10);
 	CHECK(marsh::camera_path("Chase_22").empty()); // walls stand behind its pictures: they stay put
 }

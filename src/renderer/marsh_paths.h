@@ -55,39 +55,27 @@ namespace openrayman
 			return { distance > 1e-3f ? along / distance : 0.0f, distance };
 		}
 
-		// The angle (as its sine) and distance the path sees a picture at, the nearer stretches counting more.
-		inline sight usual_sight(std::span<const point> path, const point& centre, const point& right)
+		// The angle (as its sine) the path sees a picture at, the nearer stretches counting more.
+		inline float usual_side(std::span<const point> path, const point& centre, const point& right)
 		{
-			float side = 0, distance = 0, total = 0;
+			float sum = 0, total = 0;
 			for(const point& p : path)
 				if(const sight s = seen(centre, right, p); s.distance < 300.0f)
 				{
 					const float weight = 1.0f / (std::max(s.distance, 40.0f) * std::max(s.distance, 40.0f));
-					side += s.side * weight;
-					distance += s.distance * weight;
+					sum += s.side * weight;
 					total += weight;
 				}
-			return total > 0 ? sight{ side / total, distance / total } : sight{ 0.0f, 0.0f };
+			return total > 0 ? sum / total : 0.0f;
 		}
 
 		// How far a picture shifts along its `right` for a camera at `eye`: along with a camera that
 		// moves sideways, so it seems further off. Only the angle counts, so heading straight for it
-		// leaves it in place; never more than 30 units, less close by.
+		// leaves it in place and it grows as it should; never more than 25 units, less close by.
 		inline float side_shift(const point& centre, const point& right, float usual, const point& eye)
 		{
 			const sight s = seen(centre, right, eye);
-			return std::min(30.0f, s.distance * 0.25f) * (usual - s.side);
-		}
-
-		// How much further along the line of sight a picture at `distance` stands, so that it grows at
-		// three quarters of the usual rate when approached. At its usual distance it isn't moved; never
-		// more than 25 units, less close by.
-		inline float push_back(float distance, float usual)
-		{
-			if(usual <= 0)
-				return 0.0f;
-			const float most = std::min(25.0f, distance * 0.5f);
-			return std::clamp(0.25f * (usual - distance), -most, most);
+			return std::min(25.0f, s.distance * 0.25f) * (usual - s.side);
 		}
 	}
 }
