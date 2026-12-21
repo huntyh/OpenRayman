@@ -972,8 +972,12 @@ namespace openrayman
 				append(by_texture{ { it->first, list } }, one);
 				one.front().sector = g < sectors.size() && sectors[g] ? *sectors[g] : no_sector;
 				if(glm::dot(right, right) > 1e-8f && glm::dot(down, down) > 1e-8f)
-					m_marsh_cards.push_back({ one.front(), (lo + hi) * 0.5f, glm::normalize(right), glm::normalize(down),
-						one.front().texture == marsh_layers(archives, true).id ? 0.7f : 0.55f });
+				{
+					const glm::vec3 centre = (lo + hi) * 0.5f, side = glm::normalize(right);
+					m_marsh_cards.push_back({ one.front(), centre, side, glm::normalize(down),
+						one.front().texture == marsh_layers(archives, true).id ? 0.7f : 0.55f,
+						marsh::usual_side(m_marsh_path, { centre.x, centre.y, centre.z }, { side.x, side.y, side.z }) });
+				}
 				it = own.erase(it);
 			}
 			for(auto& [key, list] : own)
@@ -2020,12 +2024,18 @@ namespace openrayman
 		// of dark leaves, with the far trees and the glow behind it (marsh_layers.h) sliding as the
 		// camera moves round it: by the sine of the angle it is seen at, so the slide has an end. Up
 		// and down it is a third of that; the ride looks up at every card.
-		auto draw_marsh = [&](const glm::vec3& shift) {
+		// Where the marsh ends in the open they also shift along their own width with a camera that moves
+		// sideways, as if they stood further off (marsh_paths.h).
+		const bool marsh_far = !m_marsh_path.empty(), marsh_shown = !m_marsh_cards.empty() && !m_world_hidden;
+		auto draw_marsh = [&] {
 			m_device.set_level_lighting(m_lighting ? level_lighting::scenery : level_lighting::stand_in);
-			set_model(glm::translate(identity, shift));
 			for(const marsh_card& card : m_marsh_cards)
 			{
 				marsh_foot = card.foot;
+				const glm::vec3& c = card.centre;
+				const glm::vec3& r = card.right;
+				const glm::vec3 shift = marsh_far ? r * marsh::side_shift({ c.x, c.y, c.z }, { r.x, r.y, r.z }, card.usual_side, { eye.x, eye.y, eye.z }) : glm::vec3(0.0f);
+				set_model(glm::translate(identity, shift));
 				const glm::vec3 to = card.centre + shift - eye;
 				const float distance = glm::length(to);
 				if(distance < 1e-3f)
@@ -2037,16 +2047,12 @@ namespace openrayman
 			set_model(identity);
 		};
 		// Where the marsh ends in the open they are far scenery behind everything: drawn first, then the
-		// depth is cleared and the world, water and trees included, draws over them. Away from the
-		// level's own camera path they go along with the camera most of the way, as if they stood three
-		// times as far off (marsh_paths.h); on it they stand where the level has them. The other levels
-		// have walls behind theirs: those are drawn in their place, after the solid surfaces.
-		const bool marsh_far = !m_marsh_path.empty(), marsh_shown = !m_marsh_cards.empty() && !m_world_hidden;
+		// depth is cleared and the world, water and trees included, draws over them. The other
+		// levels have walls behind theirs: those are drawn in their place, after the solid surfaces.
 		if(marsh_shown && marsh_far)
 		{
 			submission::stage(submission::pass::sky);
-			const auto along = marsh::follow(m_marsh_path, { eye.x, eye.y, eye.z });
-			draw_marsh({ along[0], along[1], along[2] });
+			draw_marsh();
 			clear_depth();
 		}
 
@@ -2076,7 +2082,7 @@ namespace openrayman
 		if(marsh_shown && !marsh_far)
 		{
 			use_fog(m_camera_sector);
-			draw_marsh(glm::vec3(0.0f));
+			draw_marsh();
 			set_blend(current);
 		}
 		submission::stage(submission::pass::cores);

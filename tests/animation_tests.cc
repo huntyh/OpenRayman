@@ -655,18 +655,20 @@ TEST_CASE("marsh backdrop panels that don't belong together meet without a line"
 	CHECK(picture(1, 50) == doctest::Approx(1.0f));
 }
 
-TEST_CASE("marsh backdrops stand where the level has them on the camera's path and follow away from it")
+TEST_CASE("marsh backdrops shift with a camera moving sideways, not with one heading for them")
 {
-	std::vector<std::array<float, 3>> path;
-	for(int i = 0; i <= 40; i++) path.push_back({ float(i * 30), 0, 0 });
-	const auto on = marsh::follow(path, { 600, 0, 0 });
-	CHECK(std::abs(on[0]) < 1.0f);
-	CHECK(std::abs(on[1]) < 1.0f);
-	const auto side = marsh::follow(path, { 600, 100, 0 }), further = marsh::follow(path, { 600, 110, 0 });
-	CHECK(side[1] == doctest::Approx(65.0f));
-	CHECK(further[1] - side[1] == doctest::Approx(6.5f));
-	const auto none = marsh::follow({}, { 600, 100, 0 });
-	CHECK(none[1] == 0.0f);
+	using marsh::point;
+	std::vector<point> path;
+	for(int i = -10; i <= 10; i++) path.push_back({ float(i * 30), 0, 0 });
+	const point centre{ 0, 120, 0 }, right{ 1, 0, 0 };
+	const float usual = marsh::usual_side(path, centre, right);
+	CHECK(std::abs(usual) < 0.001f); // the path passes it evenly
+	const auto shift = [&](const point& eye) { return marsh::side_shift(centre, right, usual, eye); };
+	CHECK(std::abs(shift({ 0, 0, 0 })) < 0.05f);
+	CHECK(shift({ 40, 0, 0 }) > 5.0f); // the same way as the camera
+	CHECK(shift({ -40, 0, 0 }) == doctest::Approx(-shift({ 40, 0, 0 })));
+	CHECK(shift({ 80, -40, 0 }) == doctest::Approx(shift({ 60, 0, 0 }))); // straight for it: it stays put
+	for(int x = -400; x <= 400; x += 20) CHECK(std::abs(shift({ float(x), 0, 0 })) <= 25.0f);
 	for(const char* level : { "Ski_10", "Ski_60" }) CHECK(marsh::camera_path(level).size() > 10);
-	CHECK(marsh::camera_path("Chase_22").empty()); // its pictures are framed closely and stay put
+	CHECK(marsh::camera_path("Chase_22").empty()); // walls stand behind its pictures: they stay put
 }

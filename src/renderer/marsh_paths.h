@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <span>
 #include <string_view>
 
@@ -8,9 +10,7 @@ namespace openrayman
 {
 	// Ours (docs/IMPROVEMENTS.md, #250): where the camera goes in the two marsh levels that end in the
 	// open, a point about every 30 units, from our own recordings of playthroughs (tools/r2record.py
-	// and the engine's F10). The forest pictures stand where the level frames them for a camera on this
-	// path; away from it they follow the camera most of the way, as far scenery does. Chase_10 and
-	// Chase_22 frame theirs closely, from 60 units off, so there they stay put.
+	// and the engine's F10). Each forest picture's place is right for the angle this path sees it at.
 	namespace marsh
 	{
 		inline constexpr std::array<float, 3> ski_10_path[] = {
@@ -37,26 +37,45 @@ namespace openrayman
 			return {};
 		}
 
-		// How far the pictures move with a camera at `eye`: most of the way from the stretch of path
-		// it is nearest to. The nearer a point is the more it counts, softly within 30 units, so this
-		// changes smoothly everywhere.
-		inline std::array<float, 3> follow(std::span<const std::array<float, 3>> path, const std::array<float, 3>& eye)
+		using point = std::array<float, 3>;
+
+		// The sine of the angle a picture at `centre` is seen at from `eye`, to the side its `right`
+		// (unit length) points to; and how far off it is.
+		struct sight { float side, distance; };
+		inline sight seen(const point& centre, const point& right, const point& eye)
 		{
-			constexpr float share = 0.65f, soft = 30.0f;
-			std::array<double, 3> sum{};
-			double total = 0;
-			for(const auto& p : path)
+			float along = 0, square = 0;
+			for(std::size_t i = 0; i < 3; i++)
 			{
-				double square = double(soft) * soft;
-				for(std::size_t i = 0; i < 3; i++) square += double(eye[i] - p[i]) * double(eye[i] - p[i]);
-				const double weight = 1.0 / (square * square);
-				for(std::size_t i = 0; i < 3; i++) sum[i] += p[i] * weight;
-				total += weight;
+				const float to = centre[i] - eye[i];
+				along += to * right[i];
+				square += to * to;
 			}
-			std::array<float, 3> shift{};
-			if(total > 0)
-				for(std::size_t i = 0; i < 3; i++) shift[i] = share * (eye[i] - float(sum[i] / total));
-			return shift;
+			const float distance = std::sqrt(square);
+			return { distance > 1e-3f ? along / distance : 0.0f, distance };
+		}
+
+		// The angle (as its sine) the path sees a picture at, the nearer stretches counting more.
+		inline float usual_side(std::span<const point> path, const point& centre, const point& right)
+		{
+			float sum = 0, total = 0;
+			for(const point& p : path)
+				if(const sight s = seen(centre, right, p); s.distance < 300.0f)
+				{
+					const float weight = 1.0f / (std::max(s.distance, 40.0f) * std::max(s.distance, 40.0f));
+					sum += s.side * weight;
+					total += weight;
+				}
+			return total > 0 ? sum / total : 0.0f;
+		}
+
+		// How far a picture shifts along its `right` for a camera at `eye`: along with a camera that
+		// moves sideways, so it seems further off. Only the angle counts, so heading straight for it
+		// leaves it in place and it grows as it should; never more than 25 units, less close by.
+		inline float side_shift(const point& centre, const point& right, float usual, const point& eye)
+		{
+			const sight s = seen(centre, right, eye);
+			return std::min(25.0f, s.distance * 0.25f) * (usual - s.side);
 		}
 	}
 }
