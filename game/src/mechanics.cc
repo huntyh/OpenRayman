@@ -903,6 +903,17 @@ namespace openrayman::game
 			return out;
 		}
 
+		// 0x43FF20's result: end flag 0x40 and, in a complex block, the horizontal direction off the
+		// edge at +0x1FC, which condition 101 hands to the scripts.
+		void write_edge_slip(live_memory& m, std::uint32_t b, bool edge_slip, const vec& outward)
+		{
+			set_bit(m, b + base::end_flags, 0x40, edge_slip);
+			if(!edge_slip || !(m.u32(b + base::end_flags) & 4) || !m.contains(b + 0x1FC, 12)) return;
+			const float nx = outward[0], ny = outward[1];
+			const float h = std::hypot(nx, ny);
+			write_vec(m, b + 0x1FC, std::abs(nx) < 0.001f && std::abs(ny) < 0.001f ? vec{} : vec{ nx / h, ny / h, 0.0f });
+		}
+
 		// 0x431AD0 (0x431960 -> 0x439660 -> 0x437E60): the swept-sphere slide/bounce resolver
 		// runs whenever collision (flag 2) is on without the ground-follow (0x20), wall-hold (0x40),
 		// ceiling-hang (0x10) or complex-hold (end 0x100) resolvers, and outside ledge climb (0x400000).
@@ -1068,7 +1079,15 @@ namespace openrayman::game
 					}
 				}
 			};
-			if(first) record(*first, first_tangent);
+			if(first)
+			{
+				record(*first, first_tangent);
+				// 0x439660 -> 0x43FF20: every swept pass that touches something decides the edge-slip
+				// flag 0x40 again; a pass without contacts leaves it. Left over from the lip Rayman
+				// slipped off, it kept his fall in Jail_20's chute from ever landing.
+				const bool edge_slip = first->hit.normal[2] >= threshold && first->hit.edge && first->hit.outward[2] < 0.9848f;
+				write_edge_slip(m, b, edge_slip, first->hit.outward);
+			}
 			// Vine facing filter & approach grip for Rayman (same rules as legacy path, 0x43F510 / macro 29).
 			if(vm && super_object == vm->main_actor() && !(end_flags & 0x400000) && !(flags & 0x40))
 			{
@@ -2454,14 +2473,7 @@ namespace openrayman::game
 		if(!swept && (flags & collides))
 		{
 			const bool edge_slip = lip_contact && lip_contact->edge && lip_contact->outward[2] < 0.9848f;
-			set_bit(m, b + base::end_flags, 0x40, edge_slip);
-			if(edge_slip && (m.u32(b + base::end_flags) & 4) && m.contains(b + 0x1FC, 12))
-			{
-				const float nx = lip_contact->outward[0], ny = lip_contact->outward[1];
-				const float h = std::hypot(nx, ny);
-				const vec out = std::abs(nx) < 0.001f && std::abs(ny) < 0.001f ? vec{} : vec{ nx / h, ny / h, 0.0f };
-				write_vec(m, b + 0x1FC, out);
-			}
+			write_edge_slip(m, b, edge_slip, lip_contact ? lip_contact->outward : vec{});
 		}
 		// The contact coefficient enables the second inertia pass next tick (0x432828..0x432896).
 		if((flags & 0x20) && gravity && has_block)

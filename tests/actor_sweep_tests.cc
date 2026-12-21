@@ -225,6 +225,20 @@ TEST_CASE("basic actor crossing a thin floor stops its offset sphere and reports
 	CHECK(p.m.u32(p.report + 8 + 0x28 + 0x20) == 123);
 }
 
+TEST_CASE("a swept landing on a face clears a left-over edge-slip flag (0x439660 -> 0x43FF20)")
+{
+	// Jail_20's chute: Rayman slips off the lip (0x40 set), falls on the swept path and lands.
+	projectile p;
+	p.m.write<std::uint32_t>(p.base + 0xC, p.m.u32(p.base + 0xC) | 0x40);
+	p.move(game::world_collision{}); // nothing touched: the flag stays
+	CHECK((p.m.u32(p.base + 0xC) & 0x40) != 0);
+	projectile q;
+	q.m.write<std::uint32_t>(q.base + 0xC, q.m.u32(q.base + 0xC) | 0x40);
+	q.move(game::world_collision({ floor_triangle() }));
+	CHECK(q.m.u32(q.report + 4) == 1);
+	CHECK((q.m.u32(q.base + 0xC) & 0x40) == 0);
+}
+
 TEST_CASE("basic actor sweep includes receiving actor surfaces along a long move")
 {
 	projectile p;
