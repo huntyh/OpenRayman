@@ -6418,6 +6418,7 @@ TEST_CASE("real data: Jail_20 angled chute approaches slip over the lip instead 
 	auto bank = read_animation_bank(files);
 	const auto rayman = header.placements.at(0).super_object.address();
 	const auto grate = tree.node(19).at.address();
+	const auto camera = tree.node(4).at.address();
 	const auto placements = read_actors(files.memory, tree, bank);
 	const auto triangles = static_collision(files.memory, tree, true);
 	struct approach { float x, y, yaw_deg; };
@@ -6425,7 +6426,9 @@ TEST_CASE("real data: Jail_20 angled chute approaches slip over the lip instead 
 	// two straighter lines and the full-speed run of F10 rec_20261203_223147 (lip at x 709.8).
 	// Without 0x43FF20 edge-slip reporting (end flag 0x40 / +0x1FC), the camera cut stalls
 	// Rayman on the lip and Up turns him into the corner wall and back out (-Y).
-	for(const approach a : { approach{ 709.85f, 143.36f, 100.0f }, approach{ 710.35f, 143.40f, 95.0f }, approach{ 710.20f, 140.50f, 96.0f }, approach{ 709.95f, 142.50f, 94.0f }, approach{ 711.00f, 137.50f, 100.0f } })
+	for(const approach a : { approach{ 709.85f, 143.36f, 100.0f }, approach{ 710.35f, 143.40f, 95.0f }, approach{ 710.20f, 140.50f, 96.0f }, approach{ 709.95f, 142.50f, 94.0f }, approach{ 711.00f, 137.50f, 100.0f },
+		// Card 106: the camera used to cut just before he slipped (the first two), or late (the others).
+		approach{ 711.40f, 139.50f, 90.0f }, approach{ 710.60f, 141.50f, 80.0f }, approach{ 709.30f, 141.50f, 90.0f }, approach{ 711.20f, 142.50f, 90.0f } })
 	{
 		CAPTURE(a.x);
 		CAPTURE(a.y);
@@ -6448,7 +6451,7 @@ TEST_CASE("real data: Jail_20 angled chute approaches slip over the lip instead 
 		game::input keys(m, read_input_actions(files));
 		const float rad = a.yaw_deg * 0.0174532924f;
 		const float c = std::cos(rad), s = std::sin(rad);
-		bool entered = false;
+		bool entered = false, cut_at_lip = false;
 		for(int tick = 0; tick < 5250 && !entered; ++tick)
 		{
 			if(tick == 5000)
@@ -6472,10 +6475,15 @@ TEST_CASE("real data: Jail_20 angled chute approaches slip over the lip instead 
 			{
 				const auto p = game::global_placement(m, rayman);
 				REQUIRE(p);
+				// The chute view's camera stands at 719.5, 149.1, 458.4; Rayman is still at the lip.
+				const auto eye = game::global_placement(m, camera);
+				REQUIRE(eye);
+				cut_at_lip |= eye->m[0][3] > 718.0f && p->m[2][3] > 454.0f;
 				entered = p->m[2][3] < 450.0f && p->m[1][3] > 144.0f;
 			}
 		}
 		CHECK(entered);
+		CHECK(cut_at_lip);
 	}
 }
 

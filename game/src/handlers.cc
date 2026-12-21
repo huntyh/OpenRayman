@@ -1826,6 +1826,34 @@ namespace openrayman::game
 			return physical ? safe_u32(m, physical + 4) : 0;
 		}
 
+		// Jail_20's chute entrance (node 23's zone), a deliberate difference (docs/IMPROVEMENTS.md,
+		// card 106). The original is a ball of radius 1.01 on the lip: it misses Rayman along the left
+		// wall, and in the middle it cuts the camera just before he slips over the edge. "Up" then
+		// points elsewhere, his script stops him and he runs into the wall. Once he slips (end flag
+		// 0x40), reflex 3 carries him on with the speed he had, so that is when the cut is safe:
+		// here he is inside once he slips (or will, two ticks on), across the whole opening, until
+		// about where he leaves the ball. Empty for every other zone.
+		std::optional<bool> chute_lip_holds(interpreter& vm, std::uint32_t transform, std::uint32_t actor, const vec3& p)
+		{
+			live_memory& m = vm.memory();
+			const vec3 trigger{ 719.505f, 149.078f, 458.398f };
+			if(!transform || !m.contains(transform, 0x58) || length(sub(read3(m, transform + 4), trigger)) > 0.01f)
+				return std::nullopt;
+			// The lip runs at a slant, about half a unit deeper on the right side of the opening.
+			const float past = 145.1f + std::max(0.0f, p[0] - 709.5f) * 0.5f;
+			if(p[0] < 708.3f || p[0] > 711.4f || p[1] < 144.0f || p[1] > past || p[2] < 454.8f || p[2] > 456.0f)
+				return false;
+			const auto dynamics = m.contains(actor + 8, 4) ? m.u32(actor + 8) : 0;
+			const auto base = dynamics && m.contains(dynamics, 4) ? m.u32(dynamics) : 0;
+			if(!base || !m.contains(base + 0x3C, 12)) return false;
+			if(m.u32(base + 0xC) & 0x40) return true;
+			// The view changes two ticks after this first holds: early enough at a run to cut on the
+			// same tick as the original does on the lines where it works (its slip starts at about
+			// y 144.6 on the left), and never before he slips.
+			const float slips_at = 144.63f + std::max(0.0f, p[0] - 709.5f) * 0.46f;
+			return p[1] + m.f32(base + 0x40) * 2 / 60 >= slips_at;
+		}
+
 		// 0x40C960: is the other actor's position inside this zone? Only actors whose standard game
 		// +0x29 has bit 2 set are tested. 0x444D60 inverts the zone owner's full transform.
 		bool zone_holds(interpreter& vm, std::uint32_t zone, const zone_frame& frame, std::uint32_t other)
@@ -1838,6 +1866,8 @@ namespace openrayman::game
 				return false;
 			vec3 point = position_of(vm, other);
 			const auto transform = frame.native;
+			if(other == vm.main_actor())
+				if(const auto lip = chute_lip_holds(vm, transform, actor, point)) return *lip;
 			if(frame.posed)
 			{
 				const auto inverse = frame.posed->inverse();
