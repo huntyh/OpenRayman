@@ -1727,8 +1727,16 @@ namespace
 			const auto before = check_rumble ? game::sample_rumble(*a.vm, a.rumble_rayman, a.rumble_world) : game::rumble_sample{};
 			{
 				game::profiler::scope timed_step(game::profiler::zone::step);
-				openrayman::game::step(*a.vm, a.thinkers, [](std::uint32_t self, const std::exception& e) {
-					SDL_Log("Script error, actor 0x%08X: %s", self, e.what());
+				// A script error names the node it stopped at (an actor that throws retries there every
+				// tick, so each actor and node is logged once); F10 recordings get it in sounds.txt, which
+				// is how a rare stall (Ski_60's death rule, card 242) can be pinned down.
+				openrayman::game::step(*a.vm, a.thinkers, [&a](std::uint32_t self, const std::exception& e) {
+					static std::set<std::pair<std::uint32_t, std::uint32_t>> logged;
+					const std::uint32_t node = a.vm->last_node();
+					if(!logged.insert({ self, node }).second) return;
+					SDL_Log("Script error, actor 0x%08X at node 0x%08X: %s", self, node, e.what());
+					if(a.recording.active())
+						a.recording.sounds << std::format("tick {} script error actor 0x{:08X} node 0x{:08X}: {}\n", a.tick, self, node, e.what());
 				});
 			}
 			// The tick may have opened the name screen: take it over now, before it is drawn
