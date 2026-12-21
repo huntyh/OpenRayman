@@ -1831,6 +1831,40 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	std::vector<std::pair<std::uint32_t, std::uint32_t>> before;
 	for(const actor_brain& b : brains.actors)
 		before.push_back(snapshot(b));
+	// ORTOOL_LIFT=1: nothing pauses out of view or far away (interpreter::lift_view_pause).
+	// ORTOOL_SURVEY=1: at the end, every actor with a brain: its custom bits at the start, behaviour
+	// and state changes over the run, and how far it got from where it started.
+	vm.lift_view_pause = std::getenv("ORTOOL_LIFT") && std::string_view(std::getenv("ORTOOL_LIFT")) == "1";
+	const bool survey = std::getenv("ORTOOL_SURVEY") != nullptr;
+	struct surveyed { std::array<float, 3> start{}; float farthest = 0; int behaviour_changes = 0, state_changes = 0;
+		std::pair<std::uint32_t, std::uint32_t> last{}; std::uint32_t bits = 0; std::uint8_t gate = 0; bool placed = false; };
+	std::vector<surveyed> survey_of(brains.actors.size());
+	auto survey_tick = [&] {
+		for(std::size_t i = 0; i < brains.actors.size(); i++)
+		{
+			surveyed& s = survey_of[i];
+			const std::uint32_t so = tree.node(brains.actors[i].node).at.address();
+			const auto now = snapshot(brains.actors[i]);
+			if(!s.placed)
+			{
+				s.last = now;
+				const std::uint32_t actor = vm.actor_of(so), standard = actor ? memory.u32(actor + 4) : 0;
+				if(standard && memory.contains(standard + 0x24, 8))
+					s.bits = memory.u32(standard + 0x24), s.gate = memory.u8(standard + 0x29);
+			}
+			if(now.first != s.last.first) s.behaviour_changes++;
+			if(now.second != s.last.second) s.state_changes++;
+			s.last = now;
+			if(auto p = game::global_placement(memory, so))
+			{
+				const std::array<float, 3> at{ p->m[0][3], p->m[1][3], p->m[2][3] };
+				if(!s.placed) s.start = at;
+				s.farthest = std::max(s.farthest, std::hypot(at[0] - s.start[0], at[1] - s.start[1], at[2] - s.start[2]));
+			}
+			s.placed = true;
+		}
+	};
+	if(survey) survey_tick();
 	std::vector<std::uint32_t> actors;
 	std::map<std::uint32_t, std::size_t> node_of;
 	for(std::size_t n = 0; n < tree.nodes().size(); n++)
@@ -2242,6 +2276,7 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 			game::step(vm, replay_actors.empty() ? actors : replay_actors, [&](std::uint32_t self, const std::exception& e) {
 				errors.try_emplace(node_of[self], std::format("frame {}, node 0x{:08X}: {}", f, vm.last_node(), e.what()));
 			});
+			if(survey) survey_tick();
 		}
 		catch(const std::exception& e)
 		{
@@ -2633,6 +2668,14 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 				behaviour_index(before[i].first), behaviour_index(after.first), state_text(before[i].second), state_text(after.second),
 				vm.removed(tree.node(b.node).at.address()) ? ", removed" : "");
 	}
+	if(survey)
+		for(std::size_t i = 0; i < brains.actors.size(); i++)
+		{
+			const surveyed& s = survey_of[i];
+			std::cout << std::format("survey node {} bits 0x{:08X} gate 0x{:02X} at {:.1f} {:.1f} {:.1f} moved {:.2f} behaviours {} states {}{}\n",
+				brains.actors[i].node, s.bits, s.gate, s.start[0], s.start[1], s.start[2], s.farthest, s.behaviour_changes, s.state_changes,
+				vm.removed(tree.node(brains.actors[i].node).at.address()) ? " removed" : "");
+		}
 	for(const auto& [node, e] : errors)
 		std::cout << std::format("node {:>4} stopped: {}\n", node, e);
 	std::cout << std::format("{} particles\n", vm.particles().all().size());

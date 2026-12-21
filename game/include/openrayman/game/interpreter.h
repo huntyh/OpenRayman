@@ -166,6 +166,10 @@ namespace openrayman::game
 		// that only picks its look there (the Bast_20 tunnel Lums: behaviour 0 sets state 2) shows
 		// that look from afar instead of the saved placeholder. Later steps keep the gate.
 		bool first_look = true;
+		// Survey only (ortool, ORTOOL_LIFT=1): nothing is paused for being out of view (custom 0x800
+		// with 0x1000, which an actor's own distance limit also sets) or by the far gate (0x80000 /
+		// 0x400000 with +0x29 bit 0x80), to find the actors whose waking up does something.
+		bool lift_view_pause = false;
 		std::set<std::uint32_t> first_look_done;
 
 		// Actors paused while they were moving (they had moved within the last half second), by their
@@ -181,17 +185,7 @@ namespace openrayman::game
 		};
 		std::map<std::uint32_t, far_motion> limit_motions, gate_motions;
 		std::set<std::uint32_t> frozen_by_limit, frozen_by_gate;
-		// Also hidden: one its own limit paused since the level loaded that never ran yet, still in
-		// its saved pose, often a placeholder (Ski_10's far piranhas hung in the air; user,
-		// 2026-12-21). Not for the far gate: card 149 shows those actors' first look from afar.
-		bool frozen_in_motion(std::uint32_t so) const
-		{
-			auto never_ran = [so](const std::map<std::uint32_t, far_motion>& motions) {
-				const auto it = motions.find(so);
-				return it != motions.end() && !it->second.seen;
-			};
-			return frozen_by_limit.contains(so) || frozen_by_gate.contains(so) || never_ran(limit_motions);
-		}
+		bool frozen_in_motion(std::uint32_t so) const { return frozen_by_limit.contains(so) || frozen_by_gate.contains(so); }
 		// Follows one actor's position while it runs; on the frame it gets paused, marks it frozen
 		// when it had moved in the last 30 frames.
 		void follow_motion(std::map<std::uint32_t, far_motion>& motions, std::set<std::uint32_t>& frozen,

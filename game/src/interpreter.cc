@@ -1755,6 +1755,8 @@ namespace openrayman::game
 	bool interpreter::brain_runs(std::uint32_t self) const
 	{
 		auto [bits, flags] = custom_bits(m_memory, actor_of(self));
+		if(lift_view_pause)
+			return !(bits & 0x10000);
 		if((bits & 0x1800) == 0x1800 || (bits & 0x10000))
 			return false;
 		return !((bits & 0x80000) && (flags & 0x80));
@@ -1763,6 +1765,8 @@ namespace openrayman::game
 	bool interpreter::mechanics_runs(std::uint32_t self) const
 	{
 		auto [bits, flags] = custom_bits(m_memory, actor_of(self));
+		if(lift_view_pause)
+			return !(bits & 0x8000);
 		if((bits & 0x1800) == 0x1800 || (bits & 0x8000))
 			return false;
 		return !((bits & 0x400000) && (flags & 0x80));
