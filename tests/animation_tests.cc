@@ -604,3 +604,18 @@ TEST_CASE("Learn_30 bellows: pleats stay attached to top plate with visual impro
 		}
 	}
 }
+
+TEST_CASE("Jail_20's Globox stays undrawn until he is thrown into the cell, but Rayman is drawn")
+{
+	const auto waiting = game::channels_outside_picture("jail_20", 7, 310, 0);
+	CHECK(std::ranges::count(waiting, std::int16_t(6)) == 1);
+	CHECK(std::ranges::count(waiting, std::int16_t(43)) == 1); // his shadow
+	for(std::int16_t rayman = 23; rayman <= 31; rayman++)
+		CHECK(std::ranges::count(waiting, rayman) == 0);
+	CHECK(std::ranges::count(waiting, std::int16_t(42)) == 0);
+	CHECK_FALSE(game::channels_outside_picture("Jail_20", 7, 310, 61).empty());
+	CHECK(game::channels_outside_picture("Jail_20", 7, 310, 62).empty());
+	CHECK(game::channels_outside_picture("Jail_20", 7, 308, 0).empty()); // his other animations
+	CHECK(game::channels_outside_picture("Jail_20", 8, 310, 0).empty());
+	CHECK(game::channels_outside_picture("Jail_10", 7, 310, 0).empty());
+}

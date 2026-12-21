@@ -37,4 +37,10 @@ namespace openrayman::game
 		double frame,
 		const channel_positions& scales = {},
 		std::span<const attached_part_fix> fixes = attached_part_fixes());
+
+	// Cutscene actors that stand still just outside the original's 4:3 picture until their cue, where
+	// a wider picture shows them waiting. The channels of `animation` to leave undrawn while `frame`
+	// (whole frames into it) is still in that wait (docs/IMPROVEMENTS.md): one actor can animate
+	// several figures, so only the waiting one's. In 4:3 this changes nothing.
+	std::span<const std::int16_t> channels_outside_picture(std::string_view level, std::size_t node, std::uint16_t animation, std::uint32_t frame);
 }

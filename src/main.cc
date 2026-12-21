@@ -2733,8 +2733,19 @@ namespace
 					const auto scales = a.options.visual_improvements && a.game
 						? openrayman::game::improved_channel_scales(a.game->game_dsb().levels[a.level_index], actor, a.bank, frame, a.vm->scaled_channels(so))
 						: a.vm->scaled_channels(so);
+					// A figure waiting for its cue just outside the original's 4:3 picture isn't drawn yet.
+					const openrayman::channel_draws* appearance = &a.vm->channel_appearance(so);
+					openrayman::channel_draws without_waiting;
+					if(a.game && actor.animation)
+						if(const auto waiting = openrayman::game::channels_outside_picture(a.game->game_dsb().levels[a.level_index],
+							actor.node, std::uint16_t(*actor.animation), std::uint32_t(std::max(frame, 0.0))); !waiting.empty())
+						{
+							without_waiting = *appearance;
+							for(const auto channel : waiting) without_waiting.parts[channel].hidden = true;
+							appearance = &without_waiting;
+						}
 					pose_actor(actor, a.bank, frame, parts, a.vm->placed_channels(so), scales,
-						a.vm->moved_channels(so), a.vm->edited_channels(so), a.vm->channel_appearance(so), transparent, level);
+						a.vm->moved_channels(so), a.vm->edited_channels(so), *appearance, transparent, level);
 				}
 				else
 				{

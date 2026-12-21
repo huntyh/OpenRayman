@@ -93,4 +93,20 @@ namespace openrayman::game
 		}
 		return adjusted;
 	}
+
+	std::span<const std::int16_t> channels_outside_picture(std::string_view level, std::size_t node, std::uint16_t animation, std::uint32_t frame)
+	{
+		// Jail_20's opening: node 7 animates both Globox and the Rayman asleep in the cell. Globox
+		// (channels 6-16, his shadow 43) holds one pose behind the bars for about two seconds after
+		// the camera cuts there, and is thrown in from frame 62 on.
+		static constexpr std::int16_t globox[] = { 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 43 };
+		struct wait { std::string_view level; std::size_t node; std::uint16_t animation; std::uint32_t until; std::span<const std::int16_t> channels; };
+		static constexpr wait waits[] = { { "Jail_20", 7, 310, 62, globox } };
+		for(const wait& w : waits)
+			if(w.node == node && w.animation == animation && frame < w.until &&
+				std::ranges::equal(w.level, level, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }))
+				return w.channels;
+		return {};
+	}
+
 }
