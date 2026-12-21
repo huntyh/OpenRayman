@@ -154,8 +154,8 @@ namespace openrayman
 		// Before load: key the near-black background of black-keyed textures no pixel of which is
 		// exactly black (Visual improvements; takes effect at the next load).
 		void set_loose_color_keys(bool enabled) { m_loose_keys = enabled; }
-		// Before load: give the marsh levels' flat forest backdrops (fd_marais01..03) depth, as three
-		// slices of their alpha seen behind the card, and run their water on into the fog (Visual
+		// Before load: give the marsh levels' flat forest backdrops (fd_marais01..03) depth, as leaves,
+		// far trees and a glow that slide behind each other (marsh_layers.h), and run their water on into the fog (Visual
 		// improvements; takes effect at the next load).
 		void set_layered_backdrops(bool enabled) { m_layered_backdrops = enabled; }
 		// Laser beams this frame (their two ends), lit as line lights when Visual improvements are on.
@@ -253,6 +253,7 @@ namespace openrayman
 
 		void clear();
 		gpu_texture texture_for(const texture_info& info, std::span<const std::unique_ptr<cnt_archive>> archives, statistics& stats);
+		gpu_texture marsh_layers(std::span<const std::unique_ptr<cnt_archive>> archives);
 		// The material's animated texture, uploaded once; -1 if its texture is still.
 		int animation_for(const visual_material& material, std::span<const std::unique_ptr<cnt_archive>> archives, statistics& stats);
 		// What a batch or sprite shows now.
@@ -305,9 +306,8 @@ namespace openrayman
 		};
 		std::vector<see_through> m_see_through; // of the static geometry, one per object and texture
 		// The marsh levels' forest backdrops (Visual improvements), taken out of the world and drawn
-		// first, as distant scenery: each from a point the camera's position only partly carries,
-		// about the spot in front of the card (on the camera's side) where it looks as the game shows it.
-		struct marsh_card { batch b; glm::vec3 centre; glm::vec2 normal; float foot; };
+		// first, as distant scenery, with the directions their picture's u and v run in.
+		struct marsh_card { batch b; glm::vec3 centre, right, down; };
 		std::vector<marsh_card> m_marsh_cards;
 		struct see_through_triangle
 		{

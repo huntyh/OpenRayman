@@ -1,5 +1,6 @@
 // First draft of these tests written by the local model, then reviewed.
 
+#include "../src/renderer/marsh_layers.h"
 #include <openrayman/animation.h>
 #include <openrayman/actor.h>
 #include <openrayman/game/pose_improvements.h>
@@ -618,4 +619,27 @@ TEST_CASE("Jail_20's Globox stays undrawn until he is thrown into the cell, but 
 	CHECK(game::channels_outside_picture("Jail_20", 7, 308, 0).empty()); // his other animations
 	CHECK(game::channels_outside_picture("Jail_20", 8, 310, 0).empty());
 	CHECK(game::channels_outside_picture("Jail_10", 7, 310, 0).empty());
+}
+
+TEST_CASE("marsh backdrop layers multiply back into the picture and leave no copy of the leaves behind them")
+{
+	// Light 1, a pale far trunk 0.7 (x 20..23) and a dark branch 0.05 across everything (y 14..17).
+	marsh::plane picture{ 48, 32, {} };
+	for(int y = 0; y < 32; y++)
+		for(int x = 0; x < 48; x++)
+			picture.at.push_back(y >= 14 && y < 18 ? 0.05f : x >= 20 && x < 24 ? 0.7f : 1.0f);
+	const auto texels = marsh::layers(picture);
+	REQUIRE(texels.size() == 48u * 32u * 4u);
+	auto part = [&](int x, int y, int c) { return texels[(std::size_t(y) * 48 + std::size_t(x)) * 4 + std::size_t(c)] / 255.0f; };
+	float worst = 0;
+	for(int y = 0; y < 32; y++)
+		for(int x = 0; x < 48; x++)
+			worst = std::max(worst, std::abs(part(x, y, 0) * part(x, y, 1) * part(x, y, 2) - picture(x, y)));
+	CHECK(worst < 0.01f);
+	CHECK(part(5, 16, 0) < 0.06f);                          // the branch is in the leaves
+	CHECK(part(5, 16, 1) > 0.9f);                           // and gone from the trees
+	CHECK(part(5, 16, 2) > 0.95f);                          // and from the glow
+	CHECK(part(21, 5, 0) > 0.99f);                          // the trunk is not in the leaves
+	CHECK(part(21, 5, 1) == doctest::Approx(0.7f).epsilon(0.02)); // but in the trees
+	CHECK(part(21, 5, 2) > 0.95f);                          // and not in the glow
 }

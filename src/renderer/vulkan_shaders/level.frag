@@ -291,10 +291,14 @@ void main()
 		discard;
 	if(u_well.x > 8.5 && u_well.x < 9.5)
 	{
-		// Ours (docs/IMPROVEMENTS.md): one slice u_well.y..z of a marsh forest backdrop's alpha (each
-		// drawn from its own distance); stacked, 1 - (1 - a1) / (1 - a0) per slice gives back the whole.
-		float a0 = min(texel.a, u_well.y), a1 = min(texel.a, u_well.z);
-		texel.a = a0 < 0.999 ? 1.0 - (1.0 - a1) / (1.0 - a0) : 0.0;
+		// Ours (docs/IMPROVEMENTS.md): a marsh forest backdrop, white light seen through dark leaves (red),
+		// past pale trees (green, halfway back) from a glow (blue): the last two slide behind the leaves.
+		vec2 slide = u_well.yz;
+		texel = vec4(1.0, 1.0, 1.0, textureGrad(u_texture, v_uv, uv_dx, uv_dy).r
+			* textureGrad(u_texture, v_uv + slide * 0.5, uv_dx, uv_dy).g
+			* textureGrad(u_texture, v_uv + slide, uv_dx, uv_dy).b);
+		// Its foot melts into the gloom, where the picture's leaves stop in mid-air.
+		texel.a *= 1.0 - smoothstep(0.7, 0.93, v_uv.y);
 	}
 	float alpha = texel.a * (u_light_alpha > 0.5 ? v_light.a : 1.0) * u_part_alpha;
 	if(u_alpha_to_coverage == 0 && alpha < u_alpha_cut)

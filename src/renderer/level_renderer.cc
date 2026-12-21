@@ -4,6 +4,7 @@
 #include <format>
 #include <renderer/level_renderer.h>
 #include <renderer/backdrop.h>
+#include <renderer/marsh_layers.h>
 #include <renderer/render_device.h>
 #include <renderer/transparent_order.h>
 #include <openrayman/game/profiler.h>
@@ -552,6 +553,46 @@ namespace openrayman
 		return texture;
 	}
 
+	level_renderer::gpu_texture level_renderer::marsh_layers(std::span<const std::unique_ptr<cnt_archive>> archives)
+	{
+		const std::string key = "marsh forest layers";
+		if(auto it = m_textures.find(key); it != m_textures.end())
+			return it->second;
+		gpu_texture texture;
+		marsh::plane picture;
+		for(int panel = 1; panel <= 3; panel++)
+			for(const auto& archive : archives)
+				if(const cnt_entry* entry = archive->find("textures_background/fd_marais0" + std::to_string(panel) + "_aaa.gf"))
+				{
+					try
+					{
+						const gf_texture gf = decode_gf(archive->read(*entry));
+						if(picture.height == 0)
+							picture.width = int(gf.width);
+						if(picture.width == int(gf.width) && picture.height == int(gf.height) * (panel - 1))
+						{
+							picture.height += int(gf.height);
+							for(std::size_t i = 3; i < gf.rgba.size(); i += 4)
+								picture.at.push_back(float(gf.rgba[i]) / 255.0f);
+						}
+					}
+					catch(const std::exception& e)
+					{
+						SDL_Log("Marsh backdrop panel %d: %s", panel, e.what());
+					}
+					break;
+				}
+		if(picture.width > 0 && picture.height * 2 == picture.width * 3) // all three 2:1 panels
+		{
+			texture_sampler sampler = level_sampler;
+			sampler.u = sampler.v = texture_wrap::clamp_to_edge;
+			const auto texels = marsh::layers(picture);
+			texture.id = m_device.create_texture({ std::uint32_t(picture.width), std::uint32_t(picture.height), texels }, sampler);
+			texture.mode = blend::alpha;
+		}
+		return m_textures[key] = texture;
+	}
+
 	int level_renderer::animation_for(const visual_material& material, std::span<const std::unique_ptr<cnt_archive>> archives, statistics& stats)
 	{
 		if(material.frames.size() < 2)
@@ -622,20 +663,6 @@ namespace openrayman
 		// Static geometry is lit once here, by the lights its sector lists for scenery; meshes placed
 		// per frame (`lit` empty) are lit as they're drawn.
 		bool marsh_backdrops = false; // a marsh forest backdrop (code 9) is in this level
-		// The level's middle, to tell which side of a marsh backdrop card the play area is on.
-		glm::vec3 level_centre(0.0f);
-		{
-			glm::dvec3 sum(0.0);
-			std::size_t count = 0;
-			for(const placed_geometry& placed : geometry)
-				if(placed.visible && placed.object.bounding_centre)
-				{
-					const vec3 c = placed.world.apply(*placed.object.bounding_centre);
-					sum += glm::dvec3(c[0], c[1], c[2]);
-					count++;
-				}
-			if(count) level_centre = glm::vec3(sum / double(count));
-		}
 		auto add = [&](const geometric_object& object, const affine& world, by_texture& triangles, std::vector<sprite_instance>& sprites,
 			std::span<const light* const> lit, bool element_order = false) {
 			stats.meshes++;
@@ -688,7 +715,7 @@ namespace openrayman
 				const std::string* star_name = element.material && element.material->texture ? &element.material->texture->name : nullptr;
 				// 3: the Hall of Doors' river surface below the waterfall, whose mapping the original lays
 				// in a V that flows into itself; 4: the waterfall column (only measured, for its foot).
-				const int well = !star_name ? 0 : *star_name == "textures_foret\\foret_fondetoiles_txy.tga" ? 1
+				int well = !star_name ? 0 : *star_name == "textures_foret\\foret_fondetoiles_txy.tga" ? 1
 					: *star_name == "textures_background\\stars_txy_aaa.tga" ? 2
 					: *star_name == "textures_temple_eau\\eau_morf_anu_nzwtxy.tga" ? 3
 					// Also Learn_60's tar ring round the falls' feet (the falls themselves are cards).
@@ -709,7 +736,7 @@ namespace openrayman
 					// Its opaque base under the see-through patches, marais_lentille02, moves the same way.
 					: *star_name == "textures_marais\\lentille+trsp03_tx.tga" || *star_name == "textures_marais\\marais_lentille02_txy.tga" ? 8
 					// 9: the marsh levels' flat forest backdrops (Ski_10/60, Chase_10/22), three stacked
-					// panels per card, white with the picture in alpha; drawn in depth layers (m_layered_backdrops).
+					// panels per card, white with the picture in alpha; drawn as layers (marsh_layers).
 					: m_layered_backdrops && star_name->starts_with("textures_background\\fd_marais0") ? 9 : 0;
 				if(well == 9)
 					marsh_backdrops = true;
@@ -743,6 +770,18 @@ namespace openrayman
 						texture.mode = m_animations[std::size_t(animation)].mode;
 					scroll = element.material->scroll;
 				}
+				// All of a forest card's panels draw from the one picture put together from them.
+				float marsh_panel = 0.0f;
+				if(well == 9)
+				{
+					if(const gpu_texture layers = marsh_layers(archives); layers.id)
+					{
+						texture = layers;
+						marsh_panel = float((*star_name)[std::string_view("textures_background\\fd_marais0").size()] - '1');
+					}
+					else
+						well = 0;
+				}
 				std::vector<vertex>& out = triangles[{ texture.mode, texture.id, animation, scroll, colors, faces, well,
 					depth_write, scroll_offset, element_order ? ordinal : 0 }];
 				for(std::size_t t = 0; t < element.triangles.size(); t++)
@@ -753,8 +792,12 @@ namespace openrayman
 					{
 						vec2 uv = element.uvs[element.uv_triangles[t][k]];
 						uvs[k] = glm::vec2(uv[0], 1.0f - uv[1]);
+						if(well == 9)
+							uvs[k].y = (glm::clamp(uvs[k].y, 0.0f, 1.0f) + marsh_panel) / 3.0f;
 					}
 					glm::vec4 bounds = uv_bounds(uvs);
+					if(well == 9)
+						bounds = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f); // the panels join: nothing to clamp between them
 					if(well == 6)
 					{
 						lantern_box face{ glm::vec3(1e30f), glm::vec3(-1e30f) };
@@ -852,6 +895,25 @@ namespace openrayman
 			}
 		};
 
+		auto add_see_through = [&](const by_texture::key_type& key, const std::vector<vertex>& list, std::size_t sector) {
+			glm::vec3 lo(1e30f), hi(-1e30f);
+			for(const vertex& v : list)
+				lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
+			std::vector<batch> one;
+			append(by_texture{ { key, list } }, one);
+			one.front().sector = sector;
+			m_see_through.push_back({ one.front(), (lo + hi) * 0.5f });
+			// Each triangle sorts on its own: big see-through objects (a light ray, a curtain of
+			// moss) cross each other, so no order of whole objects is right from everywhere.
+			const batch& b = one.front();
+			for(int t = 0; t + 2 < b.count; t += 3)
+			{
+				const std::size_t at = std::size_t(b.first + t);
+				glm::vec3 centre = (vertices[at].position + vertices[at + 1].position + vertices[at + 2].position) / 3.0f;
+				m_see_through_triangles.push_back({ centre, m_see_through.size() - 1, b.first + t,
+					{ vertices[at].position, vertices[at + 1].position, vertices[at + 2].position } });
+			}
+		};
 		std::map<std::size_t, by_texture> level_triangles; // by sector
 		std::vector<std::size_t> cards;
 		for(std::size_t g = 0; g < geometry.size(); g++)
@@ -875,35 +937,31 @@ namespace openrayman
 			// back to front (a leaf in front of the waterfall must go over it, not under).
 			by_texture own;
 			add(placed.object, placed.world, own, m_sprites, lit);
-			// A marsh forest backdrop card leaves the world: drawn first as far scenery (m_marsh_cards),
-			// with its box, foot and the horizontal normal of its plane.
+			// A marsh forest backdrop card leaves the world: drawn first as far scenery (m_marsh_cards).
+			// The directions its picture runs in (along u, and down along v) come from its triangles.
+			for(auto it = own.begin(); it != own.end();)
 			{
-				glm::vec3 lo(1e30f), hi(-1e30f);
-				glm::vec2 normal(0.0f);
-				for(const auto& [key, list] : own)
-					if(std::get<6>(key) == 9)
-					{
-						for(const vertex& v : list)
-							lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
-						if(list.size() >= 3 && glm::dot(normal, normal) < 1e-8f)
-							normal = glm::vec2(glm::cross(list[1].position - list[0].position, list[2].position - list[0].position));
-					}
-				if(lo.x < 1e29f)
+				if(std::get<6>(it->first) != 9) { ++it; continue; }
+				const std::vector<vertex>& list = it->second;
+				glm::vec3 lo(1e30f), hi(-1e30f), right(0.0f), down(0.0f);
+				for(const vertex& v : list)
+					lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
+				for(std::size_t t = 0; t + 2 < list.size(); t += 3)
 				{
-					const glm::vec3 centre = (lo + hi) * 0.5f;
-					if(glm::dot(normal, normal) < 1e-8f) normal = glm::vec2(level_centre) - glm::vec2(centre);
-					normal = glm::dot(normal, normal) > 1e-8f ? glm::normalize(normal) : glm::vec2(1.0f, 0.0f);
-					const std::size_t sector = g < sectors.size() && sectors[g] ? *sectors[g] : no_sector;
-					for(auto it = own.begin(); it != own.end();)
-					{
-						if(std::get<6>(it->first) != 9) { ++it; continue; }
-						std::vector<batch> one;
-						append(by_texture{ { it->first, it->second } }, one);
-						one.front().sector = sector;
-						m_marsh_cards.push_back({ one.front(), centre, normal, lo.z });
-						it = own.erase(it);
-					}
+					const glm::vec3 e1 = list[t + 1].position - list[t].position, e2 = list[t + 2].position - list[t].position;
+					const glm::vec2 d1 = list[t + 1].uv - list[t].uv, d2 = list[t + 2].uv - list[t].uv;
+					const float area = d1.x * d2.y - d2.x * d1.y;
+					if(std::abs(area) < 1e-8f)
+						continue;
+					right += glm::normalize((e1 * d2.y - e2 * d1.y) / area);
+					down += glm::normalize((e2 * d1.x - e1 * d2.x) / area);
 				}
+				std::vector<batch> one;
+				append(by_texture{ { it->first, list } }, one);
+				one.front().sector = g < sectors.size() && sectors[g] ? *sectors[g] : no_sector;
+				if(glm::dot(right, right) > 1e-8f && glm::dot(down, down) > 1e-8f)
+					m_marsh_cards.push_back({ one.front(), (lo + hi) * 0.5f, glm::normalize(right), glm::normalize(down) });
+				it = own.erase(it);
 			}
 			for(auto& [key, list] : own)
 			{
@@ -914,30 +972,17 @@ namespace openrayman
 					into.insert(into.end(), list.begin(), list.end());
 					continue;
 				}
-				glm::vec3 lo(1e30f), hi(-1e30f);
-				for(const vertex& v : list)
-					lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
-				std::vector<batch> one;
-				append(by_texture{ { key, list } }, one);
-				one.front().sector = sector;
-				m_see_through.push_back({ one.front(), (lo + hi) * 0.5f });
-				// Each triangle sorts on its own: big see-through objects (a light ray, a curtain of
-				// moss) cross each other, so no order of whole objects is right from everywhere.
-				const batch& b = one.front();
-				for(int t = 0; t + 2 < b.count; t += 3)
-				{
-					const std::size_t at = std::size_t(b.first + t);
-					glm::vec3 centre = (vertices[at].position + vertices[at + 1].position + vertices[at + 2].position) / 3.0f;
-					m_see_through_triangles.push_back({ centre, m_see_through.size() - 1, b.first + t,
-						{ vertices[at].position, vertices[at + 1].position, vertices[at + 2].position } });
-				}
+				add_see_through(key, list, sector);
 			}
 		}
 		// Ours (Visual improvements, with the layered backdrops; user, 2026-12-21): the marsh water ends
 		// in straight edges in the open, a square end with nothing under the backdrop. Its outer outline
-		// (not the holes round islands) is drawn on outward for 400 units, a little lower than the real
-		// water so that always wins, until the level's fog takes it. The extension is mapped flat in
-		// world space at the water's own texel size, so where pieces of it overlap they look the same.
+		// (not the holes round islands) is drawn on outward for 80 units, fading out on the way, so it
+		// sinks into the dark short of the forest pictures: carried on to the horizon, their
+		// trees stood on water, and a bright pond's showed as a green wedge behind the tunnel exit
+		// (user, 2026-12-21). It lies a little lower than the real water so that always wins, and is
+		// mapped flat in world space at the water's own texel size, so where pieces of it overlap they
+		// look the same.
 		if(marsh_backdrops)
 		{
 			using point = std::pair<long long, long long>;
@@ -1011,31 +1056,34 @@ namespace openrayman
 						outward[at(e->a.position)] += out;
 						outward[at(e->b.position)] += out;
 					}
-					constexpr float reach = 400.0f, below = 0.2f;
+					constexpr float reach = 80.0f, below = 0.2f;
 					for(const rim_edge* e : loop)
 					{
-						auto moved = [&](const vertex& v, bool far) {
+						auto moved = [&](const vertex& v, float distance) {
 							vertex m = v;
 							const glm::vec2 out = outward[at(v.position)];
-							if(far && glm::dot(out, out) > 1e-8f)
-								m.position += glm::vec3(glm::normalize(out) * reach, 0.0f);
+							if(distance > 0 && glm::dot(out, out) > 1e-8f)
+								m.position += glm::vec3(glm::normalize(out) * distance, 0.0f);
 							m.position.z -= below;
 							m.uv = glm::vec2(m.position.x, m.position.y) / texel;
 							m.uv_bounds = { -1e6f, -1e6f, 1e6f, 1e6f };
 							m.normal = glm::vec3(0.0f, 0.0f, 1.0f);
+							m.color.a = distance > 0 ? 0.0f : 0.5f; // the light's alpha counts double
 							return m;
 						};
-						const vertex a = moved(e->a, false), b = moved(e->b, false), fa = moved(e->a, true), fb = moved(e->b, true);
+						const vertex a = moved(e->a, 0.0f), b = moved(e->b, 0.0f), fa = moved(e->a, reach), fb = moved(e->b, reach);
 						// Counter-clockwise like the edge's own triangle, or clockwise if that one was.
 						std::vector<vertex> t = e->clockwise ? std::vector<vertex>{ a, b, fb, a, fb, fa } : std::vector<vertex>{ a, fb, b, a, fa, fb };
-						skirts.push_back({ e->sector, e->key, std::move(t) });
+						auto key = e->key;
+						std::get<0>(key) = blend::alpha;
+						std::get<4>(key)[3] = 0.0f; // no alpha from the material's own light, all of the corner's
+						std::get<4>(key)[7] = 1.0f;
+						std::get<7>(key) = false;
+						skirts.push_back({ e->sector, key, std::move(t) });
 					}
 				}
-			for(auto& s : skirts)
-			{
-				auto& into = level_triangles[s.sector][s.key];
-				into.insert(into.end(), s.triangles.begin(), s.triangles.end());
-			}
+			for(const skirt& s : skirts)
+				add_see_through(s.key, s.triangles, s.sector);
 		}
 		for(auto& [sector, triangles] : level_triangles)
 		{
@@ -1654,7 +1702,7 @@ namespace openrayman
 		bool indexed_deferred = false;
 		bool backdrop_pass = false;
 		bool sky_pass = false;
-		int marsh_slice = -1; // the marsh backdrop slice being drawn (-1: none)
+		glm::vec2 marsh_slide(0.0f); // of the marsh backdrop card being drawn, in its picture's u and v
 		submission::stage(submission::pass::setup);
 		// The sky pass's own view, model and eye, to return to after a lightning card.
 		glm::mat4 sky_vp_now(1.0f), sky_model_now(1.0f);
@@ -1736,13 +1784,9 @@ namespace openrayman
 					m_device.set_level_well({2.0f, 0.0f, 0.0f, 0.0f});
 					m_device.set_level_lake({1.0f, float(std::fmod(m_time, 6283.1853))});
 				}
-				else if(b.well == 9 && marsh_slice >= 0)
-				{
-					// A marsh forest backdrop: this pass's slice of its alpha (shader); the faint tree
-					// masses are slice 0, the bright core slice 2.
-					constexpr float cuts[4] = { 0.0f, 0.35f, 0.7f, 1.0f };
-					m_device.set_level_well({9.0f, cuts[marsh_slice], cuts[marsh_slice + 1], 0.0f});
-				}
+				else if(b.well == 9)
+					// A marsh forest backdrop: how far its glow has slid behind the leaves (shader).
+					m_device.set_level_well({9.0f, marsh_slide.x, marsh_slide.y, 0.0f});
 				else if(m_soft_beams && b.well == 7)
 					m_device.set_level_well({7.0f, 0.0f, 0.0f, 0.0f}); // the lasers' floor glow fades out (shader)
 				else if(m_lanterns_glow && b.well == 6)
@@ -1945,46 +1989,27 @@ namespace openrayman
 		}
 
 		// Ours (Visual improvements, user 2026-12-21): the marsh forest backdrops, as far scenery behind
-		// everything. Each card is drawn three times, a slice of its alpha each, from a point that
-		// follows the camera only partly about the card's anchor, 40 units in front of it on the camera's
-		// side and a little above its foot (the bright core 10%, the middle 30%,
-		// the faint tree masses 55%) and stands 300, 140 and 60 units further back from it, the card
-		// grown evenly to 45%, 60% and 80% of the size it has from the anchor: widened but not raised,
-		// it was stretched sideways and too big (user, 2026-12-21). So the core barely moves, the trees in front of it more; then the depth is cleared
-		// and the world, water and trees included, draws over them. Near the card's plane it fades out,
-		// as its side flips there.
+		// everything: drawn first where the game has them, then the depth is cleared and the world,
+		// water and trees included, draws over them. Each card is a window of dark leaves that stays
+		// put, as the level frames it between its trees, with the far trees and the glow behind it
+		// (marsh_layers.h) sliding as the camera moves round it: by the sine of the angle it is seen
+		// at, so the slide has an end. Up and down it is halved; the ride looks up at every card.
 		if(!m_marsh_cards.empty() && !m_world_hidden)
 		{
 			submission::stage(submission::pass::sky);
 			set_model(identity);
 			m_device.set_level_lighting(m_lighting ? level_lighting::scenery : level_lighting::stand_in);
-			constexpr float follow[3] = { 0.55f, 0.3f, 0.1f }, back[3] = { 60.0f, 140.0f, 300.0f }, seen[3] = { 0.8f, 0.6f, 0.45f };
-			for(marsh_slice = 2; marsh_slice >= 0; marsh_slice--)
-				for(const marsh_card& card : m_marsh_cards)
-				{
-					const float side = glm::dot(glm::vec2(eye) - glm::vec2(card.centre), card.normal);
-					const float fade = glm::smoothstep(5.0f, 30.0f, std::abs(side));
-					if(fade <= 0.0f)
-						continue;
-					const glm::vec2 inward = side < 0 ? -card.normal : card.normal;
-					const glm::vec3 anchor(glm::vec2(card.centre) + inward * 40.0f, card.foot + 5.0f);
-					const glm::vec3 far_eye = anchor + (eye - anchor) * follow[marsh_slice] + glm::vec3(inward * back[marsh_slice], 0.0f);
-					m_device.set_level_part_alpha(fade);
-					// Grown evenly about the card's foot, so its picture keeps its shape, to a share of the
-					// size the card has from its anchor: far layers come out smaller, as far woods do.
-					const float grow = seen[marsh_slice] * (40.0f + back[marsh_slice]) / 40.0f;
-					const glm::vec3 foot(card.centre.x, card.centre.y, card.foot);
-					set_model(glm::translate(identity, foot) * glm::scale(identity, glm::vec3(grow))
-						* glm::translate(identity, -foot));
-					glm::mat4 far_camera = camera;
-					far_camera[3] = glm::vec4(far_eye, 1);
-					m_device.set_level_view_projection(projection * glm::inverse(far_camera));
-					m_device.set_level_camera(fog_override ? eye : far_eye);
-					m_device.set_level_sky_eye(far_eye);
-					set_blend(card.b.mode);
-					draw_batches(std::span(&card.b, 1), card.b.mode);
-				}
-			marsh_slice = -1;
+			for(const marsh_card& card : m_marsh_cards)
+			{
+				const glm::vec3 to = card.centre - eye;
+				const float distance = glm::length(to);
+				if(distance < 1e-3f)
+					continue;
+				// A third of the picture's width; it is two thirds as wide as the three panels are high.
+				marsh_slide = glm::vec2(0.3f * glm::dot(to, card.right), 0.1f * glm::dot(to, card.down)) / distance;
+				set_blend(card.b.mode);
+				draw_batches(std::span(&card.b, 1), card.b.mode);
+			}
 			m_device.set_level_part_alpha(1.0f);
 			set_model(identity);
 			clear_depth();
