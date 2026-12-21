@@ -250,7 +250,9 @@ TEST_CASE("basic actor sweep includes receiving actor surfaces along a long move
 	CHECK(game::actor_collision_triangles(vm, p.so).empty()); // outside old point-based reach
 	game::move_actor(m, p.so, p.actor, 1000, {}, &vm);
 	CHECK(m.f32(p.transform + 4) == doctest::Approx(19.75f));
-	CHECK(m.u32(p.report + 4) == 4);
+	// A wall, and an actor contact: the surface belongs to another actor (0x494420 sweeps it as
+	// source 1, record type 2, 0x43F510 sets 0x10000), moving or not.
+	CHECK(m.u32(p.report + 4) == (0x10000u | 4u));
 	CHECK(m.u32(p.report + 8 + 0x24) == owner);
 }
 
