@@ -1949,8 +1949,8 @@ namespace openrayman
 		// follows the camera only partly about the card's anchor, 40 units in front of it on the camera's
 		// side and a little above its foot (the bright core 10%, the middle 30%,
 		// the faint tree masses 55%) and stands 300, 140 and 60 units further back from it, the card
-		// widened to match but not raised: a far forest is a wide, low band, not a wall over the
-		// viewer. So the core barely moves, the trees in front of it more; then the depth is cleared
+		// grown evenly to 45%, 60% and 80% of the size it has from the anchor: widened but not raised,
+		// it was stretched sideways and too big (user, 2026-12-21). So the core barely moves, the trees in front of it more; then the depth is cleared
 		// and the world, water and trees included, draws over them. Near the card's plane it fades out,
 		// as its side flips there.
 		if(!m_marsh_cards.empty() && !m_world_hidden)
@@ -1958,7 +1958,7 @@ namespace openrayman
 			submission::stage(submission::pass::sky);
 			set_model(identity);
 			m_device.set_level_lighting(m_lighting ? level_lighting::scenery : level_lighting::stand_in);
-			constexpr float follow[3] = { 0.55f, 0.3f, 0.1f }, back[3] = { 60.0f, 140.0f, 300.0f };
+			constexpr float follow[3] = { 0.55f, 0.3f, 0.1f }, back[3] = { 60.0f, 140.0f, 300.0f }, seen[3] = { 0.8f, 0.6f, 0.45f };
 			for(marsh_slice = 2; marsh_slice >= 0; marsh_slice--)
 				for(const marsh_card& card : m_marsh_cards)
 				{
@@ -1970,9 +1970,12 @@ namespace openrayman
 					const glm::vec3 anchor(glm::vec2(card.centre) + inward * 40.0f, card.foot + 5.0f);
 					const glm::vec3 far_eye = anchor + (eye - anchor) * follow[marsh_slice] + glm::vec3(inward * back[marsh_slice], 0.0f);
 					m_device.set_level_part_alpha(fade);
-					const float wide = (40.0f + back[marsh_slice]) / 40.0f;
-					set_model(glm::translate(identity, card.centre) * glm::scale(identity, glm::vec3(wide, wide, 1.0f))
-						* glm::translate(identity, -card.centre));
+					// Grown evenly about the card's foot, so its picture keeps its shape, to a share of the
+					// size the card has from its anchor: far layers come out smaller, as far woods do.
+					const float grow = seen[marsh_slice] * (40.0f + back[marsh_slice]) / 40.0f;
+					const glm::vec3 foot(card.centre.x, card.centre.y, card.foot);
+					set_model(glm::translate(identity, foot) * glm::scale(identity, glm::vec3(grow))
+						* glm::translate(identity, -foot));
 					glm::mat4 far_camera = camera;
 					far_camera[3] = glm::vec4(far_eye, 1);
 					m_device.set_level_view_projection(projection * glm::inverse(far_camera));
