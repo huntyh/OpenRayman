@@ -304,6 +304,11 @@ namespace openrayman
 			glm::vec3 center; // drawn farthest first
 		};
 		std::vector<see_through> m_see_through; // of the static geometry, one per object and texture
+		// The marsh levels' forest backdrops (Visual improvements), taken out of the world and drawn
+		// first, as distant scenery: each from a point the camera's position only partly carries,
+		// about the spot in front of the card (on the camera's side) where it looks as the game shows it.
+		struct marsh_card { batch b; glm::vec3 centre; glm::vec2 normal; float foot; };
+		std::vector<marsh_card> m_marsh_cards;
 		struct see_through_triangle
 		{
 			glm::vec3 centre;

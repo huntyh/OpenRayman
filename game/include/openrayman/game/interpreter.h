@@ -181,7 +181,17 @@ namespace openrayman::game
 		};
 		std::map<std::uint32_t, far_motion> limit_motions, gate_motions;
 		std::set<std::uint32_t> frozen_by_limit, frozen_by_gate;
-		bool frozen_in_motion(std::uint32_t so) const { return frozen_by_limit.contains(so) || frozen_by_gate.contains(so); }
+		// Also hidden: one its own limit paused since the level loaded that never ran yet, still in
+		// its saved pose, often a placeholder (Ski_10's far piranhas hung in the air; user,
+		// 2026-12-21). Not for the far gate: card 149 shows those actors' first look from afar.
+		bool frozen_in_motion(std::uint32_t so) const
+		{
+			auto never_ran = [so](const std::map<std::uint32_t, far_motion>& motions) {
+				const auto it = motions.find(so);
+				return it != motions.end() && !it->second.seen;
+			};
+			return frozen_by_limit.contains(so) || frozen_by_gate.contains(so) || never_ran(limit_motions);
+		}
 		// Follows one actor's position while it runs; on the frame it gets paused, marks it frozen
 		// when it had moved in the last 30 frames.
 		void follow_motion(std::map<std::uint32_t, far_motion>& motions, std::set<std::uint32_t>& frozen,

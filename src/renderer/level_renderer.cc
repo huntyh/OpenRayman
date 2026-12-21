@@ -291,6 +291,7 @@ namespace openrayman
 		m_lightning_textures.clear();
 		m_batches.clear();
 		m_see_through.clear();
+		m_marsh_cards.clear();
 		m_see_through_triangles.clear();
 		m_camera_sector.reset();
 		m_pause_background_start.reset();
@@ -621,6 +622,20 @@ namespace openrayman
 		// Static geometry is lit once here, by the lights its sector lists for scenery; meshes placed
 		// per frame (`lit` empty) are lit as they're drawn.
 		bool marsh_backdrops = false; // a marsh forest backdrop (code 9) is in this level
+		// The level's middle, to tell which side of a marsh backdrop card the play area is on.
+		glm::vec3 level_centre(0.0f);
+		{
+			glm::dvec3 sum(0.0);
+			std::size_t count = 0;
+			for(const placed_geometry& placed : geometry)
+				if(placed.visible && placed.object.bounding_centre)
+				{
+					const vec3 c = placed.world.apply(*placed.object.bounding_centre);
+					sum += glm::dvec3(c[0], c[1], c[2]);
+					count++;
+				}
+			if(count) level_centre = glm::vec3(sum / double(count));
+		}
 		auto add = [&](const geometric_object& object, const affine& world, by_texture& triangles, std::vector<sprite_instance>& sprites,
 			std::span<const light* const> lit, bool element_order = false) {
 			stats.meshes++;
@@ -860,6 +875,36 @@ namespace openrayman
 			// back to front (a leaf in front of the waterfall must go over it, not under).
 			by_texture own;
 			add(placed.object, placed.world, own, m_sprites, lit);
+			// A marsh forest backdrop card leaves the world: drawn first as far scenery (m_marsh_cards),
+			// with its box, foot and the horizontal normal of its plane.
+			{
+				glm::vec3 lo(1e30f), hi(-1e30f);
+				glm::vec2 normal(0.0f);
+				for(const auto& [key, list] : own)
+					if(std::get<6>(key) == 9)
+					{
+						for(const vertex& v : list)
+							lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
+						if(list.size() >= 3 && glm::dot(normal, normal) < 1e-8f)
+							normal = glm::vec2(glm::cross(list[1].position - list[0].position, list[2].position - list[0].position));
+					}
+				if(lo.x < 1e29f)
+				{
+					const glm::vec3 centre = (lo + hi) * 0.5f;
+					if(glm::dot(normal, normal) < 1e-8f) normal = glm::vec2(level_centre) - glm::vec2(centre);
+					normal = glm::dot(normal, normal) > 1e-8f ? glm::normalize(normal) : glm::vec2(1.0f, 0.0f);
+					const std::size_t sector = g < sectors.size() && sectors[g] ? *sectors[g] : no_sector;
+					for(auto it = own.begin(); it != own.end();)
+					{
+						if(std::get<6>(it->first) != 9) { ++it; continue; }
+						std::vector<batch> one;
+						append(by_texture{ { it->first, it->second } }, one);
+						one.front().sector = sector;
+						m_marsh_cards.push_back({ one.front(), centre, normal, lo.z });
+						it = own.erase(it);
+					}
+				}
+			}
 			for(auto& [key, list] : own)
 			{
 				const std::size_t sector = g < sectors.size() && sectors[g] ? *sectors[g] : no_sector;
@@ -1609,6 +1654,7 @@ namespace openrayman
 		bool indexed_deferred = false;
 		bool backdrop_pass = false;
 		bool sky_pass = false;
+		int marsh_slice = -1; // the marsh backdrop slice being drawn (-1: none)
 		submission::stage(submission::pass::setup);
 		// The sky pass's own view, model and eye, to return to after a lightning card.
 		glm::mat4 sky_vp_now(1.0f), sky_model_now(1.0f);
@@ -1690,9 +1736,13 @@ namespace openrayman
 					m_device.set_level_well({2.0f, 0.0f, 0.0f, 0.0f});
 					m_device.set_level_lake({1.0f, float(std::fmod(m_time, 6283.1853))});
 				}
-				else if(b.well == 9)
-					// A marsh forest backdrop: its alpha in three slices seen at these depths behind the card (shader).
-					m_device.set_level_well({9.0f, 8.0f, 25.0f, 60.0f});
+				else if(b.well == 9 && marsh_slice >= 0)
+				{
+					// A marsh forest backdrop: this pass's slice of its alpha (shader); the faint tree
+					// masses are slice 0, the bright core slice 2.
+					constexpr float cuts[4] = { 0.0f, 0.35f, 0.7f, 1.0f };
+					m_device.set_level_well({9.0f, cuts[marsh_slice], cuts[marsh_slice + 1], 0.0f});
+				}
 				else if(m_soft_beams && b.well == 7)
 					m_device.set_level_well({7.0f, 0.0f, 0.0f, 0.0f}); // the lasers' floor glow fades out (shader)
 				else if(m_lanterns_glow && b.well == 6)
@@ -1891,6 +1941,53 @@ namespace openrayman
 			m_device.set_level_camera(eye);
 			m_device.set_level_sky_eye(eye);
 			backdrop_pass = false;
+			use_fog(m_camera_sector);
+		}
+
+		// Ours (Visual improvements, user 2026-12-21): the marsh forest backdrops, as far scenery behind
+		// everything. Each card is drawn three times, a slice of its alpha each, from a point that
+		// follows the camera only partly about the card's anchor, 40 units in front of it on the camera's
+		// side and a little above its foot (the bright core 10%, the middle 30%,
+		// the faint tree masses 55%) and stands 300, 140 and 60 units further back from it, the card
+		// widened to match but not raised: a far forest is a wide, low band, not a wall over the
+		// viewer. So the core barely moves, the trees in front of it more; then the depth is cleared
+		// and the world, water and trees included, draws over them. Near the card's plane it fades out,
+		// as its side flips there.
+		if(!m_marsh_cards.empty() && !m_world_hidden)
+		{
+			submission::stage(submission::pass::sky);
+			set_model(identity);
+			m_device.set_level_lighting(m_lighting ? level_lighting::scenery : level_lighting::stand_in);
+			constexpr float follow[3] = { 0.55f, 0.3f, 0.1f }, back[3] = { 60.0f, 140.0f, 300.0f };
+			for(marsh_slice = 2; marsh_slice >= 0; marsh_slice--)
+				for(const marsh_card& card : m_marsh_cards)
+				{
+					const float side = glm::dot(glm::vec2(eye) - glm::vec2(card.centre), card.normal);
+					const float fade = glm::smoothstep(5.0f, 30.0f, std::abs(side));
+					if(fade <= 0.0f)
+						continue;
+					const glm::vec2 inward = side < 0 ? -card.normal : card.normal;
+					const glm::vec3 anchor(glm::vec2(card.centre) + inward * 40.0f, card.foot + 5.0f);
+					const glm::vec3 far_eye = anchor + (eye - anchor) * follow[marsh_slice] + glm::vec3(inward * back[marsh_slice], 0.0f);
+					m_device.set_level_part_alpha(fade);
+					const float wide = (40.0f + back[marsh_slice]) / 40.0f;
+					set_model(glm::translate(identity, card.centre) * glm::scale(identity, glm::vec3(wide, wide, 1.0f))
+						* glm::translate(identity, -card.centre));
+					glm::mat4 far_camera = camera;
+					far_camera[3] = glm::vec4(far_eye, 1);
+					m_device.set_level_view_projection(projection * glm::inverse(far_camera));
+					m_device.set_level_camera(fog_override ? eye : far_eye);
+					m_device.set_level_sky_eye(far_eye);
+					set_blend(card.b.mode);
+					draw_batches(std::span(&card.b, 1), card.b.mode);
+				}
+			marsh_slice = -1;
+			m_device.set_level_part_alpha(1.0f);
+			set_model(identity);
+			clear_depth();
+			m_device.set_level_view_projection(view_projection);
+			m_device.set_level_camera(eye);
+			m_device.set_level_sky_eye(eye);
 			use_fog(m_camera_sector);
 		}
 
