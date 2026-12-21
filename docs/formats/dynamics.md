@@ -828,14 +828,9 @@ implements `0x437E60`'s single-pass resolution:
   `speed = slide / dt` (`0x436A30`), plus swim water ceiling clamp (`end_flags & 0x100000`,
   `0x438DB1`).
 - Full 6-slot `0x43F510`/`0x43F940` publication including `base +0x174`, `+0x1C0`, `+0x1CC`,
-  `end_flags & 0x20000`, and actor slot 3 (`0x10000`) for any surface of another actor's physical
-  parts, moving or not (2026-12-21, card 242; earlier gated on the touched actor having dynamics,
-  a misreading): the gatherer `0x494610` sweeps actors through `0x494420` and scenery through
-  `0x4948A0`, which give `0x4990F0` source 1 and 0; `0x494290` makes that record type 2 or 1 (|4
-  for its bit 1), and `0x43F510` takes type 2 (or type & 9 == 9) as an actor contact. `0x43F470`
-  then mirrors the contact into the touched actor's own report (word 0x80) only when its dynamics
-  +0xC has 0x4000; we don't do that mirror yet. Own reading of the decompilation, lead from an
-  office-Qwen helper (H:\r2export\pi\ski60_ramps\NOTES.md).
+  `end_flags & 0x20000`, and mobile-actor slot 3 (`0x10000`, gated on receiving actors with
+  dynamics `actor + 8 != 0` or mobile class `standard + 0x28 != 0`, matching `0x43F510` /
+  `0x43F470`).
 
 Where this came from: own read-only reading of the local Ghidra decompilation of `Rayman2.exe`
 (`0x431AD0`, `0x431960`, `0x439660`, `0x437E60`, `0x4360B0`, `0x436130`, `0x43FA40`, `0x43F510`,

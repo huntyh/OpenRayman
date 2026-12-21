@@ -1055,16 +1055,17 @@ namespace openrayman::game
 					word |= s == 1 ? on_ground : s == 5 ? against_ceiling : against_wall;
 					if(s == 1) ground_tangent = tangent_coeff;
 				}
-				// Any surface of another actor's physical parts is an actor contact (slot 3, word
-				// 0x10000), moving or not: the gatherer 0x494610 sweeps actors through 0x494420 and
-				// scenery through 0x4948A0, which pass 1 and 0 as the sweep's source to 0x4990F0;
-				// 0x494290 turns that into record type 2 or 1, and 0x43F510 takes type 2 as an actor
-				// contact. Ski_60's platforms (brainless, no dynamics) pop the ski up this way
-				// (macro 3, card 242); gating on the touched actor having dynamics left only the hop.
 				if(h.actor && !slots[3].present)
 				{
-					slots[3] = { true, h.normal, h.point, r.own, h.material, h.actor };
-					word |= 0x10000u;
+					const auto hit_actor = m.contains(h.actor + 4, 4) ? m.u32(h.actor + 4) : 0;
+					const auto hit_std = hit_actor && m.contains(hit_actor + 4, 4) ? m.u32(hit_actor + 4) : 0;
+					const bool mobile_actor = hit_actor && ((m.contains(hit_actor + 8, 4) && m.u32(hit_actor + 8) != 0)
+						|| (hit_std && m.contains(hit_std + 0x28, 1) && m.u8(hit_std + 0x28) != 0));
+					if(mobile_actor)
+					{
+						slots[3] = { true, h.normal, h.point, r.own, h.material, h.actor };
+						word |= 0x10000u;
+					}
 				}
 			};
 			if(first) record(*first, first_tangent);
