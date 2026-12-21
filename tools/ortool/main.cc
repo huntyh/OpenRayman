@@ -1835,6 +1835,8 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 	// ORTOOL_SURVEY=1: at the end, every actor with a brain: its custom bits at the start, behaviour
 	// and state changes over the run, and how far it got from where it started.
 	vm.lift_view_pause = std::getenv("ORTOOL_LIFT") && std::string_view(std::getenv("ORTOOL_LIFT")) == "1";
+	// ORTOOL_FAR=1: far actors keep running, as with Visual improvements (interpreter::run_far).
+	vm.run_far = std::getenv("ORTOOL_FAR") && std::string_view(std::getenv("ORTOOL_FAR")) == "1";
 	const bool survey = std::getenv("ORTOOL_SURVEY") != nullptr;
 	struct surveyed { std::array<float, 3> start{}; float farthest = 0; int behaviour_changes = 0, state_changes = 0;
 		std::pair<std::uint32_t, std::uint32_t> last{}; std::uint32_t bits = 0; std::uint8_t gate = 0; bool placed = false; };

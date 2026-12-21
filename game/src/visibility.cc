@@ -38,7 +38,7 @@ namespace openrayman::game
 				return;
 			const auto bits = memory.u32(standard + 0x24);
 			const auto sphere = memory.contains(so + 0x34, 4) ? memory.u32(so + 0x34) : 0;
-			bool outside = false;
+			bool outside = false, out_of_frustum = false;
 			float fade = 1;
 			if(sphere && memory.contains(sphere, 0x10))
 				if(auto placement = global_placement(memory, so))
@@ -48,6 +48,7 @@ namespace openrayman::game
 					for(std::size_t i = 0; i < frustum.size() && !outside; ++i)
 						outside = lengths[i] > 0 &&
 							dot(frustum[i].normal, center) + frustum[i].offset < -radius * lengths[i];
+					out_of_frustum = outside;
 					// 0x45C450 -> 0x413750/0x413770, 0x41EE90: the near edge of the sphere
 					// (camera depth minus radius) against the actor's own far limit (+0x2B).
 					// Past the fade start (+0x2A) the actor fades linearly to nothing at the
@@ -67,6 +68,9 @@ namespace openrayman::game
 					}
 				}
 			memory.write<std::uint32_t>(standard + 0x24, outside ? bits | 0x800u : bits & ~0x800u);
+			// Out of view by distance alone (interpreter::far_only): in the frustum, past its own limit.
+			if(outside && !out_of_frustum) vm.far_only.insert(so);
+			else vm.far_only.erase(so);
 			// Was it moving when its own limit paused it? (interpreter::frozen_in_motion)
 			if(bits & 0x200000)
 				if(auto placement = global_placement(memory, so))

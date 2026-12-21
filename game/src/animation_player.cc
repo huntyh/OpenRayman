@@ -609,7 +609,7 @@ namespace openrayman::game
 			// block flags it at +0x29 (0x80): the Menu's three Globox kids sleep out of view there and
 			// stay silent in the real game, where ours squeaked all the time (card 104).
 			const bool far_frozen = (custom & 0x40000) && standard && (m.u8(standard + 0x29) & 0x80);
-			const bool other_frozen = (custom & 0x2000) || ((custom & 0x800) && (custom & 0x1001));
+			const bool other_frozen = (custom & 0x2000) || ((custom & 0x800) && (custom & 0x1001) && !vm.far_only_lifted(self));
 			// Ours (Visual improvements, card 245): actors with a distance limit stay drawn from afar,
 			// so the far gate no longer stops their animation there (the Learn_30 Globox kids danced
 			// frozen in place). Brain and movement keep the gate, and the far animation stays silent.
@@ -704,7 +704,8 @@ namespace openrayman::game
 					for(int axis = 0; axis < 3; axis++)
 						distance += std::abs(here->m[axis][3] - main->m[axis][3]);
 					std::uint8_t flags = m.u8(standard + 0x29);
-					const bool far = float(m.u8(standard + 0x33)) <= distance;
+					// Ours: lifted far actors keep running (interpreter::run_far); the bit is only the engine's.
+					const bool far = float(m.u8(standard + 0x33)) <= distance && !vm.far_pause_lifted(self);
 					m.write<std::uint8_t>(standard + 0x29, far ? flags | 0x80 : flags & 0x7F);
 					vm.follow_motion(vm.gate_motions, vm.frozen_by_gate, self,
 						{ here->m[0][3], here->m[1][3], here->m[2][3] }, far, (flags & 0x80) != 0);

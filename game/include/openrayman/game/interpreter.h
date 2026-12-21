@@ -170,6 +170,20 @@ namespace openrayman::game
 		// with 0x1000, which an actor's own distance limit also sets) or by the far gate (0x80000 /
 		// 0x400000 with +0x29 bit 0x80), to find the actors whose waking up does something.
 		bool lift_view_pause = false;
+
+		// Ours (Visual improvements, card 245; user, 2026-12-21): far actors keep running. The game
+		// pauses an actor past its own distance limit (custom 0x200000 sets the out-of-view bit 0x800,
+		// which with 0x1000 stops it) or past the far gate to the main actor (+0x29 bit 0x80), a 1999
+		// speed trick; frozen far away they looked wrong (piranhas hanging mid-jump, kids stiff, Lums
+		// popping in). Now only the off-screen pause stays as in the game. The out-of-view bit itself
+		// is unchanged for the scripts; `far_only` holds the actors whose bit is set by distance alone.
+		// A survey of all levels (ortool ORTOOL_LIFT/ORTOOL_SURVEY, H:\r2export\survey) found only
+		// Ski_10's piranha and zombie chickens using the wake-up as a trigger: keep_far_pause, filled by
+		// install_gameplay_fixes, keeps the game's pause for them.
+		bool run_far = false;
+		std::set<std::uint32_t> far_only, keep_far_pause;
+		bool far_pause_lifted(std::uint32_t so) const { return run_far && !keep_far_pause.contains(so); }
+		bool far_only_lifted(std::uint32_t so) const { return far_only.contains(so) && far_pause_lifted(so); }
 		std::set<std::uint32_t> first_look_done;
 
 		// Actors paused while they were moving (they had moved within the last half second), by their

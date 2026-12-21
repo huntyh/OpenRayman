@@ -2171,6 +2171,13 @@ namespace
 		return standard && (a.live->u32(standard + 0x24) & 0x200800) == 0x200800;
 	}
 
+	// An environment switch set to "0".
+	bool env_off(const char* name)
+	{
+		const char* value = std::getenv(name);
+		return value && std::string_view(value) == "0";
+	}
+
 	bool smooth_motion_enabled(const app& a)
 	{
 		if(a.screenshot || !a.vm || !a.scripts)
@@ -3032,6 +3039,7 @@ namespace
 					if(previous.visual_improvements != a.options.visual_improvements)
 					{
 						vm.visual_improvements = a.options.visual_improvements;
+						vm.run_far = a.options.visual_improvements && !env_off("OPENRAYMAN_FAR_ACTORS");
 						vm.particles().richer_water = a.options.visual_improvements;
 						a.level->set_visual_improvements(a.game->game_dsb().levels[a.level_index], a.options.visual_improvements);
 						a.device->set_scene_hdr(a.options.visual_improvements);
@@ -3260,6 +3268,8 @@ namespace
 			if(header.fix_actors.size() > 2)
 				a.rumble_world = a.vm->super_object_of(header.fix_actors[2].address());
 			a.vm->visual_improvements = a.options.visual_improvements;
+			// Far actors keep running (card 245); OPENRAYMAN_FAR_ACTORS=0 keeps the game's pause.
+			a.vm->run_far = a.options.visual_improvements && !env_off("OPENRAYMAN_FAR_ACTORS");
 			a.vm->particles().richer_water = a.options.visual_improvements;
 			a.vm->set_oxygen_pickup_material(files.memory);
 			openrayman::game::register_handlers(*a.vm);

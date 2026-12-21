@@ -1757,7 +1757,7 @@ namespace openrayman::game
 		auto [bits, flags] = custom_bits(m_memory, actor_of(self));
 		if(lift_view_pause)
 			return !(bits & 0x10000);
-		if((bits & 0x1800) == 0x1800 || (bits & 0x10000))
+		if(((bits & 0x1800) == 0x1800 && !far_only_lifted(self)) || (bits & 0x10000))
 			return false;
 		return !((bits & 0x80000) && (flags & 0x80));
 	}
@@ -1767,7 +1767,7 @@ namespace openrayman::game
 		auto [bits, flags] = custom_bits(m_memory, actor_of(self));
 		if(lift_view_pause)
 			return !(bits & 0x8000);
-		if((bits & 0x1800) == 0x1800 || (bits & 0x8000))
+		if(((bits & 0x1800) == 0x1800 && !far_only_lifted(self)) || (bits & 0x8000))
 			return false;
 		return !((bits & 0x400000) && (flags & 0x80));
 	}

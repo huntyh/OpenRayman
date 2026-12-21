@@ -101,6 +101,13 @@ namespace openrayman::game
 		if(!same_level(level, "Ski_10"))
 			return;
 
+		// The far actors that keep the game's distance pause when Visual improvements lifts it
+		// (interpreter::keep_far_pause): they wake as the player arrives and attack. The piranha (28)
+		// and the five zombie chickens (25-27 on the river, 33-34 in the side tunnel; one AI model).
+		for(const std::size_t node : { 25u, 26u, 27u, 28u, 33u, 34u })
+			if(node < tree.nodes().size())
+				vm.keep_far_pause.insert(tree.node(node).at.address());
+
 		const live_memory& m = vm.memory();
 		std::vector<rising_chicken_target> targets;
 		std::uint32_t shared_model = 0;
