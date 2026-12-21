@@ -3969,6 +3969,18 @@ namespace
 				if(alpha < 1.0f && a.camera_snapshot.valid)
 					unpack(a.camera_snapshot.blended(alpha), eye, forward, up);
 			}
+		// Flying (Tab) while the scripts run: the view is the fly camera's, but the game's view checks
+		// (in view, distance limits) still go by the game camera, as the game has no other. From the
+		// fly camera, flying near Ski_10's tunnel chickens woke them, far from Rayman (user, 2026-12-21).
+		if(level_view && !a.playing && a.scripts && a.live && a.camera_super_object)
+			if(auto placed = openrayman::game::global_placement(*a.live, a.camera_super_object))
+			{
+				const auto& m = *placed;
+				tick_eye = glm::vec3(m.m[0][3], m.m[1][3], m.m[2][3]);
+				const glm::vec3 back(-m.m[0][1], -m.m[1][1], -m.m[2][1]), top(m.m[0][2], m.m[1][2], m.m[2][2]);
+				if(glm::length(back) > 1e-4f) tick_forward = glm::normalize(back);
+				if(glm::length(top) > 1e-4f) tick_up = glm::normalize(top);
+			}
 		if(level_view)
 		{
 			// Like the game: the background colour of the fog where the camera is; a plain sky elsewhere.
