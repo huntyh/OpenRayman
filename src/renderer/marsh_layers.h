@@ -64,6 +64,22 @@ namespace openrayman
 			return out;
 		}
 
+		// Two panels that don't belong together, one ending where row `seam` starts: towards the join each
+		// takes on more of the other's mirror image, until they are the same there.
+		inline void join(plane& picture, int seam)
+		{
+			const plane before = picture;
+			constexpr int reach = 14;
+			for(int y = std::max(seam - reach, 0); y < std::min(seam + reach, picture.height); y++)
+			{
+				const int mirror = 2 * seam - 1 - y;
+				const float away = (std::abs(float(y) + 0.5f - float(seam)) - 0.5f) / float(reach); // 0 at the join
+				const float other = 0.5f * (1 - away) * (1 - away) * (1 + 2 * away);
+				for(int x = 0; x < picture.width; x++)
+					picture.at[std::size_t(y) * std::size_t(picture.width) + std::size_t(x)] = before(x, y) * (1 - other) + before(x, mirror) * other;
+			}
+		}
+
 		// RGBA texels of the layers of a picture given as its alpha.
 		inline std::vector<std::uint8_t> layers(const plane& picture)
 		{

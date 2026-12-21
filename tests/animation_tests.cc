@@ -1,6 +1,7 @@
 // First draft of these tests written by the local model, then reviewed.
 
 #include "../src/renderer/marsh_layers.h"
+#include "../src/renderer/marsh_paths.h"
 #include <openrayman/animation.h>
 #include <openrayman/actor.h>
 #include <openrayman/game/pose_improvements.h>
@@ -642,4 +643,30 @@ TEST_CASE("marsh backdrop layers multiply back into the picture and leave no cop
 	CHECK(part(21, 5, 0) > 0.99f);                          // the trunk is not in the leaves
 	CHECK(part(21, 5, 1) == doctest::Approx(0.7f).epsilon(0.02)); // but in the trees
 	CHECK(part(21, 5, 2) > 0.95f);                          // and not in the glow
+}
+
+TEST_CASE("marsh backdrop panels that don't belong together meet without a line")
+{
+	marsh::plane picture{ 4, 64, {} };
+	for(int y = 0; y < 64; y++) picture.at.insert(picture.at.end(), 4, y < 32 ? 0.2f : 1.0f);
+	marsh::join(picture, 32);
+	CHECK(picture(1, 31) == doctest::Approx(picture(1, 32)));
+	CHECK(picture(1, 10) == doctest::Approx(0.2f)); // away from the join nothing changes
+	CHECK(picture(1, 50) == doctest::Approx(1.0f));
+}
+
+TEST_CASE("marsh backdrops stand where the level has them on the camera's path and follow away from it")
+{
+	std::vector<std::array<float, 3>> path;
+	for(int i = 0; i <= 40; i++) path.push_back({ float(i * 30), 0, 0 });
+	const auto on = marsh::follow(path, { 600, 0, 0 });
+	CHECK(std::abs(on[0]) < 1.0f);
+	CHECK(std::abs(on[1]) < 1.0f);
+	const auto side = marsh::follow(path, { 600, 100, 0 }), further = marsh::follow(path, { 600, 110, 0 });
+	CHECK(side[1] == doctest::Approx(65.0f));
+	CHECK(further[1] - side[1] == doctest::Approx(6.5f));
+	const auto none = marsh::follow({}, { 600, 100, 0 });
+	CHECK(none[1] == 0.0f);
+	for(const char* level : { "Ski_10", "Ski_60" }) CHECK(marsh::camera_path(level).size() > 10);
+	CHECK(marsh::camera_path("Chase_22").empty()); // its pictures are framed closely and stay put
 }

@@ -5,6 +5,7 @@
 #include <renderer/level_renderer.h>
 #include <renderer/backdrop.h>
 #include <renderer/marsh_layers.h>
+#include <renderer/marsh_paths.h>
 #include <renderer/render_device.h>
 #include <renderer/transparent_order.h>
 #include <openrayman/game/profiler.h>
@@ -553,23 +554,24 @@ namespace openrayman
 		return texture;
 	}
 
-	level_renderer::gpu_texture level_renderer::marsh_layers(std::span<const std::unique_ptr<cnt_archive>> archives)
+	level_renderer::gpu_texture level_renderer::marsh_layers(std::span<const std::unique_ptr<cnt_archive>> archives, bool middle)
 	{
-		const std::string key = "marsh forest layers";
+		const std::string key = middle ? "marsh forest layers" : "marsh forest layers, no middle";
+		const int panels = middle ? 3 : 2;
 		if(auto it = m_textures.find(key); it != m_textures.end())
 			return it->second;
 		gpu_texture texture;
 		marsh::plane picture;
-		for(int panel = 1; panel <= 3; panel++)
+		for(int panel = 0; panel < panels; panel++)
 			for(const auto& archive : archives)
-				if(const cnt_entry* entry = archive->find("textures_background/fd_marais0" + std::to_string(panel) + "_aaa.gf"))
+				if(const cnt_entry* entry = archive->find("textures_background/fd_marais0" + std::to_string(middle ? panel + 1 : panel * 2 + 1) + "_aaa.gf"))
 				{
 					try
 					{
 						const gf_texture gf = decode_gf(archive->read(*entry));
 						if(picture.height == 0)
 							picture.width = int(gf.width);
-						if(picture.width == int(gf.width) && picture.height == int(gf.height) * (panel - 1))
+						if(picture.width == int(gf.width) && picture.height == int(gf.height) * panel)
 						{
 							picture.height += int(gf.height);
 							for(std::size_t i = 3; i < gf.rgba.size(); i += 4)
@@ -582,8 +584,10 @@ namespace openrayman
 					}
 					break;
 				}
-		if(picture.width > 0 && picture.height * 2 == picture.width * 3) // all three 2:1 panels
+		if(picture.width > 0 && picture.height * 2 == picture.width * panels) // all of them, 2:1 each
 		{
+			if(!middle)
+				marsh::join(picture, picture.height / 2);
 			texture_sampler sampler = level_sampler;
 			sampler.u = sampler.v = texture_wrap::clamp_to_edge;
 			const auto texels = marsh::layers(picture);
@@ -770,14 +774,22 @@ namespace openrayman
 						texture.mode = m_animations[std::size_t(animation)].mode;
 					scroll = element.material->scroll;
 				}
-				// All of a forest card's panels draw from the one picture put together from them.
-				float marsh_panel = 0.0f;
+				// All of a forest card's panels draw from the one picture put together from them; some
+				// cards leave out the middle one.
+				float marsh_panel = 0.0f, marsh_panels = 3.0f;
 				if(well == 9)
 				{
-					if(const gpu_texture layers = marsh_layers(archives); layers.id)
+					const auto panel = [](const triangle_element& e) {
+						constexpr std::string_view start = "textures_background\\fd_marais0";
+						return e.material && e.material->texture && e.material->texture->name.starts_with(start) && e.material->texture->name.size() > start.size()
+							? int(e.material->texture->name[start.size()] - '0') : 0;
+					};
+					const bool middle = std::ranges::count(object.elements, 3, panel) == 0 || std::ranges::count(object.elements, 2, panel) > 0;
+					if(const gpu_texture layers = marsh_layers(archives, middle); layers.id)
 					{
 						texture = layers;
-						marsh_panel = float((*star_name)[std::string_view("textures_background\\fd_marais0").size()] - '1');
+						marsh_panel = middle ? float(panel(element) - 1) : panel(element) == 3 ? 1.0f : 0.0f;
+						marsh_panels = middle ? 3.0f : 2.0f;
 					}
 					else
 						well = 0;
@@ -793,7 +805,7 @@ namespace openrayman
 						vec2 uv = element.uvs[element.uv_triangles[t][k]];
 						uvs[k] = glm::vec2(uv[0], 1.0f - uv[1]);
 						if(well == 9)
-							uvs[k].y = (glm::clamp(uvs[k].y, 0.0f, 1.0f) + marsh_panel) / 3.0f;
+							uvs[k].y = (glm::clamp(uvs[k].y, 0.0f, 1.0f) + marsh_panel) / marsh_panels;
 					}
 					glm::vec4 bounds = uv_bounds(uvs);
 					if(well == 9)
@@ -960,7 +972,8 @@ namespace openrayman
 				append(by_texture{ { it->first, list } }, one);
 				one.front().sector = g < sectors.size() && sectors[g] ? *sectors[g] : no_sector;
 				if(glm::dot(right, right) > 1e-8f && glm::dot(down, down) > 1e-8f)
-					m_marsh_cards.push_back({ one.front(), (lo + hi) * 0.5f, glm::normalize(right), glm::normalize(down) });
+					m_marsh_cards.push_back({ one.front(), (lo + hi) * 0.5f, glm::normalize(right), glm::normalize(down),
+						one.front().texture == marsh_layers(archives, true).id ? 0.7f : 0.55f });
 				it = own.erase(it);
 			}
 			for(auto& [key, list] : own)
@@ -983,7 +996,8 @@ namespace openrayman
 		// (user, 2026-12-21). It lies a little lower than the real water so that always wins, and is
 		// mapped flat in world space at the water's own texel size, so where pieces of it overlap they
 		// look the same.
-		if(marsh_backdrops)
+		// Only Ski_10 and Ski_60 end in the open like that: in Chase_22 it covered the mist below.
+		if(marsh_backdrops && !m_marsh_path.empty())
 		{
 			using point = std::pair<long long, long long>;
 			auto at = [](const glm::vec3& p) { return point{ std::llround(p.x * 10.0), std::llround(p.y * 10.0) }; };
@@ -1302,6 +1316,12 @@ namespace openrayman
 			out.range[i] = glm::vec2(l->near, l->far);
 		}
 		return out;
+	}
+
+	void level_renderer::set_layered_backdrops(const std::string& level, bool enabled)
+	{
+		m_layered_backdrops = enabled;
+		m_marsh_path = marsh::camera_path(level);
 	}
 
 	void level_renderer::set_visual_improvements(const std::string& level, bool enabled)
@@ -1702,6 +1722,7 @@ namespace openrayman
 		bool indexed_deferred = false;
 		bool backdrop_pass = false;
 		bool sky_pass = false;
+		float marsh_foot = 0.7f; // where down its picture its foot starts to fade
 		glm::vec2 marsh_slide(0.0f); // of the marsh backdrop card being drawn, in its picture's u and v
 		submission::stage(submission::pass::setup);
 		// The sky pass's own view, model and eye, to return to after a lightning card.
@@ -1786,7 +1807,7 @@ namespace openrayman
 				}
 				else if(b.well == 9)
 					// A marsh forest backdrop: how far its glow has slid behind the leaves (shader).
-					m_device.set_level_well({9.0f, marsh_slide.x, marsh_slide.y, 0.0f});
+					m_device.set_level_well({9.0f, marsh_slide.x, marsh_slide.y, marsh_foot});
 				else if(m_soft_beams && b.well == 7)
 					m_device.set_level_well({7.0f, 0.0f, 0.0f, 0.0f}); // the lasers' floor glow fades out (shader)
 				else if(m_lanterns_glow && b.well == 6)
@@ -1819,6 +1840,12 @@ namespace openrayman
 				}
 				m_device.set_level_material_ambient(b.ambient);
 				m_device.set_level_material_diffuse(b.diffuse);
+				// Ours: the marsh water sinks into the fog before it reaches the forest pictures (user,
+				// 2026-12-21); Ski_10's own fog ends at 200 units, past the nearer ones.
+				const glm::vec4 water_fog = current_fog;
+				const bool thick = b.well == 8 && !m_marsh_cards.empty() && !m_marsh_path.empty() && current_fog.y > current_fog.x;
+				if(thick)
+					m_device.set_level_fog({ std::min(water_fog.x, 40.0f), std::min(water_fog.y, 130.0f), water_fog.z, 1.0f });
 				covered = cutout_coverage(mode, texture);
 				const auto pipeline = pipeline_for(false, !flash_near, covered, lightning);
 				if(indexed_deferred)
@@ -1832,6 +1859,7 @@ namespace openrayman
 				if(angular_sky) m_device.set_level_angular_sky(0.0f);
 				m_device.set_level_swirl({0, 0});
 				depth_write = mode == blend::none || cores;
+				if(thick) m_device.set_level_fog(water_fog);
 				m_device.set_level_well({0, 0, 0, 0});
 				m_device.set_level_falls({0, 0, 0, 0}); m_device.set_level_falls_second({0, 0, 0, 0});
 				if(flash_near)
@@ -1988,35 +2016,38 @@ namespace openrayman
 			use_fog(m_camera_sector);
 		}
 
-		// Ours (Visual improvements, user 2026-12-21): the marsh forest backdrops, as far scenery behind
-		// everything: drawn first where the game has them, then the depth is cleared and the world,
-		// water and trees included, draws over them. Each card is a window of dark leaves that stays
-		// put, as the level frames it between its trees, with the far trees and the glow behind it
-		// (marsh_layers.h) sliding as the camera moves round it: by the sine of the angle it is seen
-		// at, so the slide has an end. Up and down it is halved; the ride looks up at every card.
-		if(!m_marsh_cards.empty() && !m_world_hidden)
-		{
-			submission::stage(submission::pass::sky);
-			set_model(identity);
+		// Ours (Visual improvements, user 2026-12-21): the marsh forest backdrops. Each card is a window
+		// of dark leaves, with the far trees and the glow behind it (marsh_layers.h) sliding as the
+		// camera moves round it: by the sine of the angle it is seen at, so the slide has an end. Up
+		// and down it is a third of that; the ride looks up at every card.
+		auto draw_marsh = [&](const glm::vec3& shift) {
 			m_device.set_level_lighting(m_lighting ? level_lighting::scenery : level_lighting::stand_in);
+			set_model(glm::translate(identity, shift));
 			for(const marsh_card& card : m_marsh_cards)
 			{
-				const glm::vec3 to = card.centre - eye;
+				marsh_foot = card.foot;
+				const glm::vec3 to = card.centre + shift - eye;
 				const float distance = glm::length(to);
 				if(distance < 1e-3f)
 					continue;
-				// A third of the picture's width; it is two thirds as wide as the three panels are high.
 				marsh_slide = glm::vec2(0.3f * glm::dot(to, card.right), 0.1f * glm::dot(to, card.down)) / distance;
 				set_blend(card.b.mode);
 				draw_batches(std::span(&card.b, 1), card.b.mode);
 			}
-			m_device.set_level_part_alpha(1.0f);
 			set_model(identity);
+		};
+		// Where the marsh ends in the open they are far scenery behind everything: drawn first, then the
+		// depth is cleared and the world, water and trees included, draws over them. Away from the
+		// level's own camera path they go along with the camera most of the way, as if they stood three
+		// times as far off (marsh_paths.h); on it they stand where the level has them. The other levels
+		// have walls behind theirs: those are drawn in their place, after the solid surfaces.
+		const bool marsh_far = !m_marsh_path.empty(), marsh_shown = !m_marsh_cards.empty() && !m_world_hidden;
+		if(marsh_shown && marsh_far)
+		{
+			submission::stage(submission::pass::sky);
+			const auto along = marsh::follow(m_marsh_path, { eye.x, eye.y, eye.z });
+			draw_marsh({ along[0], along[1], along[2] });
 			clear_depth();
-			m_device.set_level_view_projection(view_projection);
-			m_device.set_level_camera(eye);
-			m_device.set_level_sky_eye(eye);
-			use_fog(m_camera_sector);
 		}
 
 		// Solid surfaces first, the level's and the actors'.
@@ -2042,6 +2073,12 @@ namespace openrayman
 		}
 		m_device.set_level_sharpen(0.0f);
 		m_device.set_level_part_alpha(1.0f);
+		if(marsh_shown && !marsh_far)
+		{
+			use_fog(m_camera_sector);
+			draw_marsh(glm::vec3(0.0f));
+			set_blend(current);
+		}
 		submission::stage(submission::pass::cores);
 		// The nearly opaque middle of cut-out-like soft surfaces (a leaf, not its fringe) is solid
 		// too: it hides whatever see-through things lie behind it, however they're sorted (sprites come

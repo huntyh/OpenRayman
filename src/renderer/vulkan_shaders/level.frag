@@ -298,7 +298,7 @@ void main()
 			* textureGrad(u_texture, v_uv + slide * 0.5, uv_dx, uv_dy).g
 			* textureGrad(u_texture, v_uv + slide, uv_dx, uv_dy).b);
 		// Its foot melts into the gloom, where the picture's leaves stop in mid-air.
-		texel.a *= 1.0 - smoothstep(0.7, 0.93, v_uv.y);
+		texel.a *= 1.0 - smoothstep(u_well.w, 0.93, v_uv.y);
 	}
 	float alpha = texel.a * (u_light_alpha > 0.5 ? v_light.a : 1.0) * u_part_alpha;
 	if(u_alpha_to_coverage == 0 && alpha < u_alpha_cut)

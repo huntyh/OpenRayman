@@ -3217,7 +3217,7 @@ namespace
 				}
 			}
 			a.level->set_loose_color_keys(a.options.visual_improvements && !(std::getenv("OPENRAYMAN_LOOSE_KEYS") && std::string_view(std::getenv("OPENRAYMAN_LOOSE_KEYS")) == "0"));
-			a.level->set_layered_backdrops(a.options.visual_improvements && !(std::getenv("OPENRAYMAN_MARSH_LAYERS") && std::string_view(std::getenv("OPENRAYMAN_MARSH_LAYERS")) == "0"));
+			a.level->set_layered_backdrops(levels[index], a.options.visual_improvements && !(std::getenv("OPENRAYMAN_MARSH_LAYERS") && std::string_view(std::getenv("OPENRAYMAN_MARSH_LAYERS")) == "0"));
 			a.level_stats = a.level->load(geometry, a.actors.meshes, a.archives, std::move(lights), sectors, shadow_material);
 			a.level->set_visual_improvements(levels[index], a.options.visual_improvements);
 
