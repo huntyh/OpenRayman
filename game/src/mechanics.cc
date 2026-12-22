@@ -1082,8 +1082,8 @@ namespace openrayman::game
 			{
 				record(*first, first_tangent);
 				// 0x439660 -> 0x43FF20: every swept pass that touches something decides the edge-slip
-				// flag 0x40 again; a pass without contacts leaves it. Left over from the lip Rayman
-				// slipped off, it kept his fall in Jail_20's chute from ever landing.
+				// flag 0x40, which the tick's start cleared. Left over from the lip Rayman slipped off,
+				// it kept his fall in Jail_20's chute from ever landing.
 				const bool edge_slip = first->hit.normal[2] >= threshold && first->hit.edge && first->hit.outward[2] < 0.9848f;
 				write_edge_slip(m, b, edge_slip, first->hit.outward);
 			}
@@ -1751,6 +1751,11 @@ namespace openrayman::game
 			const bool always_ticks = collision_set && m.contains(collision_set + 0x42, 1) && (m.u8(collision_set + 0x42) & 0x10);
 			if(idle && !external_placement && !(endf & 0x1000) && !always_ticks)
 				return;
+			// 0x431AD0 (& 0xFFFFFF9F) drops the edge-slip flag 0x40 and its neighbour 0x20 here, on every
+			// tick that is neither fast nor idle; only this tick's contacts set 0x40 again (0x43FF20).
+			// Left on, it pushed Rayman off the edge he had left all through his next jump, or back
+			// from a ledge he had grabbed after clipping it (his reflexes 2 and 4 read it, condition 101 in macro 39).
+			m.write<std::uint32_t>(b + base::end_flags, endf & ~0x60u);
 		}
 		auto actor_triangles = vm && (flags & collides) && !basic_sweep_enabled(m, b, flags) ? actor_collision_triangles(*vm, super_object) : std::vector<collision_triangle>{};
 		bool support_active = false;

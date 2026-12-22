@@ -215,7 +215,12 @@ and publishes `end_flags & 0x40` and `+0x1FC..+0x204` from `lip_contact`.
 The swept path decides this flag too (own analysis, 2026-12-21): `0x439660` gathers the contacts
 (`0x43EEC0`) and, when there are any, calls `0x43FF20` before resolving the move. That clears 0x40
 first and sets it again only if the first contact facing up past the floor threshold is an edge or
-vertex (types 7/8) tilted that far. A pass that touches nothing leaves the flag as it was. In
+vertex (types 7/8) tilted that far. The flag never outlives a tick (2026-12-22): `0x431AD0` clears
+0x20 and 0x40 (`& 0xFFFFFF9F`) at the start of every tick that is neither fast (0x200) nor idle, so
+in the air it is gone at once. The real game's recordings agree: it lasts 16-96 ms, and is clear
+one or two ticks after a jump off an edge. We kept it until the next contact, so the scripts' slip push
+(condition 101, macro 39) steered the whole next jump: sideways off an edge, or backwards from a
+ledge grabbed right after clipping one. In
 Jail_20 Rayman gets 0x40 slipping off the chute's lip and lands on a face; until our swept path
 cleared it there, macro 28 never let the fall land and the slide never started.
 

@@ -225,13 +225,13 @@ TEST_CASE("basic actor crossing a thin floor stops its offset sphere and reports
 	CHECK(p.m.u32(p.report + 8 + 0x28 + 0x20) == 123);
 }
 
-TEST_CASE("a swept landing on a face clears a left-over edge-slip flag (0x439660 -> 0x43FF20)")
+TEST_CASE("a swept landing on a face leaves no edge-slip flag (0x431AD0, 0x43FF20)")
 {
 	// Jail_20's chute: Rayman slips off the lip (0x40 set), falls on the swept path and lands.
 	projectile p;
 	p.m.write<std::uint32_t>(p.base + 0xC, p.m.u32(p.base + 0xC) | 0x40);
-	p.move(game::world_collision{}); // nothing touched: the flag stays
-	CHECK((p.m.u32(p.base + 0xC) & 0x40) != 0);
+	p.move(game::world_collision{}); // nothing touched: the tick's start still drops it (0x431AD0)
+	CHECK((p.m.u32(p.base + 0xC) & 0x40) == 0);
 	projectile q;
 	q.m.write<std::uint32_t>(q.base + 0xC, q.m.u32(q.base + 0xC) | 0x40);
 	q.move(game::world_collision({ floor_triangle() }));
@@ -390,6 +390,38 @@ TEST_CASE("body sphere edge support sets end flag 0x40 and horizontal outward di
 	game::move_actor(m, p.so, p.actor, 16.6667, world);
 	CHECK((m.u32(p.report + 4) & 1) == 0);
 	CHECK((m.u32(base + 0xC) & 0x40) == 0);
+}
+
+TEST_CASE("the edge-slip flag 0x40 doesn't outlive the tick it was set in (0x431AD0)")
+{
+	// Rayman's jump (flags 0x786: gravity, inertia, limit, no floor resolver) away from an edge he
+	// was slipping off: nothing is touched, and the flag must go, or the slip push steers the jump.
+	projectile p;
+	auto& m = p.m;
+	const auto base = m.allocate(0x290);
+	m.write(m.u32(p.actor + 8), base);
+	m.write(base + 0x150, p.report);
+	m.write<std::uint32_t>(base + 8, 0x786);
+	m.write<float>(base + 0x10, 25.0f);
+	m.write<float>(base + 0x18, 0.5f);
+	for(std::uint32_t k = 0; k < 3; k++) m.write<float>(base + 0x178 + k * 4, 50.0f);
+	const game::world_collision world({ floor_triangle() });
+	SUBCASE("normal movement clears it, contacts or not")
+	{
+		m.write<std::uint32_t>(base + 0xC, 0x4047);
+		m.write(base + 0x3C, vec3{ 0, 0, 12 });
+		game::move_actor(m, p.so, p.actor, 16.6667, world);
+		CHECK((m.u32(p.report + 4) & 1) == 0);
+		CHECK((m.u32(base + 0xC) & 0x40) == 0);
+		CHECK((m.u32(base + 0xC) & 0x4007) == 0x4007);
+	}
+	SUBCASE("the fast mechanics return before the clear")
+	{
+		m.write<std::uint32_t>(base + 8, 0);
+		m.write<std::uint32_t>(base + 0xC, 0x4247);
+		game::move_actor(m, p.so, p.actor, 16.6667, world);
+		CHECK((m.u32(base + 0xC) & 0x40) != 0);
+	}
 }
 
 TEST_CASE("sphere sweep reports face normal on edges and ignores internal wall edges while exiting")
