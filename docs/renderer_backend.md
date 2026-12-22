@@ -524,3 +524,23 @@ $env:OPENRAYMAN_HDR = '1'
 
 Run the SDR check against the original local manifest after renderer changes.
 The check removes inherited OpenRayman switches, including `OPENRAYMAN_HDR`.
+
+### HDR output (card #195)
+
+Our own design on public Vulkan and SDL interfaces; nothing here comes from the game.
+
+- The swapchain uses scRGB (RGBA16F, extended linear sRGB), else HDR10 (10-bit, ST 2084), through
+  `VK_EXT_swapchain_colorspace`. Without either it stays SDR and logs why.
+- The whole frame, overlays included, is composed in an RGBA16F image holding the usual encoded
+  values, where 1 is menu white. Blending is therefore the same as in SDR up to white.
+  `tone_map.frag` skips its shoulder (a specialization constant, so the SDR shader is unchanged).
+- `hdr_output.frag` encodes once, at present: sRGB decode, straight line above 1, a shoulder toward
+  the screen's headroom by the strongest channel, times the SDR white level. HDR10 then converts to
+  BT.2020 and PQ. The curves are in `hdr_curve.inc`, shared with the tests.
+- White level and headroom are SDL's window properties, read every frame. Turning Windows' HDR on or
+  off, or moving to another screen, rebuilds the swapchain at the next frame.
+- `read_rgba8` blits the float image to RGBA8, so screenshots clip at white.
+- With Visual improvements off, glows still pass white, because the composed image is float.
+
+`OPENRAYMAN_HDR_OUTPUT=force` runs the path with Windows' HDR off, using a 200-nit white and an
+800-nit peak. It is a diagnostic: it shows that the path runs, not that the brightness is right.

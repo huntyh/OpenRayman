@@ -413,8 +413,9 @@ Vikunja is the source of truth for the open work; the card numbers point to the 
 - A modern renderer: Vulkan (only: one backend for Windows, Linux and Android; no Direct3D 12),
   keeping OpenGL (3.3 / ES 3.0) for older devices (#47); the desktop Vulkan prototype is in (#180)
 - A modern lighting mode that keeps the art direction, and HDR, designed together (#48;
-  both change how the lights are used). Step 1 (Vulkan float scene, #191, #192) is in; HDR output
-  (HDR10 / scRGB to an HDR display) and modern lighting remain
+  both change how the lights are used). Step 1 (Vulkan float scene, #191, #192) is in, and so is
+  HDR output on Windows (#195, awaiting the user's look); brighter light sources (#193) and modern
+  lighting remain
 - Gamepads through SDL3 are in (`1c63fe0`, `049c9f5`, `89353b1`, `61c548b`, `5f80321`, `8b42ca1`,
   `65310f7`, `51c32cb`); the pad checks in [TESTING.md](TESTING.md) await the user's look (#101).
   Left: the right button icons (#49)

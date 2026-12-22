@@ -25,6 +25,7 @@
 
 #include "browser_frag.h"
 #include "fullscreen_vert.h"
+#include "hdr_output_frag.h"
 #include "image_frag.h"
 #include "image_vert.h"
 #include "level_frag.h"
@@ -257,6 +258,8 @@ namespace openrayman
 			VkImage present_image{};
 			VkImageView present_view{};
 			image intermediate, depth, msaa_colour, msaa_depth;
+			texture composed; // HDR output: samples `intermediate`, whose image it doesn't own
+			VkFramebuffer output_framebuffer{};
 			VkFramebuffer framebuffer{}, msaa_framebuffer{};
 			texture hdr_colour;
 			image hdr_msaa_colour, hdr_depth;
@@ -316,6 +319,14 @@ namespace openrayman
 		VkSampleCountFlagBits hdr_samples = VK_SAMPLE_COUNT_1_BIT;
 		VkPipeline tone_map_pipeline{};
 		VkShaderModule fullscreen_shader{}, tone_map_shader{};
+		// Real HDR output: the whole frame is composed in `intermediate` (float, 1 is the menus' white)
+		// and hdr_output.frag encodes it into the swapchain image at present.
+		bool colour_spaces{}; // VK_EXT_swapchain_colorspace is on
+		bool output_env{}, output_forced{}, output_waiting{}, output_wanted{}, output_failed{}, output_active{}, output_hdr10{};
+		float output_white = 1.0f, output_headroom = 1.0f;
+		VkRenderPass output_pass{};
+		VkPipeline output_pipeline{};
+		VkShaderModule output_shader{};
 		std::vector<swap_image> images;
 		std::uint32_t image_index{};
 		bool intermediate{}, recreate = true, in_pass{}, acquire_pending{}, target_ready{};
@@ -349,7 +360,10 @@ namespace openrayman
 		void release_hdr();
 		VkFramebuffer make_framebuffer(VkRenderPass pass, std::span<const VkImageView> attachments);
 		VkPipeline make_pipeline(const pipeline_desc& desc, VkSampleCountFlagBits pass_samples, VkRenderPass pass,
-			bool tone_map = false);
+			VkShaderModule fullscreen_fragment = {});
+		bool screen_hdr() const;
+		bool want_output() const;
+		void read_output_levels();
 		void retire(VkPipeline pipeline);
 		VkShaderModule make_shader(std::span<const std::uint32_t> words);
 		VkImage colour_image() const;
@@ -420,6 +434,7 @@ namespace openrayman
 				if(pool) vk.DestroyDescriptorPool(device, pool, nullptr);
 			if(fullscreen_shader) vk.DestroyShaderModule(device, fullscreen_shader, nullptr);
 			if(tone_map_shader) vk.DestroyShaderModule(device, tone_map_shader, nullptr);
+			if(output_shader) vk.DestroyShaderModule(device, output_shader, nullptr);
 			if(pipeline_layout) vk.DestroyPipelineLayout(device, pipeline_layout, nullptr);
 			if(texture_layout) vk.DestroyDescriptorSetLayout(device, texture_layout, nullptr);
 			if(uniform_layout) vk.DestroyDescriptorSetLayout(device, uniform_layout, nullptr);
@@ -467,6 +482,13 @@ namespace openrayman
 			throw render_device_error(SDL_GetError());
 		std::vector<const char*> extensions(required, required + count);
 		std::vector<const char*> layers;
+		const auto offered = enumerate<VkExtensionProperties>([&](auto n, auto out) {
+			return vk.EnumerateInstanceExtensionProperties(nullptr, n, out);
+		});
+		colour_spaces = std::ranges::any_of(offered, [](const auto& extension) {
+			return std::string_view(extension.extensionName) == VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME;
+		});
+		if(colour_spaces) extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
 		bool debug_utils = false;
 #ifndef NDEBUG
 		const auto available_layers = enumerate<VkLayerProperties>(vk.EnumerateInstanceLayerProperties);
@@ -696,7 +718,30 @@ namespace openrayman
 		const auto formats = enumerate<VkSurfaceFormatKHR>([&](auto n, auto out) {
 			return vk.GetPhysicalDeviceSurfaceFormatsKHR(physical, surface, n, out);
 		});
-		const auto target = vulkan::choose_colour_target(formats, caps.supportedUsageFlags);
+		auto target = vulkan::choose_colour_target(formats, caps.supportedUsageFlags);
+		VkColorSpaceKHR colour_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+		output_active = false;
+		if(want_output())
+		{
+			VkFormatProperties properties{};
+			vk.GetPhysicalDeviceFormatProperties(physical, hdr_format, &properties);
+			constexpr auto needed = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT |
+				VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT;
+			const auto hdr = colour_spaces ? vulkan::choose_hdr_target(formats, caps.supportedUsageFlags) : std::nullopt;
+			if(hdr && (properties.optimalTilingFeatures & needed) == needed)
+			{
+				target = vulkan::colour_target{hdr->format, hdr_format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT};
+				colour_space = hdr->colorSpace;
+				output_active = true;
+				output_hdr10 = hdr->colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
+				read_output_levels();
+			}
+			else
+			{
+				output_failed = true; // don't try again every frame; a change of screen or setting does
+				SDL_Log("HDR output unavailable; using SDR: %s", hdr ? "no float target" : "the driver offers no HDR format here");
+			}
+		}
 		if(!target) throw render_device_error("Vulkan surface has no capturable SDR format");
 		const auto modes = enumerate<VkPresentModeKHR>([&](auto n, auto out) {
 			return vk.GetPhysicalDeviceSurfacePresentModesKHR(physical, surface, n, out);
@@ -710,14 +755,14 @@ namespace openrayman
 			release_pipelines();
 			target_format = target->attachment;
 		}
-		intermediate = target->intermediate();
+		intermediate = output_active || target->intermediate();
 		window_size = size;
 
 		auto info = vk_info<VkSwapchainCreateInfoKHR>(VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR);
 		info.surface = surface;
 		info.minImageCount = caps.maxImageCount ? std::min(caps.minImageCount + 1, caps.maxImageCount) : caps.minImageCount + 1;
 		info.imageFormat = target->surface;
-		info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+		info.imageColorSpace = colour_space;
 		info.imageExtent = extent;
 		info.imageArrayLayers = 1;
 		info.imageUsage = target->swap_usage;
@@ -745,10 +790,25 @@ namespace openrayman
 			recreate = true;
 			return false;
 		}
+		if(result != VK_SUCCESS && output_active && result != VK_ERROR_DEVICE_LOST)
+		{
+			SDL_Log("HDR output unavailable; using SDR: the swapchain can't be created (%d)", int(result));
+			swapchain = {};
+			output_failed = true;
+			return rebuild(size);
+		}
 		check(result, "create Vulkan swapchain");
 		if(!render_pass) render_pass = make_render_pass(VK_SAMPLE_COUNT_1_BIT, target_format);
 		samples = choose_samples(requested_samples, target_format);
 		if(samples > VK_SAMPLE_COUNT_1_BIT) msaa_pass = make_render_pass(samples, target_format);
+		if(output_active)
+		{
+			if(!fullscreen_shader) fullscreen_shader = make_shader(fullscreen_vert);
+			if(!output_shader) output_shader = make_shader(hdr_output_frag);
+			output_pass = make_render_pass(VK_SAMPLE_COUNT_1_BIT, target->surface);
+			output_pipeline = make_pipeline({shader_id::level, {}, primitive::triangles, {}},
+				VK_SAMPLE_COUNT_1_BIT, output_pass, output_shader);
+		}
 		const auto handles = enumerate<VkImage>([&](auto n, auto out) {
 			return vk.GetSwapchainImagesKHR(device, swapchain, n, out);
 		});
@@ -760,14 +820,21 @@ namespace openrayman
 			image.rendered = semaphore();
 			if(intermediate)
 				image.intermediate = make_image(target_format, extent, 1,
-					VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
-			else
-				image.present_view = view(image.present_image, target_format, 1);
+					VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+						(output_active ? VK_IMAGE_USAGE_SAMPLED_BIT : 0));
+			if(!intermediate || output_active)
+				image.present_view = view(image.present_image, target->surface, 1);
 			image.depth = make_image(depth_format, extent, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
 				VK_IMAGE_ASPECT_DEPTH_BIT);
 			const auto colour = intermediate ? image.intermediate.view : image.present_view;
 			const VkImageView attachments[] = {colour, image.depth.view};
 			image.framebuffer = make_framebuffer(render_pass, attachments);
+			if(output_active)
+			{
+				create_sampling(image.composed, image.intermediate.view, true);
+				const VkImageView output_attachments[] = {image.present_view, image.depth.view};
+				image.output_framebuffer = make_framebuffer(output_pass, output_attachments);
+			}
 			if(msaa_pass)
 			{
 				image.msaa_colour = make_image(target_format, extent, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
@@ -782,7 +849,10 @@ namespace openrayman
 		const char* name = mode == VK_PRESENT_MODE_IMMEDIATE_KHR ? "IMMEDIATE" :
 			mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? "FIFO_RELAXED" : "FIFO";
 		SDL_Log("Vulkan vsync %s: %s, %ux%u, %s colour target", vsync_name(vsync), name,
-			extent.width, extent.height, intermediate ? "intermediate UNORM" : "swapchain UNORM");
+			extent.width, extent.height, output_active ? "HDR float" : intermediate ? "intermediate UNORM" : "swapchain UNORM");
+		if(output_active)
+			SDL_Log("HDR output: %s, white %.0f nits, peak %.0f nits", output_hdr10 ? "HDR10" : "scRGB",
+				output_white * 80.0f, output_white * output_headroom * 80.0f);
 		if(requested_samples > 1)
 			SDL_Log("Vulkan scene MSAA: %ux (requested %dx)", unsigned(samples), requested_samples);
 		return true;
@@ -925,7 +995,7 @@ namespace openrayman
 			if(!fullscreen_shader) fullscreen_shader = make_shader(fullscreen_vert);
 			if(!tone_map_shader) tone_map_shader = make_shader(tone_map_frag);
 			tone_map_pipeline = make_pipeline({shader_id::level, {}, primitive::triangles, {}},
-				VK_SAMPLE_COUNT_1_BIT, render_pass, true);
+				VK_SAMPLE_COUNT_1_BIT, render_pass, tone_map_shader);
 			// Qualify the scene pipelines before recording commands so setup failures can use SDR.
 			for(auto& [id, pipeline] : pipelines)
 				if(pipeline.desc.shader == shader_id::level)
@@ -938,7 +1008,7 @@ namespace openrayman
 			SDL_Log("Vulkan HDR unavailable; using SDR: %s", error.what());
 			return;
 		}
-		SDL_Log("Vulkan HDR: RGBA16F scene, %ux MSAA, SDR tone mapping", unsigned(hdr_samples));
+		SDL_Log("Vulkan HDR: RGBA16F scene, %ux MSAA, %s", unsigned(hdr_samples), output_active ? "HDR output" : "SDR tone mapping");
 	}
 
 	void vulkan_device::state::release_hdr()
@@ -961,8 +1031,11 @@ namespace openrayman
 	{
 		release_hdr();
 		hdr_sample_request = -1;
+		if(output_pipeline) vk.DestroyPipeline(device, std::exchange(output_pipeline, {}), nullptr);
 		for(auto& image : images)
 		{
+			if(image.output_framebuffer) vk.DestroyFramebuffer(device, image.output_framebuffer, nullptr);
+			release(image.composed);
 			if(image.framebuffer) vk.DestroyFramebuffer(device, image.framebuffer, nullptr);
 			if(image.msaa_framebuffer) vk.DestroyFramebuffer(device, image.msaa_framebuffer, nullptr);
 			if(image.rendered) vk.DestroySemaphore(device, image.rendered, nullptr);
@@ -974,6 +1047,7 @@ namespace openrayman
 		}
 		images.clear();
 		if(msaa_pass) vk.DestroyRenderPass(device, std::exchange(msaa_pass, {}), nullptr);
+		if(output_pass) vk.DestroyRenderPass(device, std::exchange(output_pass, {}), nullptr);
 		if(swapchain) vk.DestroySwapchainKHR(device, std::exchange(swapchain, {}), nullptr);
 	}
 
@@ -995,27 +1069,29 @@ namespace openrayman
 	}
 
 	VkPipeline vulkan_device::state::make_pipeline(const pipeline_desc& desc, VkSampleCountFlagBits pass_samples,
-		VkRenderPass pass, bool tone_map)
+		VkRenderPass pass, VkShaderModule fullscreen_fragment)
 	{
-		const bool level = !tone_map && desc.shader == shader_id::level;
+		const bool fullscreen = fullscreen_fragment != VK_NULL_HANDLE; // covers the screen from a picture already drawn
+		const bool level = !fullscreen && desc.shader == shader_id::level;
 		const bool quad = desc.shader == shader_id::browser || desc.shader == shader_id::profiler;
-		const VkBool32 variant = desc.shader == shader_id::browser || desc.shader == shader_id::dialog;
+		const VkBool32 variant = fullscreen ? output_active : desc.shader == shader_id::browser || desc.shader == shader_id::dialog;
 		const VkSpecializationMapEntry entry{0, 0, sizeof(variant)};
 		const VkSpecializationInfo specialize{1, &entry, sizeof(variant), &variant};
 		std::array stages = {
 			vk_info<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO),
 			vk_info<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO)};
 		stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-		stages[0].module = tone_map ? fullscreen_shader : modules[level ? 5 : quad ? 0 : 3];
-		if(!level && !tone_map) stages[0].pSpecializationInfo = &specialize;
+		stages[0].module = fullscreen ? fullscreen_shader : modules[level ? 5 : quad ? 0 : 3];
+		if(!level && !fullscreen) stages[0].pSpecializationInfo = &specialize;
 		stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-		stages[1].module = tone_map ? tone_map_shader :
+		stages[1].module = fullscreen ? fullscreen_fragment :
 			modules[level ? 6 : desc.shader == shader_id::browser ? 1 : desc.shader == shader_id::profiler ? 2 : 4];
+		if(fullscreen && fullscreen_fragment == tone_map_shader) stages[1].pSpecializationInfo = &specialize;
 		for(auto& stage : stages) stage.pName = "main";
 
 		VkVertexInputBindingDescription binding{};
 		auto vertices = vk_info<VkPipelineVertexInputStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
-		if(!tone_map)
+		if(!fullscreen)
 		{
 			const auto& layout = layouts.at(desc.layout.m_name);
 			binding = {0, layout.stride, VK_VERTEX_INPUT_RATE_VERTEX};
@@ -1704,6 +1780,10 @@ namespace openrayman
 		const char* hdr = SDL_getenv("OPENRAYMAN_HDR");
 		m->hdr_env = hdr != nullptr; // set: it decides, whatever Visual improvements says
 		m->hdr_requested = hdr && std::string_view(hdr) == "1";
+		const char* output = SDL_getenv("OPENRAYMAN_HDR_OUTPUT");
+		m->output_env = output != nullptr;
+		m->output_forced = output && std::string_view(output) == "force"; // diagnostic: even with Windows' HDR off
+		m->output_wanted = m->output_forced || (output && std::string_view(output) == "1");
 		m->init(title, width, height);
 		const auto size = drawable_size();
 		if(size.width > 0 && size.height > 0)
@@ -1722,6 +1802,39 @@ namespace openrayman
 			m->release_hdr();
 		}
 		m->hdr_sample_request = -1; // on: begin_frame builds the float targets for the next level frame
+	}
+
+	// Whether Windows has HDR on for the screen the window is on.
+	bool vulkan_device::state::screen_hdr() const
+	{
+		return output_forced || SDL_GetBooleanProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
+	}
+
+	bool vulkan_device::state::want_output() const { return output_wanted && !output_failed && screen_hdr(); }
+
+	// White and peak as Windows gives them (the SDR brightness slider, the HDR calibration profile).
+	void vulkan_device::state::read_output_levels()
+	{
+		const auto properties = SDL_GetWindowProperties(window);
+		output_white = std::max(SDL_GetFloatProperty(properties, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f), 0.1f);
+		output_headroom = std::max(SDL_GetFloatProperty(properties, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f), 1.0f);
+		if(output_forced && output_headroom <= 1.0f) // Windows' HDR is off: stand-ins, to test the path
+		{
+			output_white = 2.5f;
+			output_headroom = 4.0f;
+		}
+	}
+
+	void vulkan_device::set_hdr_output(bool on) const
+	{
+		if(m->output_env || m->output_wanted == on) return;
+		m->output_wanted = on;
+		m->output_failed = false; // begin_frame rebuilds the swapchain when this changes what it needs
+	}
+
+	bool vulkan_device::hdr_output_available() const
+	{
+		return m->colour_spaces && !m->output_env && m->screen_hdr();
 	}
 
 	void vulkan_device::set_vsync(vsync_mode mode) const
@@ -1754,6 +1867,14 @@ namespace openrayman
 			if(scene_samples > 1 && m->swapchain && m->choose_samples(scene_samples, m->target_format) != m->samples)
 				m->recreate = true;
 		}
+		// Windows' HDR switch, the brightness slider or a move to another screen can change at any time.
+		const bool waiting = m->output_wanted && !m->screen_hdr();
+		if(waiting && !m->output_waiting)
+			SDL_Log("HDR output is waiting: Windows has HDR off for this screen");
+		m->output_waiting = waiting;
+		if(!m->screen_hdr()) m->output_failed = false;
+		if(m->swapchain && m->want_output() != m->output_active) m->recreate = true;
+		if(m->output_active) m->read_output_levels();
 		if(m->recreate || size.width != m->window_size.width || size.height != m->window_size.height)
 			if(!m->rebuild(size)) return {};
 		if(m->hdr_requested && level_samples && scene_samples != m->hdr_sample_request)
@@ -1876,7 +1997,14 @@ namespace openrayman
 		// to the CPU: reading a whole frame out of host-visible memory took ~60 ms a picture.
 		VkExtent2D small{m->extent.width / std::uint32_t(std::max(shrink, 1)), m->extent.height / std::uint32_t(std::max(shrink, 1))};
 		bool blit = shrink > 1 && small.width >= 1 && small.height >= 1;
-		if(blit)
+		// An HDR frame is float: the blit also turns it into an ordinary picture, glows cut off at white.
+		const VkFormat picture = m->output_active ? VK_FORMAT_R8G8B8A8_UNORM : m->target_format;
+		if(m->output_active)
+		{
+			if(!blit) small = m->extent;
+			blit = true;
+		}
+		else if(blit)
 		{
 			VkFormatProperties properties{};
 			m->vk.GetPhysicalDeviceFormatProperties(m->physical, m->target_format, &properties);
@@ -1905,7 +2033,7 @@ namespace openrayman
 			copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 			if(blit)
 			{
-				shrunk = m->make_image(m->target_format, small, 1,
+				shrunk = m->make_image(picture, small, 1,
 					VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
 				m->transition(command, shrunk.handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 					transfer, transfer, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
@@ -1914,7 +2042,8 @@ namespace openrayman
 				region.srcOffsets[1] = {std::int32_t(full.width), std::int32_t(full.height), 1};
 				region.dstOffsets[1] = {std::int32_t(small.width), std::int32_t(small.height), 1};
 				m->vk.CmdBlitImage(command, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shrunk.handle,
-					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, VK_FILTER_LINEAR);
+					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region,
+					small.width == full.width && small.height == full.height ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
 				m->transition(command, shrunk.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 					transfer, transfer, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 				copy.imageExtent = {small.width, small.height, 1};
@@ -1950,7 +2079,7 @@ namespace openrayman
 			pixels = SDL_CreateSurface(size.width, size.height, SDL_PIXELFORMAT_RGBA32);
 			if(pixels)
 			{
-				const bool bgra = m->target_format == VK_FORMAT_B8G8R8A8_UNORM;
+				const bool bgra = picture == VK_FORMAT_B8G8R8A8_UNORM;
 				const auto* source = static_cast<const std::uint8_t*>(staging.mapped);
 				for(int y = 0; y < size.height; ++y)
 				{
@@ -1977,7 +2106,36 @@ namespace openrayman
 		m->end_pass();
 		const auto command = m->current->command;
 		const auto& image = m->images[m->image_index];
-		if(m->intermediate)
+		if(m->output_active)
+		{
+			m->transition(command, image.intermediate.handle, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+				VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, colour_stage, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+				VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+			m->transition(command, image.present_image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+				colour_stage, colour_stage, 0, colour_access);
+			auto pass = vk_info<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
+			pass.renderPass = m->output_pass;
+			pass.framebuffer = image.output_framebuffer;
+			pass.renderArea.extent = m->extent;
+			VkClearValue clears[2]{};
+			clears[1].depthStencil.depth = 1.0f;
+			pass.clearValueCount = 2;
+			pass.pClearValues = clears;
+			m->vk.CmdBeginRenderPass(command, &pass, VK_SUBPASS_CONTENTS_INLINE);
+			const VkViewport viewport{0, 0, float(m->extent.width), float(m->extent.height), 0, 1};
+			m->vk.CmdSetViewport(command, 0, 1, &viewport);
+			m->vk.CmdSetScissor(command, 0, 1, &pass.renderArea);
+			m->vk.CmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, m->output_pipeline);
+			m->vk.CmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, m->pipeline_layout, 0, 1,
+				&image.composed.descriptor.handle, 0, nullptr);
+			const draw_parameters output{{m->output_white, m->output_headroom, m->output_hdr10 ? 1.0f : 0.0f, 0.0f}, {}};
+			m->vk.CmdPushConstants(command, m->pipeline_layout, draw_stages, 0, sizeof(output), &output);
+			m->vk.CmdDraw(command, 3, 1, 0, 0);
+			m->vk.CmdEndRenderPass(command);
+			m->transition(command, image.present_image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+				colour_stage, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, colour_access, 0);
+		}
+		else if(m->intermediate)
 		{
 			constexpr auto transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
 			m->transition(command, image.intermediate.handle, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,

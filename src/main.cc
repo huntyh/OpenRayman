@@ -3008,6 +3008,7 @@ namespace
 		a.options_ui = {}; a.options_ui.active = true;
 		a.options_ui.vulkan_available = OPENRAYMAN_VULKAN != 0;
 		a.options_ui.running_renderer = a.running_vulkan ? 1 : 0;
+		a.options_ui.hdr_available = a.device->hdr_output_available();
 #ifdef SDL_PLATFORM_ANDROID
 		a.options_ui.desktop_display = false;
 #else
@@ -3053,6 +3054,7 @@ namespace
 						a.options_ui.error = game::ui_text(game::ui_key::save_error,vm.language);
 					if(!display_ok) a.options_ui.error = game::ui_text(game::ui_key::display_error,vm.language);
 					a.vsync = vsync_mode(a.options.vsync); a.device->set_vsync(a.vsync);
+					a.device->set_hdr_output(a.options.hdr_output);
 					a.fps_limit = a.options.fps; a.next_frame_ns = 0;
 					a.loading_screens = a.options.loading_screens;
 					if(previous.visual_improvements != a.options.visual_improvements)
@@ -4785,6 +4787,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	}
 	a->device->set_vsync(a->vsync);
 	a->device->set_scene_hdr(a->options.visual_improvements);
+	a->device->set_hdr_output(a->options.hdr_output);
 	if(const char* log = std::getenv("OPENRAYMAN_PROFILE"))
 	{
 		a->profile_log.open(fs::path(reinterpret_cast<const char8_t*>(log)));

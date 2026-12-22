@@ -35,6 +35,10 @@ namespace openrayman
 		// Vulkan only: draw the level into a float scene and tone-map it (bright glows get a soft
 		// shoulder instead of clipping). Follows Visual improvements; OPENRAYMAN_HDR=0/1 overrides it.
 		virtual void set_scene_hdr(bool) const {}
+		// Vulkan only: real HDR output, where Windows has HDR on for the window's screen. White level
+		// and peak come from Windows' own calibration. OPENRAYMAN_HDR_OUTPUT=0/1 overrides it.
+		virtual void set_hdr_output(bool) const {}
+		virtual bool hdr_output_available() const { return false; }
 		virtual void prepare_shader(shader_id shader) = 0;
 		virtual void use_shader(shader_id shader) = 0;
 		virtual pipeline_handle create_pipeline(const pipeline_desc& desc) = 0;

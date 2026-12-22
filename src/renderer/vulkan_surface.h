@@ -52,5 +52,21 @@ namespace openrayman::vulkan
 		}
 		return std::nullopt;
 	}
+
+	// The surface format for real HDR output: scRGB (float, linear light) or else HDR10. Offered only
+	// with VK_EXT_swapchain_colorspace, by drivers on systems that can show it.
+	inline std::optional<VkSurfaceFormatKHR> choose_hdr_target(std::span<const VkSurfaceFormatKHR> formats,
+		VkImageUsageFlags supported)
+	{
+		if(!(supported & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) return std::nullopt;
+		for(const auto wanted : {VkSurfaceFormatKHR{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT},
+			VkSurfaceFormatKHR{VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT},
+			VkSurfaceFormatKHR{VK_FORMAT_A2R10G10B10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT}})
+			if(std::ranges::any_of(formats, [&](const auto& entry) {
+				return entry.format == wanted.format && entry.colorSpace == wanted.colorSpace;
+			}))
+				return wanted;
+		return std::nullopt;
+	}
 }
 #endif

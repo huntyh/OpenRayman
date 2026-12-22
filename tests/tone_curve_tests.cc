@@ -1,11 +1,14 @@
 // OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #include <doctest/doctest.h>
+#include <cmath>
 #include <limits>
 
 namespace
 {
+using std::pow;
 #include <renderer/vulkan_shaders/tone_curve.inc>
+#include <renderer/vulkan_shaders/hdr_curve.inc>
 }
 
 TEST_CASE("Vulkan tone curve leaves black and values below the knee alone")
@@ -30,4 +33,26 @@ TEST_CASE("Vulkan tone curve rolls highlights toward white without exceeding it"
 		previous = mapped;
 	}
 	CHECK(tone_map_luminance(std::numeric_limits<float>::max()) <= 1.0f);
+}
+
+TEST_CASE("HDR output keeps the normal picture and lets glows rise to the screen's peak")
+{
+	CHECK(hdr_linear(0.0f) == 0.0f);
+	CHECK(hdr_linear(0.5f) == doctest::Approx(0.21404f)); // sRGB
+	CHECK(hdr_linear(1.0f) == doctest::Approx(1.0f));
+	CHECK(hdr_linear(1.001f) - 1.0f == doctest::Approx(1.0f - hdr_linear(0.999f)).epsilon(0.02)); // no kink at white
+	CHECK(hdr_shoulder(0.7f, 4.0f) == 0.7f);
+	CHECK(hdr_shoulder(1.0f, 4.0f) == 1.0f);
+	CHECK(hdr_shoulder(5.0f, 1.0f) == 1.0f); // a screen with nothing above white
+	float previous = 1.0f;
+	for(int i = 101; i < 4000; ++i)
+	{
+		const float mapped = hdr_shoulder(float(i) / 100.0f, 4.0f);
+		CHECK(mapped > previous);
+		CHECK(mapped < 4.0f);
+		previous = mapped;
+	}
+	CHECK(hdr_pq(0.0f) == doctest::Approx(0.0f).epsilon(0.001));
+	CHECK(hdr_pq(0.01f) == doctest::Approx(0.5081f).epsilon(0.001)); // 100 nits
+	CHECK(hdr_pq(1.0f) == doctest::Approx(1.0f).epsilon(0.001));
 }

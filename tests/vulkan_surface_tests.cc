@@ -48,3 +48,19 @@ TEST_CASE("Vulkan surface selection preserves UNORM composition and readback")
 	REQUIRE(undefined);
 	CHECK(undefined->surface == VK_FORMAT_B8G8R8A8_UNORM);
 }
+
+TEST_CASE("Vulkan HDR surface selection prefers scRGB and needs a colour attachment")
+{
+	constexpr auto colour = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+	constexpr std::array formats = {VkSurfaceFormatKHR{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
+		VkSurfaceFormatKHR{VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT},
+		VkSurfaceFormatKHR{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT}};
+	const auto best = vulkan::choose_hdr_target(formats, colour);
+	REQUIRE(best);
+	CHECK(best->format == VK_FORMAT_R16G16B16A16_SFLOAT);
+	const auto hdr10 = vulkan::choose_hdr_target(std::span(formats).first(2), colour);
+	REQUIRE(hdr10);
+	CHECK(hdr10->colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT);
+	CHECK_FALSE(vulkan::choose_hdr_target(std::span(formats).first(1), colour));
+	CHECK_FALSE(vulkan::choose_hdr_target(formats, VK_IMAGE_USAGE_TRANSFER_DST_BIT));
+}

@@ -29,6 +29,7 @@ namespace openrayman::game
 	static_assert(int(option_id::renderer) == int(ui_key::renderer));
 	static_assert(int(option_id::graphics) == int(ui_key::graphics));
 	static_assert(int(option_id::button_prompts) == int(ui_key::button_prompts));
+	static_assert(int(option_id::hdr) == int(ui_key::hdr));
 
 	namespace
 	{
@@ -43,6 +44,8 @@ namespace openrayman::game
 		// Display: how the window and frames reach the screen. Graphics: how the picture is drawn.
 		constexpr option_entry display[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::back}};
 		constexpr option_entry exclusive[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::back}};
+		constexpr option_entry display_hdr[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::hdr}, {option_id::back}};
+		constexpr option_entry exclusive_hdr[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::hdr}, {option_id::back}};
 		constexpr option_entry graphics[] = {{option_id::antialiasing}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
 		constexpr option_entry graphics_vulkan[] = {{option_id::antialiasing}, {option_id::renderer}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
 		constexpr option_entry game[] = {{option_id::language}, {option_id::autosave}, {option_id::cutscene_skip}, {option_id::rumble}, {option_id::rumble_strength}, {option_id::button_prompts}, {option_id::back}};
@@ -68,6 +71,7 @@ namespace openrayman::game
 			if(key == "visual_improvements") result.visual_improvements = value != 0;
 			if(key == "cutscene_skip") result.cutscene_skip = value != 0;
 			if(key == "rumble") result.rumble = value != 0;
+			if(key == "hdr_output") result.hdr_output = value != 0;
 			if(key == "button_prompts") result.button_prompts = value != 0;
 		}
 		return result;
@@ -85,6 +89,7 @@ namespace openrayman::game
 		out << "visual_improvements=" << values.visual_improvements << '\n';
 		out << "cutscene_skip=" << values.cutscene_skip << '\n';
 		out << "rumble=" << values.rumble << '\n';
+		out << "hdr_output=" << values.hdr_output << '\n';
 		out << "button_prompts=" << values.button_prompts << '\n';
 		out.close();
 		if(!out) return false;
@@ -96,7 +101,7 @@ namespace openrayman::game
 	}
 	std::span<const option_entry> options_page::entries(const engine_options& values) const
 	{
-		switch(current) { case page::sound: return sound; case page::display: if(!desktop_display) return std::span(display).subspan(1); return values.fullscreen == 2 ? std::span<const option_entry>(exclusive) : std::span<const option_entry>(display); case page::graphics: return vulkan_available ? std::span<const option_entry>(graphics_vulkan) : std::span<const option_entry>(graphics); case page::game: return game; default: return root; }
+		switch(current) { case page::sound: return sound; case page::display: if(!desktop_display) return std::span(display).subspan(1); if(hdr_available) return values.fullscreen == 2 ? std::span<const option_entry>(exclusive_hdr) : std::span<const option_entry>(display_hdr); return values.fullscreen == 2 ? std::span<const option_entry>(exclusive) : std::span<const option_entry>(display); case page::graphics: return vulkan_available ? std::span<const option_entry>(graphics_vulkan) : std::span<const option_entry>(graphics); case page::game: return game; default: return root; }
 	}
 	int options_page::row_y(std::size_t row, const engine_options& values) const
 	{
@@ -165,6 +170,7 @@ namespace openrayman::game
 		case option_id::cutscene_skip: v.cutscene_skip = !v.cutscene_skip; break;
 		case option_id::rumble: v.rumble = !v.rumble; break;
 		case option_id::rumble_strength: v.rumble_strength = std::clamp(v.rumble_strength + delta, 0, 10); break;
+		case option_id::hdr: v.hdr_output = !v.hdr_output; break;
 		case option_id::button_prompts: v.button_prompts = !v.button_prompts; break;
 		case option_id::language: v.language = (std::max(v.language, 0) + delta + 5) % 5; break;
 		case option_id::autosave: if(has_slot) { autosave = !autosave; return true; } break;
@@ -198,6 +204,7 @@ namespace openrayman::game
 			case option_id::cutscene_skip: value = tr(v.cutscene_skip ? ui_key::on : ui_key::off); break;
 			case option_id::rumble: value = tr(v.rumble ? ui_key::on : ui_key::off); break;
 			case option_id::rumble_strength: value = std::to_string(v.rumble_strength * 10) + "%"; break;
+			case option_id::hdr: value = tr(v.hdr_output ? ui_key::on : ui_key::off); break;
 			case option_id::button_prompts: value = tr(v.button_prompts ? ui_key::on : ui_key::off); break;
 			case option_id::language: value = ui_language_name(language); break;
 			case option_id::autosave: value = tr(slot ? (autosave ? ui_key::on : ui_key::off) : ui_key::no_save); break;

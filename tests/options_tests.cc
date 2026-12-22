@@ -13,7 +13,7 @@ TEST_CASE("engine config round trip, missing and malformed settings")
 	engine_options expected;
 	expected.music = 3; expected.effects = 0; expected.fullscreen = 2; expected.display_width = 1920; expected.display_height = 1080; expected.refresh_millihz = 59940;
 	expected.vsync = 2; expected.fps = 144; expected.loading_screens = false; expected.visual_improvements = false; expected.language = 4;
-	expected.cutscene_skip = false; expected.rumble = false; expected.rumble_strength = 8; expected.button_prompts = false; expected.antialiasing = 4; expected.renderer = 1;
+	expected.cutscene_skip = false; expected.rumble = false; expected.rumble_strength = 8; expected.button_prompts = false; expected.antialiasing = 4; expected.renderer = 1; expected.hdr_output = true;
 	REQUIRE(write_options(root, expected));
 	CHECK(read_options(root) == expected);
 	expected.music = 9;
@@ -100,6 +100,29 @@ TEST_CASE("Exclusive mode row follows fullscreen choice and display modes round 
  CHECK(ui.navigate(options_page::action::right, v, autosave, false));
  CHECK(v.display_width == 1920); CHECK(v.refresh_millihz == 59940);
  ui.desktop_display = false; CHECK(ui.entries(v).size() == 3);
+}
+
+TEST_CASE("Options: the HDR row shows only where HDR output works")
+{
+	options_page ui; ui.active = true; ui.current = options_page::page::display;
+	engine_options values; bool autosave = false;
+	for(int fullscreen : {0, 1, 2})
+	{
+		values.fullscreen = fullscreen;
+		ui.hdr_available = false;
+		const auto count = ui.entries(values).size();
+		for(auto entry : ui.entries(values)) CHECK(entry.id != option_id::hdr);
+		ui.hdr_available = true;
+		REQUIRE(ui.entries(values).size() == count + 1);
+		CHECK(ui.entries(values)[count - 1].id == option_id::hdr); // just above Back
+	}
+	values.fullscreen = 0;
+	ui.selected = 3;
+	CHECK_FALSE(values.hdr_output);
+	CHECK(ui.navigate(options_page::action::right, values, autosave, false)); CHECK(values.hdr_output);
+	screen_text slots;
+	ui.draw(slots, values, autosave, 0);
+	CHECK(slots.at(4).text.find("HDR  On") != std::string::npos);
 }
 
 TEST_CASE("Fullscreen config accepts all three choices and legacy on means borderless")
