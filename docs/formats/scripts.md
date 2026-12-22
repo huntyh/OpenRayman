@@ -149,9 +149,7 @@ var1, the count that controls the script's choice of check. The startup pass at
 through the model's shared pointer, so the on-disk shared bytes alone do not establish
 the byte sequence observed by the first live spawn.
 
-**Confirmed live (2026-11-28, `H:
-2export\live
-ars202.txt`, a Learn_10 revisit):** the
+**Confirmed live (2026-11-28, `H:\r2export\live\vars202.txt`, a Learn_10 revisit):** the
 template's +4 is null in the real game too, and its first generated instance starts with
 exactly the shared buffer: var0 0, var1 25, and the same SHA-256 of bytes 8..0x278 as the
 shared buffer in the level data on disk (so 0x467210 doesn't change those bytes). The
