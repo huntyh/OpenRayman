@@ -123,6 +123,17 @@ TEST_CASE("Options: the HDR row shows only where HDR output works")
 	screen_text slots;
 	ui.draw(slots, values, autosave, 0);
 	CHECK(slots.at(4).text.find("HDR  On") != std::string::npos);
+	ui.hdr_on_screen = false; // turned off in Windows
+	ui.draw(slots, values, autosave, 0);
+	CHECK(slots.at(4).text.find("HDR  Off in Windows") != std::string::npos);
+	values.language = 1;
+	ui.draw(slots, values, autosave, 0);
+	CHECK(slots.at(4).text.find("Windows") != std::string::npos);
+	CHECK(slots.at(4).text.find("HDR  Off") == std::string::npos);
+	values.language = 0;
+	CHECK(ui.navigate(options_page::action::left, values, autosave, false));
+	ui.draw(slots, values, autosave, 0);
+	CHECK(slots.at(4).text.find("Windows") == std::string::npos);
 }
 
 TEST_CASE("Fullscreen config accepts all three choices and legacy on means borderless")

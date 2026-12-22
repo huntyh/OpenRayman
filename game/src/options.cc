@@ -204,7 +204,7 @@ namespace openrayman::game
 			case option_id::cutscene_skip: value = tr(v.cutscene_skip ? ui_key::on : ui_key::off); break;
 			case option_id::rumble: value = tr(v.rumble ? ui_key::on : ui_key::off); break;
 			case option_id::rumble_strength: value = std::to_string(v.rumble_strength * 10) + "%"; break;
-			case option_id::hdr: value = tr(v.hdr_output ? ui_key::on : ui_key::off); break;
+			case option_id::hdr: value = tr(!v.hdr_output ? ui_key::off : hdr_on_screen ? ui_key::on : ui_key::off_in_windows); break;
 			case option_id::button_prompts: value = tr(v.button_prompts ? ui_key::on : ui_key::off); break;
 			case option_id::language: value = ui_language_name(language); break;
 			case option_id::autosave: value = tr(slot ? (autosave ? ui_key::on : ui_key::off) : ui_key::no_save); break;

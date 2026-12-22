@@ -72,6 +72,7 @@ namespace openrayman::game
 			{{"Deutsch", "Deutsch", "Deutsch", "Deutsch", "Deutsch"}},
 			{{"Hold to skip", "Maintenir pour passer", "Halten, um zu überspringen", "Mantener para saltar", "Tieni premuto per saltare"}},
 			{{"Restart to apply", "Redémarrez pour appliquer", "Wirkt nach einem Neustart", "Reinicia para aplicar", "Riavvia per applicare"}},
+			{{"Off in Windows", "Désactivé dans Windows", "In Windows aus", "Desactivado en Windows", "Disattivato in Windows"}},
 			{{"Save name", "Nom de la partie", "Spielname", "Nombre de partida", "Nome della partita"}},
 			// The font draws '=' as the colon. ':' has no menu glyph.
 			{{"A= Add   B= Delete   Start= Done", "A= Ajouter   B= Effacer   Start= OK",

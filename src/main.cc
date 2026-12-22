@@ -3001,6 +3001,15 @@ namespace
 		update_title(a);
 	}
 
+	// Windows' HDR can go on or off while the page is open. The row stays once shown, so it doesn't
+	// vanish under the cursor, and while HDR is chosen, so it can be turned off.
+	void update_hdr_row(app& a)
+	{
+		a.options_ui.hdr_on_screen = a.device->hdr_output_available();
+		if(a.options_ui.hdr_on_screen || (a.running_vulkan && a.options.hdr_output))
+			a.options_ui.hdr_available = true;
+	}
+
 	// Our Options page in place of the game's, from the main menu and from the pause menu.
 	void open_options_page(app& a, game::interpreter& vm)
 	{
@@ -3008,8 +3017,7 @@ namespace
 		a.options_ui = {}; a.options_ui.active = true;
 		a.options_ui.vulkan_available = OPENRAYMAN_VULKAN != 0;
 		a.options_ui.running_renderer = a.running_vulkan ? 1 : 0;
-		// Stays while it is on, so it can be turned off after Windows' HDR went away.
-		a.options_ui.hdr_available = a.device->hdr_output_available() || (a.running_vulkan && a.options.hdr_output);
+		update_hdr_row(a);
 #ifdef SDL_PLATFORM_ANDROID
 		a.options_ui.desktop_display = false;
 #else
@@ -3482,6 +3490,7 @@ namespace
 					}
 					if(a.options_ui.active)
 					{
+						update_hdr_row(a);
 						a.options_ui.draw(vm.screen_text(), a.options, a.saves->autosave.value_or(false), a.saves->slot);
 						const auto [x, y] = options_cursor(a, vm.screen_text());
 						vm.set_variable(self, 53, game::value::integer(x));
@@ -3546,6 +3555,7 @@ namespace
 							step_options_page(a, vm, keys, before);
 						if(a.options_ui.active)
 						{
+							update_hdr_row(a);
 							a.options_ui.draw(vm.screen_text(), a.options, a.saves->autosave.value_or(false), a.saves->slot);
 							// The pause menu's Lum follows the row too (its target is var46/47).
 							const auto [x, y] = options_cursor(a, vm.screen_text());

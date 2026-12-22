@@ -323,6 +323,7 @@ namespace openrayman
 		// Real HDR output: the whole frame is composed in `intermediate` (float, 1 is the menus' white)
 		// and hdr_output.frag encodes it into the swapchain image at present.
 		bool colour_spaces{}; // VK_EXT_swapchain_colorspace is on
+		bool output_exact{}; // OPENRAYMAN_HDR_COLOURS=exact: the defined sRGB colours, not the rich ones
 		bool output_env{}, output_forced{}, output_waiting{}, output_wanted{}, output_failed{}, output_active{}, output_hdr10{};
 		float output_white = 1.0f, output_headroom = 1.0f;
 		VkRenderPass output_pass{};
@@ -1800,6 +1801,8 @@ namespace openrayman
 		const char* hdr = SDL_getenv("OPENRAYMAN_HDR");
 		m->hdr_env = hdr != nullptr; // set: it decides, whatever Visual improvements says
 		m->hdr_requested = hdr && std::string_view(hdr) == "1";
+		const char* colours = SDL_getenv("OPENRAYMAN_HDR_COLOURS");
+		m->output_exact = colours && std::string_view(colours) == "exact";
 		const char* output = SDL_getenv("OPENRAYMAN_HDR_OUTPUT");
 		m->output_env = output != nullptr;
 		m->output_forced = output && std::string_view(output) == "force"; // diagnostic: even with Windows' HDR off
@@ -2158,7 +2161,7 @@ namespace openrayman
 			m->vk.CmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, m->output_pipeline);
 			m->vk.CmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, m->pipeline_layout, 0, 1,
 				&image.composed.descriptor.handle, 0, nullptr);
-			const draw_parameters output{{m->output_white, m->output_headroom, m->output_hdr10 ? 1.0f : 0.0f, 0.0f}, {}};
+			const draw_parameters output{{m->output_white, m->output_headroom, m->output_hdr10 ? 1.0f : 0.0f, m->output_exact ? 0.0f : 1.0f}, {}};
 			m->vk.CmdPushConstants(command, m->pipeline_layout, draw_stages, 0, sizeof(output), &output);
 			m->vk.CmdDraw(command, 3, 1, 0, 0);
 			m->vk.CmdEndRenderPass(command);
