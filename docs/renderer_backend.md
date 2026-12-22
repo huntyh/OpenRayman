@@ -534,11 +534,15 @@ Our own design on public Vulkan and SDL interfaces; nothing here comes from the 
 - The whole frame, overlays included, is composed in an RGBA16F image holding the usual encoded
   values, where 1 is menu white. Blending is therefore the same as in SDR up to white.
   `tone_map.frag` skips its shoulder (a specialization constant, so the SDR shader is unchanged).
-- `hdr_output.frag` encodes once, at present: sRGB decode, straight line above 1, a shoulder toward
+- `hdr_output.frag` encodes once, at present: 2.2 curve, straight line above 1, a shoulder toward
   the screen's headroom by the strongest channel, times the SDR white level. HDR10 then converts to
   BT.2020 and PQ. The curves are in `hdr_curve.inc`, shared with the tests.
 - White level and headroom are SDL's window properties, read every frame. Turning Windows' HDR on or
-  off, or moving to another screen, rebuilds the swapchain at the next frame.
+  off, or moving to another screen, rebuilds the swapchain at the next frame, on a new surface, and
+  once more a second later (a reused surface seemed to stay HDR after the monitor's own HDR switch).
+- Measured on the desktop's float picture (RTX 3090, driver 621.35, HDR on, white 280 nits): this
+  path gives 2.2 x 280 nits. With HDR output off, the driver itself converts our SDR swapchain, to
+  2.2 x 150 nits, with or without the colour-space extension.
 - `read_rgba8` blits the float image to RGBA8, so screenshots clip at white.
 - With Visual improvements off, glows still pass white, because the composed image is float.
 

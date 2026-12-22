@@ -38,7 +38,8 @@ TEST_CASE("Vulkan tone curve rolls highlights toward white without exceeding it"
 TEST_CASE("HDR output keeps the normal picture and lets glows rise to the screen's peak")
 {
 	CHECK(hdr_linear(0.0f) == 0.0f);
-	CHECK(hdr_linear(0.5f) == doctest::Approx(0.21404f)); // sRGB
+	CHECK(hdr_linear(0.5f) == doctest::Approx(0.21764f)); // 2.2
+	CHECK(hdr_linear(5.0f / 255.0f) < 0.0002f); // near-black stays dark (sRGB: 0.0015)
 	CHECK(hdr_linear(1.0f) == doctest::Approx(1.0f));
 	CHECK(hdr_linear(1.001f) - 1.0f == doctest::Approx(1.0f - hdr_linear(0.999f)).epsilon(0.02)); // no kink at white
 	CHECK(hdr_shoulder(0.7f, 4.0f) == 0.7f);

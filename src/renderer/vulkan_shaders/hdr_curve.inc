@@ -3,15 +3,17 @@
 // Shared by the HDR output shader and the C++ tests.
 // The composed picture holds the game's own encoded values, where 1 is the menus' white and
 // overlapping glows go above it. Returns light, in multiples of that white. Up to 1 this is the
-// sRGB curve, what Windows does with a normal picture on an HDR screen; above it goes on in a
-// straight line at the slope the curve ends with, so glows get brighter without running away.
+// plain 2.2 curve of the monitors the game was made for. The sRGB curve Windows uses for normal
+// windows on an HDR screen lifts near-black up to 9 times, which washed the dark levels out (user,
+// 2026-12-22). Above 1 it goes on in a straight line at the slope the curve ends with, so glows
+// get brighter without running away.
 float hdr_linear(float value)
 {
-    if (value <= 0.04045f)
-        return value / 12.92f;
+    if (value <= 0.0f)
+        return 0.0f;
     if (value <= 1.0f)
-        return pow((value + 0.055f) / 1.055f, 2.4f);
-    return 1.0f + (value - 1.0f) * 2.4f / 1.055f;
+        return pow(value, 2.2f);
+    return 1.0f + (value - 1.0f) * 2.2f;
 }
 
 // Light above white bends toward the brightest the screen shows (headroom, in multiples of white).

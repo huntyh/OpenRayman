@@ -9,6 +9,7 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_surface.h>
+#include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_vulkan.h>
 
 #include <algorithm>
@@ -364,6 +365,9 @@ namespace openrayman
 		bool screen_hdr() const;
 		bool want_output() const;
 		void read_output_levels();
+		void renew_surface();
+		bool surface_stale{}; // make a new surface at the next rebuild
+		std::uint64_t settle_at{}; // SDL ticks: rebuild once more after an HDR change, 0 = none due
 		void retire(VkPipeline pipeline);
 		VkShaderModule make_shader(std::span<const std::uint32_t> words);
 		VkImage colour_image() const;
@@ -705,8 +709,24 @@ namespace openrayman
 	}
 
 
+	// After an HDR change the driver can go on showing a reused surface the old way (user,
+	// 2026-12-22: the monitor's HDR switched off, the picture stayed HDR), so start from a new one.
+	void vulkan_device::state::renew_surface()
+	{
+		check(vk.DeviceWaitIdle(device), "wait for Vulkan surface");
+		release_swapchain();
+		if(surface) SDL_Vulkan_DestroySurface(instance, std::exchange(surface, {}), nullptr);
+		if(!SDL_Vulkan_CreateSurface(window, instance, nullptr, &surface))
+			throw render_device_error(SDL_GetError());
+		VkBool32 presents = VK_FALSE;
+		check(vk.GetPhysicalDeviceSurfaceSupportKHR(physical, present_family, surface, &presents), "query Vulkan presentation");
+		if(!presents) throw render_device_error("The Vulkan device can't present to the new surface");
+		surface_stale = false;
+	}
+
 	bool vulkan_device::state::rebuild(drawable_extent size)
 	{
+		if(surface_stale) renew_surface();
 		VkSurfaceCapabilitiesKHR caps{};
 		check(vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(physical, surface, &caps), "query Vulkan surface capabilities");
 		VkExtent2D chosen = caps.currentExtent;
@@ -1873,7 +1893,17 @@ namespace openrayman
 			SDL_Log("HDR output is waiting: Windows has HDR off for this screen");
 		m->output_waiting = waiting;
 		if(!m->screen_hdr()) m->output_failed = false;
-		if(m->swapchain && m->want_output() != m->output_active) m->recreate = true;
+		if(m->swapchain && m->want_output() != m->output_active)
+		{
+			m->recreate = m->surface_stale = true;
+			m->settle_at = SDL_GetTicks() + 1000;
+		}
+		else if(m->settle_at && SDL_GetTicks() >= m->settle_at)
+		{
+			// The screen can still be switching over when the change is first seen.
+			m->recreate = m->surface_stale = true;
+			m->settle_at = 0;
+		}
 		if(m->output_active) m->read_output_levels();
 		if(m->recreate || size.width != m->window_size.width || size.height != m->window_size.height)
 			if(!m->rebuild(size)) return {};

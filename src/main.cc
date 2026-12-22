@@ -3008,7 +3008,8 @@ namespace
 		a.options_ui = {}; a.options_ui.active = true;
 		a.options_ui.vulkan_available = OPENRAYMAN_VULKAN != 0;
 		a.options_ui.running_renderer = a.running_vulkan ? 1 : 0;
-		a.options_ui.hdr_available = a.device->hdr_output_available();
+		// Stays while it is on, so it can be turned off after Windows' HDR went away.
+		a.options_ui.hdr_available = a.device->hdr_output_available() || (a.running_vulkan && a.options.hdr_output);
 #ifdef SDL_PLATFORM_ANDROID
 		a.options_ui.desktop_display = false;
 #else
