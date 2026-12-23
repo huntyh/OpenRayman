@@ -823,4 +823,38 @@ TEST_CASE("real data: F1 Knowledge of the World opens, pages with 0x1C, ignores 
 		CHECK_FALSE(game::pause_knowledge_open(vm, controller));
 	}
 	CHECK(behaviour_of(controller) == 1);
+
+	// 6. The press that closes it stays with the screen: pad button 11 (B in a menu) doesn't make
+	// Rayman jump, 10 (A) and Space don't shoot, whether tapped or held. A new press works again.
+	const auto shots = [&] { return vm.generated().alive().size(); };
+	for(const int length : { 1, 12 })
+		for(int way = 0; way < 3; ++way)
+		{
+			CAPTURE(way); CAPTURE(length);
+			const auto press = [&](bool down) {
+				if(way == 2) keys.set_key(0x39, down);
+				else keys.set_pad_button(0, way == 0 ? 11 : 10, down);
+			};
+			for(int tick = 0; tick < 150; ++tick) { keys.set_key(0x3B, tick < 115); step_tick(); }
+			REQUIRE(game::pause_knowledge_open(vm, controller));
+			auto last = shots();
+			const auto fired = [&] { const auto now = shots(); const bool more = now > last; last = now; return more; };
+			for(int tick = 0; tick < 60; ++tick)
+			{
+				press(tick < length);
+				step_tick();
+				CHECK_FALSE(vm.paused());
+				CHECK(behaviour_of(rayman) != 24); // his jump
+				CHECK_FALSE(fired());
+			}
+			bool acted = false;
+			for(int tick = 0; tick < 90; ++tick)
+			{
+				press(tick < 3);
+				step_tick();
+				acted |= way == 0 ? behaviour_of(rayman) == 24 : fired();
+			}
+			CHECK(acted);
+			for(int tick = 0; tick < 240; ++tick) step_tick(); // land, let the shot go
+		}
 }

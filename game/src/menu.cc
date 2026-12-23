@@ -6,6 +6,7 @@
 #include <openrayman/game/ui_text.h>
 #include <algorithm>
 #include <memory>
+#include <vector>
 
 namespace openrayman::game
 {
@@ -329,8 +330,30 @@ namespace openrayman::game
 		// (condition 44, action 23) immediately re-triggers behaviour 12 while the closing key is
 		// still down (card #38). Hold behaviour 11 on action 48 until action 23 is released.
 		auto f1_closing = std::make_shared<bool>(false);
-		vm.on_input_condition = [&vm, &keys, controller, previous, f1_closing](std::uint32_t actor, unsigned condition, std::uint32_t action) -> std::optional<bool> {
+		// The press that closes a paused screen counts for the screen only. The controller resumes
+		// the game in the middle of a tick, and Rayman thinks after it in the same tick, so he still
+		// saw that press as new: B (the back button) made him jump and A or Space shoot (user,
+		// 2026-12-23). Ours: the confirm, back, jump and shoot actions held when the game resumes
+		// don't reach the others until they are let go. Moving stays live.
+		struct resume_presses { bool was_paused = false; std::vector<std::uint32_t> spent; };
+		auto resumed = std::make_shared<resume_presses>();
+		vm.on_input_condition = [&vm, &keys, controller, previous, f1_closing, resumed](std::uint32_t actor, unsigned condition, std::uint32_t action) -> std::optional<bool> {
+			const auto held = [&vm](std::uint32_t at) {
+				return vm.memory().contains(at + input_action::counter, 4) ? vm.memory().read<std::int32_t>(at + input_action::counter) : -2;
+			};
+			// The tick after the release (-1) still counts, so letting go doesn't fire a charged shot.
+			std::erase_if(resumed->spent, [&](std::uint32_t at) { return held(at) < -1; });
+			if(vm.paused())
+				resumed->was_paused = true;
+			else if(resumed->was_paused)
+			{
+				resumed->was_paused = false;
+				for(const std::size_t i : { 8u, 9u, 10u, 11u, 15u, 21u, 103u, 104u })
+					if(const auto at = keys.action(i); at && held(at) > 0) resumed->spent.push_back(at);
+			}
 			if(previous) if(auto result = previous(actor, condition, action)) return result;
+			if(actor != controller && std::ranges::find(resumed->spent, action) != resumed->spent.end())
+				return condition == 46; // not held
 			if(actor != controller || !action) return std::nullopt;
 			auto& m = vm.memory();
 			auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
