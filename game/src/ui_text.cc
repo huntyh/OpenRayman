@@ -84,7 +84,18 @@ namespace openrayman::game
 			{{"Space", "Espace", "Leer", "Espacio", "Spazio"}},
 			{{"Delete", "Effacer", "Löschen", "Borrar", "Cancella"}},
 			{{"Done", "Valider", "Fertig", "Aceptar", "Conferma"}},
-			{{"Continue", "Continuer", "Fortsetzen", "Continuar", "Continua"}}
+			{{"Continue", "Continuer", "Fortsetzen", "Continuar", "Continua"}},
+			{{"Play", "Jouer", "Spielen", "Jugar", "Gioca"}},
+			{{"Game folder", "Dossier du jeu", "Spielordner", "Carpeta del juego", "Cartella del gioco"}},
+			{{"Updates", "Mises à jour", "Updates", "Actualizaciones", "Aggiornamenti"}},
+			{{"Quit", "Quitter", "Beenden", "Salir", "Esci"}},
+			{{"Choose the Rayman 2 folder", "Choisir le dossier Rayman 2", "Rayman 2-Ordner wählen", "Elige la carpeta de Rayman 2", "Scegli la cartella di Rayman 2"}},
+			{{"Rayman 2 data not found. Try again.", "Données Rayman 2 introuvables. Réessayer.", "Rayman 2-Daten fehlen. Erneut wählen.", "No se encuentran los datos. Inténtalo de nuevo.", "Dati di Rayman 2 assenti. Riprova."}},
+			{{"Could not start OpenRayman", "Impossible de lancer OpenRayman", "OpenRayman konnte nicht starten", "No se pudo iniciar OpenRayman", "Impossibile avviare OpenRayman"}},
+			{{"Check for updates", "Recherche de mises à jour", "Updates suchen", "Buscar actualizaciones", "Cerca aggiornamenti"}},
+			{{"Version %s is out", "Version %s disponible", "Version %s verfügbar", "Versión %s disponible", "Versione %s disponibile"}},
+			{{"Open release page", "Voir la nouvelle version", "Downloadseite öffnen", "Abrir página de versión", "Apri pagina della versione"}},
+			{{"Needs Vulkan", "Nécessite Vulkan", "Benötigt Vulkan", "Requiere Vulkan", "Richiede Vulkan"}}
 		}};
 
 		// The shipped font uses single-byte glyph codes, never UTF-8. Accented

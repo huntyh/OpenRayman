@@ -48,7 +48,24 @@ namespace openrayman::game
 		constexpr option_entry exclusive_hdr[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::hdr}, {option_id::back}};
 		constexpr option_entry graphics[] = {{option_id::antialiasing}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
 		constexpr option_entry graphics_vulkan[] = {{option_id::antialiasing}, {option_id::renderer}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
+		constexpr option_entry launcher_game[] = {{option_id::language}, {option_id::cutscene_skip}, {option_id::rumble}, {option_id::rumble_strength}, {option_id::button_prompts}, {option_id::back}};
 		constexpr option_entry game[] = {{option_id::language}, {option_id::autosave}, {option_id::cutscene_skip}, {option_id::rumble}, {option_id::rumble_strength}, {option_id::button_prompts}, {option_id::back}};
+	}
+	std::optional<std::filesystem::path> read_game_folder(const std::filesystem::path& file)
+	{
+		std::ifstream in(file);
+		std::string line;
+		if(std::getline(in, line) && !line.empty())
+			return std::filesystem::path(reinterpret_cast<const char8_t*>(line.c_str()));
+		return std::nullopt;
+	}
+	bool write_game_folder(const std::filesystem::path& file, const std::filesystem::path& folder)
+	{
+		std::ofstream out(file);
+		auto utf8 = folder.u8string();
+		out << std::string(utf8.begin(), utf8.end()) << "\n";
+		out.close();
+		return bool(out);
 	}
 	engine_options read_options(const std::filesystem::path& root)
 	{
@@ -101,7 +118,7 @@ namespace openrayman::game
 	}
 	std::span<const option_entry> options_page::entries(const engine_options& values) const
 	{
-		switch(current) { case page::sound: return sound; case page::display: if(!desktop_display) return std::span(display).subspan(1); if(hdr_available) return values.fullscreen == 2 ? std::span<const option_entry>(exclusive_hdr) : std::span<const option_entry>(display_hdr); return values.fullscreen == 2 ? std::span<const option_entry>(exclusive) : std::span<const option_entry>(display); case page::graphics: return vulkan_available ? std::span<const option_entry>(graphics_vulkan) : std::span<const option_entry>(graphics); case page::game: return game; default: return root; }
+		switch(current) { case page::sound: return sound; case page::display: if(!desktop_display) return std::span(display).subspan(1); if(hdr_available || launcher) return values.fullscreen == 2 ? std::span<const option_entry>(exclusive_hdr) : std::span<const option_entry>(display_hdr); return values.fullscreen == 2 ? std::span<const option_entry>(exclusive) : std::span<const option_entry>(display); case page::graphics: return vulkan_available ? std::span<const option_entry>(graphics_vulkan) : std::span<const option_entry>(graphics); case page::game: return launcher ? std::span<const option_entry>(launcher_game) : std::span<const option_entry>(game); default: return root; }
 	}
 	int options_page::row_y(std::size_t row, const engine_options& values) const
 	{
@@ -170,7 +187,7 @@ namespace openrayman::game
 		case option_id::cutscene_skip: v.cutscene_skip = !v.cutscene_skip; break;
 		case option_id::rumble: v.rumble = !v.rumble; break;
 		case option_id::rumble_strength: v.rumble_strength = std::clamp(v.rumble_strength + delta, 0, 10); break;
-		case option_id::hdr: v.hdr_output = !v.hdr_output; break;
+		case option_id::hdr: if(!launcher || v.renderer == 1) v.hdr_output = !v.hdr_output; break;
 		case option_id::button_prompts: v.button_prompts = !v.button_prompts; break;
 		case option_id::language: v.language = (std::max(v.language, 0) + delta + 5) % 5; break;
 		case option_id::autosave: if(has_slot) { autosave = !autosave; return true; } break;
@@ -204,7 +221,7 @@ namespace openrayman::game
 			case option_id::cutscene_skip: value = tr(v.cutscene_skip ? ui_key::on : ui_key::off); break;
 			case option_id::rumble: value = tr(v.rumble ? ui_key::on : ui_key::off); break;
 			case option_id::rumble_strength: value = std::to_string(v.rumble_strength * 10) + "%"; break;
-			case option_id::hdr: value = tr(!v.hdr_output ? ui_key::off : hdr_on_screen ? ui_key::on :
+			case option_id::hdr: value = tr(launcher && v.renderer == 0 ? ui_key::needs_vulkan : !v.hdr_output ? ui_key::off : hdr_on_screen ? ui_key::on :
 				hdr_from_windows ? ui_key::off_in_windows : ui_key::off_in_system); break;
 			case option_id::button_prompts: value = tr(v.button_prompts ? ui_key::on : ui_key::off); break;
 			case option_id::language: value = ui_language_name(language); break;
@@ -224,7 +241,7 @@ namespace openrayman::game
 			slots.set_field(index, 1, row - 1 == selected ? 1.0f : 0.0f);
 		}
 		if(!error.empty()) slots.set(11, 500, 920, "/C:/O200:" + error, 255, 8);
-		else if(current == page::graphics && vulkan_available && v.renderer != running_renderer)
+		else if(!launcher && current == page::graphics && vulkan_available && v.renderer != running_renderer)
 			slots.set(11, 500, 920, "/C:/O200:" + tr(ui_key::restart_to_apply), 255, 8);
 	}
 }

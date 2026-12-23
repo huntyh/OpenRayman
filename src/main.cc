@@ -6,6 +6,7 @@
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include "game_folder_file.h"
 
 #include <chrono>
 
@@ -529,23 +530,9 @@ namespace
 		bool silent_run = false; // the --time catch-up at load: its sounds aren't played
 	};
 
-	fs::path settings_file()
-	{
-		char* pref = SDL_GetPrefPath("OpenRayman", "OpenRayman");
-		if(!pref)
-			return {}; // The settings directory may be unavailable (for example in a sandbox).
-		fs::path path = fs::path(reinterpret_cast<const char8_t*>(pref)) / "game_folder.txt";
-		SDL_free(pref);
-		return path;
-	}
-
 	std::optional<fs::path> load_saved_folder()
 	{
-		std::ifstream in(settings_file());
-		std::string line;
-		if(std::getline(in, line) && !line.empty())
-			return fs::path(reinterpret_cast<const char8_t*>(line.c_str()));
-		return std::nullopt;
+		return game::read_game_folder(game_folder_file());
 	}
 
 	bool apply_display(app& a)
@@ -847,9 +834,7 @@ namespace
 
 	void save_folder(const fs::path& folder)
 	{
-		std::ofstream out(settings_file());
-		auto utf8 = folder.u8string();
-		out << std::string(utf8.begin(), utf8.end()) << "\n";
+		game::write_game_folder(game_folder_file(), folder);
 	}
 
 	void show_error(app& a, const std::string& message)

@@ -35,6 +35,9 @@ add_subdirectory(game)
 
 if(OPENRAYMAN_BUILD_ENGINE)
 	add_subdirectory(src)
+	if(NOT ANDROID)
+		add_subdirectory(launcher)
+	endif()
 endif()
 
 if(OPENRAYMAN_BUILD_TOOLS)

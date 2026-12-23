@@ -79,6 +79,10 @@ OpenRayman ships no game data. It reads the files of your own copy of Rayman 2 (
 [GOG version](https://www.gog.com/game/rayman_2_the_great_escape). Nothing is converted or copied:
 point OpenRayman at the install folder and it reads it as is.
 
+Desktop builds also include `openrayman-launcher`, an optional menu for finding your game,
+configuring the engine, checking for new releases and starting OpenRayman. Its font and
+pictures come from your own copy of Rayman 2. See [docs/launcher.md](docs/launcher.md).
+
 ## Building
 
 ### Windows

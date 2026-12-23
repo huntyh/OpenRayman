@@ -22,6 +22,8 @@ namespace openrayman::game
 	};
 	engine_options read_options(const std::filesystem::path& root);
 	bool write_options(const std::filesystem::path& root, const engine_options& options);
+	std::optional<std::filesystem::path> read_game_folder(const std::filesystem::path& file);
+	bool write_game_folder(const std::filesystem::path& file, const std::filesystem::path& folder);
 
 	enum class option_id { sound, display, game, back, music, effects, fullscreen, display_mode, vsync, fps, loading, language, autosave, visual_improvements, cutscene_skip, rumble, rumble_strength, antialiasing, renderer, graphics, button_prompts, hdr };
 	struct option_entry { option_id id; };
@@ -37,6 +39,7 @@ namespace openrayman::game
 		std::string error;
 		struct display_mode { int width, height, refresh_millihz; bool operator==(const display_mode&) const = default; };
 		std::vector<display_mode> modes;
+		bool launcher = false; // No save slot or running renderer in the launcher.
 		bool desktop_display = true;
 		bool vulkan_available = false; // the build has the Vulkan renderer: show the Renderer row
 		bool hdr_available = false; // Vulkan is running on a screen with HDR on: show the HDR row
