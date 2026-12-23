@@ -54,17 +54,25 @@ static void message(ui_key key, unsigned language, SDL_Window* window, const cha
 static std::optional<fs::path> choose_folder(unsigned language, SDL_Window* window, const fs::path& old)
 {
 	for(;;) {
-		struct result { std::optional<fs::path> folder; std::string error; std::atomic<bool> done = false; } choice;
+		// Shared with the dialog, which may still answer after we stopped waiting for it.
+		struct result { std::optional<fs::path> folder; std::string error; std::atomic<bool> done = false; };
+		auto shared = std::make_shared<result>();
+		auto& choice = *shared;
 		auto location = utf8(old);
 		SDL_ShowOpenFolderDialog([](void* context, const char* const* files, int) {
-			auto& result = *static_cast<struct result*>(context);
+			std::unique_ptr<std::shared_ptr<result>> owner(static_cast<std::shared_ptr<result>*>(context));
+			auto& result = **owner;
 			// No list at all is an error (Linux without a dialog program, for example), an empty
 			// one is Cancel.
 			if(!files) result.error = SDL_GetError();
 			else if(files[0]) result.folder = path_from(files[0]);
 			result.done.store(true);
-		}, &choice, window, location.empty() ? nullptr : location.c_str(), false);
-		while(!choice.done.load()) { SDL_PumpEvents(); SDL_Delay(20); }
+		}, new std::shared_ptr<result>(shared), window, location.empty() ? nullptr : location.c_str(), false);
+		while(!choice.done.load()) {
+			SDL_PumpEvents();
+			if(SDL_HasEvent(SDL_EVENT_QUIT)) return {}; // left in the queue: the main loop ends on it too
+			SDL_Delay(20);
+		}
 		if(!choice.error.empty()) message(ui_key::launcher_choose,language,window,(choice.error + "\nopenrayman-launcher --game <folder>").c_str());
 		if(!choice.folder) return {};
 		const fs::path candidates[] = {*choice.folder};
