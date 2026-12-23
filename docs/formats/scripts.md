@@ -1454,7 +1454,14 @@ OpenRayman identifies nodes 33 and 34 in `Ski_10` by level, node index, start
 position and AI model structure, and calls `interpreter::change_behaviour` to
 switch their normal intelligence to behaviour 2 once they rise 2.5 units clear
 of the static floor underneath them (floor −5.56 under node 33's start at −7.63,
-floor −0.02 under node 34's start at +0.52). Behaviour 2 omits behaviour 1's
+floor −0.02 under node 34's start at +0.52). Behaviour 0's
+`procedure_175(0x203000, 0x203000)` also sets custom bit 14 (0x2000), which freezes the
+animation, and only the hit and death rules clear it: any state would stay on its first
+frame. So when the rise starts the fix clears that bit and moves the chicken from the
+saved resting state 11 (animation 332, nearly still) to state 3 (animation 325, reared
+up), and when the chase starts it asks for state 1 (323, the glide), which the family's
+transition reaches through state 2 (324, wings thrown out). That is the order Chase_10's
+chicken (node 41, the same family states) goes through. Behaviour 2 omits behaviour 1's
 `condition_66()` hit rule (`0d/01 +0x9C90`: state `@04/01 +0x59B4` -> `+0x5A04`,
 effect kind 1, `procedure_175(237568, 229376)`), so while node 33 or 34 is in
 behaviour 2 a pending collision event (`+0x14` -> `+0x65 != 0`) switches it back

@@ -8645,6 +8645,8 @@ TEST_CASE("real data: shots kill chasing Ski_10 side-tunnel chickens")
 		bool chased = false;
 		int hit_tick = -1;
 		int die_tick = -1;
+		int stiff_ticks = 0;
+		bool saw_wings = false, saw_glide = false;
 		bool saw_particle = false;
 		vec3 death_pos{};
 		std::size_t errors = 0;
@@ -8664,6 +8666,16 @@ TEST_CASE("real data: shots kill chasing Ski_10 side-tunnel chickens")
 
 			if(tick <= 265 && behaviour_index(m, vm, chicken_so) == 2)
 				chased = true;
+			// Rears up (animation 325) while rising, then spreads its wings (324) into the glide
+			// (323), from the tick after its first script pass, with the animation not frozen.
+			if(const int b = hit_tick < 0 ? behaviour_index(m, vm, chicken_so) : 0; b >= 1)
+			{
+				const int anim = state_anim(m, chicken_data);
+				if((b == 1 ? anim != 325 : anim != 324 && anim != 323) || (m.u32(chicken_standard + 0x24) & 0x2000u))
+					++stiff_ticks;
+				saw_wings |= anim == 324;
+				saw_glide |= anim == 323; // state 2 only gets here by playing out
+			}
 			if(hit_tick < 0 && tick >= 260 && m.u8(chicken_set + 0x65) != 0)
 			{
 				hit_tick = tick;
@@ -8681,6 +8693,9 @@ TEST_CASE("real data: shots kill chasing Ski_10 side-tunnel chickens")
 
 		CHECK(errors == 0);
 		REQUIRE(chased);
+		CHECK(stiff_ticks <= 1);
+		CHECK(saw_wings);
+		if(t.node == 33) CHECK(saw_glide); // 34 is shot soon after its chase starts
 		REQUIRE(hit_tick > 260);
 		REQUIRE(die_tick == hit_tick + 1);
 		CHECK(saw_particle);

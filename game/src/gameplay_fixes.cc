@@ -76,13 +76,17 @@ namespace openrayman::game
 				&& m.u8(collision + collision_event_priority_offset) != 0;
 		}
 
+		constexpr std::uint32_t animation_frozen = 0x2000; // custom bit 14, standard game +0x24
+
 		struct rising_chicken_target
 		{
 			std::uint32_t super_object = 0;
 			std::uint32_t normal = 0;
 			std::uint32_t launch_behaviour = 0;
 			std::uint32_t chase_behaviour = 0;
-			std::uint32_t flying_state = 0; // the family's state 1, as behaviour 0 sets it for node 26
+			std::uint32_t resting_state = 0; // the stiff pose the level saved it in (the family's state 11)
+			std::uint32_t rising_state = 0; // the family's state 3, what Chase_10's chickens rise in
+			std::uint32_t attack_state = 0; // the family's state 1, what they attack in (through state 2)
 			float start_z = 0;
 			float fallback_rise = 0;
 		};
@@ -163,11 +167,15 @@ namespace openrayman::game
 				continue;
 			}
 
-			// The family's state 1: 3D data (actor +0) +0x14 family, family +0x10 first state, +0 next.
+			// The family's states 1 and 3: 3D data (actor +0) +0x14 family, family +0x10 first state,
+			// +0 next.
 			const std::uint32_t data = m.contains(actor, 4) ? m.u32(actor) : 0;
 			const std::uint32_t family = data && m.contains(data + 0x14, 4) ? m.u32(data + 0x14) : 0;
 			const std::uint32_t first_state = family && m.contains(family + 0x10, 4) ? m.u32(family + 0x10) : 0;
-			const std::uint32_t flying_state = first_state && m.contains(first_state, 4) ? m.u32(first_state) : 0;
+			auto next_state = [&](std::uint32_t state) { return state && m.contains(state, 4) ? m.u32(state) : 0u; };
+			const std::uint32_t attack_state = next_state(first_state);
+			const std::uint32_t rising_state = next_state(next_state(attack_state));
+			const std::uint32_t resting_state = data && m.contains(data + 4, 4) ? m.u32(data + 4) : 0;
 
 			shared_model = model;
 			targets.push_back({
@@ -175,7 +183,9 @@ namespace openrayman::game
 				normal,
 				behaviour_array + 1 * behaviour_size,
 				behaviour_array + 2 * behaviour_size,
-				flying_state,
+				resting_state,
+				rising_state,
+				attack_state,
 				placed->m[2][3],
 				spec.fallback_rise,
 			});
@@ -205,6 +215,19 @@ namespace openrayman::game
 					return;
 				if(has_collision_event(mem, vm, self))
 					return;
+				// Rear up from the start of the rise. Only the resting pose is replaced, so a chicken
+				// that was shot keeps its death states.
+				const std::uint32_t actor = vm.actor_of(self);
+				const std::uint32_t data = actor && mem.contains(actor, 4) ? mem.u32(actor) : 0;
+				if(data && c.rising_state && mem.contains(data + 4, 4) && mem.u32(data + 4) == c.resting_state)
+				{
+					// Behaviour 0 freezes the animation (custom bit 14, procedure 175) and only the hit
+					// and death rules lift that, so any state would stay on its first frame.
+					const std::uint32_t standard = mem.contains(actor + 4, 4) ? mem.u32(actor + 4) : 0;
+					if(standard && mem.contains(standard + 0x24, 4))
+						vm.memory().write<std::uint32_t>(standard + 0x24, mem.u32(standard + 0x24) & ~animation_frozen);
+					change_state(vm.memory(), data, c.rising_state, false, vm.clock(), false, actor);
+				}
 				const auto placed = global_placement(mem, self);
 				if(!placed)
 					return;
@@ -219,10 +242,8 @@ namespace openrayman::game
 				}
 				if(z >= trigger_z)
 				{
-					const std::uint32_t actor = vm.actor_of(self);
-					const std::uint32_t data = actor && mem.contains(actor, 4) ? mem.u32(actor) : 0;
-					if(data && c.flying_state)
-						change_state(vm.memory(), data, c.flying_state, false, vm.clock(), false, actor);
+					if(data && c.attack_state)
+						change_state(vm.memory(), data, c.attack_state, false, vm.clock(), false, actor);
 					vm.change_behaviour(c.normal, c.chase_behaviour, true);
 				}
 				return;
