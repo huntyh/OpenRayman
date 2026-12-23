@@ -75,7 +75,7 @@ of 0x20 and 0x5C.
 | +0x0C | u32 | type 1: random **pitch variation** in 16.16 (0 = exact); types 4/5: the second event |
 | +0x10 | u32 | 0 |
 | +0x14 | u32 | types 6–8: pitch variation in 16.16 |
-| +0x18 | u32 | 0 or 1, not decoded |
+| +0x18 | u32 | what a stop does to its voices (`0x451DC0`, `0x451E20`): 1 = cut off, 0 = let go, the voice plays on to its end (46 events of type 1, among them the explosion 0x00500000; own analysis, card 249) |
 | +0x1C | u32 | 0 or 1, not decoded |
 
 The types, read from the play switch `0x452D50` (jump table at 0x45300C):

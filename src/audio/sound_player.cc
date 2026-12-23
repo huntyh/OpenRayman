@@ -88,7 +88,7 @@ namespace openrayman
 				++m_theme_serial; // the theme still being decoded is dropped too
 				m_loading_theme = 0;
 			}
-			std::erase_if(m_voices, [event](const voice& v) { return v.event == event->target; });
+			std::erase_if(m_voices, [event](const voice& v) { return v.event == event->target && (v.loop || !v.plays_out); });
 			return;
 		}
 		if(!event->plays())
@@ -160,6 +160,10 @@ namespace openrayman
 			v.pan = pan;
 			// Tentative: +0x30 correlates with ambient loops; the WAV DLL needs tracing.
 			v.loop = resource->flag30 != 0;
+			const bnm_id asked = bnm_id::of(event);
+			const auto* from = bank(asked.bank);
+			const auto* started_by = from ? from->event(asked.index) : nullptr;
+			v.plays_out = started_by && started_by->plays_out();
 			m_voices.push_back(std::move(v));
 			return;
 		}
@@ -481,9 +485,14 @@ namespace openrayman
 	void sound_player::stop_source(std::uint32_t source, bool all_voices)
 	{
 		std::lock_guard lock(m_mutex);
-		// Hidden objects allow one-shots to finish; leaving the active world stops every voice
-		// from that actor (0x40B410 -> 0x453040 -> 0x451DC0).
-		std::erase_if(m_voices, [&](const voice& v) { return v.source == source && (all_voices || v.loop); });
+		// Hidden objects allow one-shots to finish; leaving the active world or switching off
+		// (procedure 85) stops the voices from that actor (0x40B410, 0x4061B0 -> 0x453040 -> 0x451DC0),
+		// except those whose event plays out: the Hall of Doors bombs switch themselves off as they
+		// explode. Such a one-shot goes on without its actor.
+		std::erase_if(m_voices, [&](const voice& v) { return v.source == source && (v.loop || (all_voices && !v.plays_out)); });
+		if(all_voices)
+			for(auto& v : m_voices)
+				if(v.source == source) v.source = 0;
 	}
 
 	void sound_player::pause_group(bool pause)

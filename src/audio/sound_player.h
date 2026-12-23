@@ -66,6 +66,7 @@ namespace openrayman
 			float gain = 1;
 			float pan = 0;
 			bool loop = false;
+			bool plays_out = false; // its event lets it finish when it is stopped (bnm_event::plays_out)
 			unsigned suspended = 0;
 			float source_gain = 1; // its actor's volume factor, looked up once per feed() call
 		};

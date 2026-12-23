@@ -4,6 +4,7 @@
 
 #include <bit>
 
+#include <openrayman/bnm_bank.h>
 #include <openrayman/actor.h>
 #include <openrayman/animation.h>
 #include <openrayman/brain.h>
@@ -8749,6 +8750,71 @@ TEST_CASE("real data: shots kill chasing Ski_10 side-tunnel chickens")
 		CHECK(final_pos->m[1][3] == doctest::Approx(death_pos[1]).epsilon(0.01));
 		CHECK(final_pos->m[2][3] == doctest::Approx(death_pos[2]).epsilon(0.01));
 	}
+}
+
+TEST_CASE("real data: a Hall of Doors bomb explodes near Rayman and its sound outlives it (#249)")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Mapmonde");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	game::interpreter vm(m, header.main_actor->address());
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree)));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	game::apply_sound_slots(m, *game, "Mapmonde");
+	const std::uint32_t bomb = tree.node(42).at.address(), hall_rayman = tree.node(28).at.address();
+	std::vector<std::uint32_t> actors{ bomb };
+	vm.set_actors(actors);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	const std::uint32_t standard = m.u32(vm.actor_of(bomb) + 4);
+
+	auto run = [&](int ticks) {
+		std::vector<std::uint32_t> events;
+		for(int i = 0; i < ticks; ++i)
+		{
+			game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+			for(const auto& sound : vm.take_sounds())
+				if(sound.source == bomb) events.push_back(sound.event);
+		}
+		return events;
+	};
+	run(1); // the first step puts far actors to sleep
+	m.write<std::uint8_t>(standard + 0x29, m.u8(standard + 0x29) | 0x6); // as procedure 84 does
+	vm.restore(bomb);
+	const auto before = run(30);
+	CHECK(std::ranges::find(before, 0x00500000u) == before.end());
+	CHECK(vm.active(bomb));
+	CHECK(vm.particles().all().empty());
+
+	const auto at = game::global_placement(m, bomb);
+	REQUIRE(at);
+	game::write_transform(m, hall_rayman, { at->m[0][3] + 1, at->m[1][3], at->m[2][3] }, { 1, 0, 0, 0, 1, 0, 0, 0, 1 });
+	const auto after = run(8);
+	CHECK(std::ranges::count(after, 0x00500000u) == 1);
+	CHECK_FALSE(vm.active(bomb)); // it switches itself off in the same tick
+	CHECK(vm.particles().all().size() == 22); // 2 x 9 sparks, 2 puffs, a flash, a ring
+
+	// Its sound is one that a stop leaves to finish; the crying of the caged kids is cut.
+	auto plays_out = [&](std::uint32_t id) {
+		auto path = game->sound_bank(id >> 16);
+		REQUIRE(path);
+		const auto sounds = bnm_bank::load(*path);
+		REQUIRE(sounds.event(id & 0xFFFF));
+		return sounds.event(id & 0xFFFF)->plays_out();
+	};
+	CHECK(plays_out(0x00500000));
+	CHECK_FALSE(plays_out(0x00C30000));
 }
 
 TEST_CASE("real data: shots from multiple dock angles break Ski_10's Sam cage")

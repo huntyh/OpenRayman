@@ -76,6 +76,10 @@ namespace openrayman
 
 		// True if this event plays its target (as opposed to stopping or steering).
 		bool plays() const;
+
+		// +0x18 is 0: a stop only lets go of the voice, which plays on to its end (0x451DC0, 0x451E20).
+		// With 1 it is cut off.
+		bool plays_out() const { return raw[2] == 0; }
 	};
 
 	// One resource: a sound, or a list of them.
