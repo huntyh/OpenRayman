@@ -120,6 +120,18 @@ static bool update_preference(const fs::path& file)
 	}
 	return true;
 }
+// Whether the launcher's screen is in HDR now, so the row doesn't say On while the system has it
+// off (user, 2026-12-23). It can change while the launcher is open.
+static void look_at_hdr(model& menu, SDL_Window* window)
+{
+#ifndef _WIN32
+	menu.options.hdr_from_windows = false;
+#endif
+	// SDL can't tell for X11 windows (Steam's console mode on Linux among them): show the setting.
+	const char* driver = SDL_GetCurrentVideoDriver();
+	menu.options.hdr_on_screen = (driver && std::string_view(driver) == "x11") ||
+		SDL_GetBooleanProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
+}
 static void modes(model& menu, SDL_Window* window)
 {
 	if(!window) return;
@@ -313,6 +325,7 @@ int main(int argc, char** argv)
 				}
 				}
 			}
+			look_at_hdr(menu,window.get());
 			if(running) draw(renderer.get(),*art,menu,values);
 			SDL_Delay(16);
 		}

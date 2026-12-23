@@ -109,6 +109,16 @@ TEST_CASE("launcher pages share settings and return to main")
 	values.renderer = 1;
 	CHECK(menu.navigate(action::right,values) == command::save);
 	CHECK(values.hdr_output);
+	// The setting is on, the screen's HDR may not be: the row says so, as in the game.
+	auto hdr_row = [&] {
+		std::string all;
+		for(const auto& row : menu.rows(values)) all += row.text + "|";
+		return all;
+	};
+	values.language = 0;
+	CHECK(hdr_row().find("HDR  On|") != std::string::npos);
+	menu.options.hdr_on_screen = false;
+	CHECK(hdr_row().find("HDR  Off in Windows|") != std::string::npos);
 	menu.show(page::game);
 	CHECK(menu.rows(values).size() == 6);
 	menu.show(page::updates);
