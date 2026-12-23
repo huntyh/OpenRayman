@@ -178,8 +178,9 @@ namespace openrayman::game
 		// popping in). Now only the off-screen pause stays as in the game. The out-of-view bit itself
 		// is unchanged for the scripts; `far_only` holds the actors whose bit is set by distance alone.
 		// A survey of all levels (ortool ORTOOL_LIFT/ORTOOL_SURVEY, H:\r2export\survey) found only
-		// Ski_10's piranha and zombie chickens using the wake-up as a trigger: keep_far_pause, filled by
-		// install_gameplay_fixes, keeps the game's pause for them.
+		// Ski_10's piranha and zombie chickens using the wake-up as a trigger, and a search of all scripts
+		// for actors that switch the far gate themselves (2026-12-23) four more such piranhas in Ski_10,
+		// Ski_60 and Earth_10: keep_far_pause, filled by install_gameplay_fixes, keeps the game's pause.
 		bool run_far = false;
 		std::set<std::uint32_t> far_only, keep_far_pause;
 		bool far_pause_lifted(std::uint32_t so) const { return run_far && !keep_far_pause.contains(so); }

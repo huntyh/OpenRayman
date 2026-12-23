@@ -8457,6 +8457,42 @@ TEST_CASE("real data: Ski_10 chicken pauses at its camera depth limit and resume
 	CHECK(height() - start == doctest::Approx((716 + vm.frame_ms()) * 0.0014).epsilon(0.0001));
 }
 
+TEST_CASE("real data: the path-jumping piranhas keep the game's distance pause")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	// Their script switches the pause itself: Rayman coming near is what makes them jump.
+	for(const auto& [name, piranhas] : std::vector<std::pair<std::string, std::vector<std::size_t>>>{
+		{ "Ski_10", { 19, 28 } }, { "Ski_60", { 30, 40 } }, { "Earth_10", { 60 } } })
+	{
+		CAPTURE(name);
+		auto files = load_level_files(*data, name);
+		auto header = read_level_header(files);
+		scene tree(files.memory, header);
+		game::live_memory m(files.memory);
+		game::interpreter vm(m, header.placements.at(0).super_object.address());
+		vm.run_far = true;
+		game::install_gameplay_fixes(vm, tree, name);
+		auto model = [&](std::size_t node) -> std::uint32_t {
+			const std::uint32_t actor = vm.actor_of(tree.node(node).at.address());
+			const std::uint32_t brain = actor && m.contains(actor + 0x0C, 4) ? m.u32(actor + 0x0C) : 0;
+			const std::uint32_t mind = brain && m.contains(brain, 4) ? m.u32(brain) : 0;
+			return mind && m.contains(mind, 4) ? m.u32(mind) : 0;
+		};
+		const std::uint32_t script = model(piranhas.front());
+		REQUIRE(script);
+		std::vector<std::size_t> sharing;
+		for(std::size_t node = 0; node < tree.nodes().size(); ++node)
+			if(tree.node(node).type == 2 && model(node) == script)
+			{
+				sharing.push_back(node);
+				CHECK_FALSE(vm.far_pause_lifted(tree.node(node).at.address()));
+			}
+		CHECK(sharing == piranhas);
+		CHECK(vm.far_pause_lifted(tree.node(0).at.address())); // everything else still keeps running
+	}
+}
+
 TEST_CASE("real data: Ski_10 side-tunnel chickens rise clear of the ground and switch to chase")
 {
 	auto dir = real_game_dir(); if(!dir) return;

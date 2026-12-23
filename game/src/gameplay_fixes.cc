@@ -102,15 +102,23 @@ namespace openrayman::game
 
 	void install_gameplay_fixes(interpreter& vm, const scene& tree, std::string_view level)
 	{
+		// The far actors that keep the game's distance pause when Visual improvements lifts it
+		// (interpreter::keep_far_pause): they wake as the player arrives and attack. The piranhas that
+		// jump along a path (one script in all three levels) switch that pause themselves, off for a
+		// jump and on again after landing (procedure 175, bits 0x4C0000), so it is their trigger: awake
+		// from afar, Ski_60's first had jumped 65 units down the river when Rayman got there (user,
+		// 2026-12-23). Ski_10 also has five zombie chickens (25-27 on the river, 33-34 in the side
+		// tunnel; one AI model).
+		struct paused_actors { std::string_view level; std::initializer_list<std::size_t> nodes; };
+		for(const paused_actors& kept : { paused_actors{ "Ski_10", { 19, 25, 26, 27, 28, 33, 34 } },
+			paused_actors{ "Ski_60", { 30, 40 } }, paused_actors{ "Earth_10", { 60 } } })
+			if(same_level(level, kept.level))
+				for(const std::size_t node : kept.nodes)
+					if(node < tree.nodes().size())
+						vm.keep_far_pause.insert(tree.node(node).at.address());
+
 		if(!same_level(level, "Ski_10"))
 			return;
-
-		// The far actors that keep the game's distance pause when Visual improvements lifts it
-		// (interpreter::keep_far_pause): they wake as the player arrives and attack. The piranha (28)
-		// and the five zombie chickens (25-27 on the river, 33-34 in the side tunnel; one AI model).
-		for(const std::size_t node : { 25u, 26u, 27u, 28u, 33u, 34u })
-			if(node < tree.nodes().size())
-				vm.keep_far_pause.insert(tree.node(node).at.address());
 
 		const live_memory& m = vm.memory();
 		std::vector<rising_chicken_target> targets;
