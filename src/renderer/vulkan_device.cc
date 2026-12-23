@@ -5,6 +5,7 @@
 #if OPENRAYMAN_VULKAN
 #define VK_NO_PROTOTYPES
 #include <renderer/vulkan_surface.h>
+#include <renderer/gamescope.h>
 #include <renderer/vulkan_level_uniforms.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_log.h>
@@ -326,6 +327,9 @@ namespace openrayman
 		bool output_exact{}; // OPENRAYMAN_HDR_COLOURS=exact: the defined sRGB colours, not the rich ones
 		bool output_env{}, output_forced{}, output_waiting{}, output_wanted{}, output_failed{}, output_active{}, output_hdr10{};
 		float output_white = 1.0f, output_headroom = 1.0f;
+		bool under_gamescope{}, gamescope_hdr{}; // gamescope_hdr: its screen is in HDR, as of the last look
+		float gamescope_white = 203.0f; // nits; gamescope's own default until Steam's setting is read
+		std::uint64_t gamescope_look{}; // SDL ticks of the next look
 		VkRenderPass output_pass{};
 		VkPipeline output_pipeline{};
 		VkShaderModule output_shader{};
@@ -364,6 +368,7 @@ namespace openrayman
 		VkPipeline make_pipeline(const pipeline_desc& desc, VkSampleCountFlagBits pass_samples, VkRenderPass pass,
 			VkShaderModule fullscreen_fragment = {});
 		bool screen_hdr() const;
+		void look_at_gamescope();
 		bool want_output() const;
 		void read_output_levels();
 		void renew_surface();
@@ -1808,6 +1813,8 @@ namespace openrayman
 		m->output_forced = output && std::string_view(output) == "force"; // diagnostic: even with Windows' HDR off
 		m->output_wanted = m->output_forced || (output && std::string_view(output) == "1");
 		m->init(title, width, height);
+		m->under_gamescope = gamescope::running();
+		m->look_at_gamescope();
 		const auto size = drawable_size();
 		if(size.width > 0 && size.height > 0)
 			m->rebuild(size);
@@ -1827,10 +1834,25 @@ namespace openrayman
 		m->hdr_sample_request = -1; // on: begin_frame builds the float targets for the next level frame
 	}
 
-	// Whether Windows has HDR on for the screen the window is on.
+	// Whether the system has HDR on for the screen the window is on.
 	bool vulkan_device::state::screen_hdr() const
 	{
-		return output_forced || SDL_GetBooleanProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
+		return output_forced || gamescope_hdr ||
+			SDL_GetBooleanProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
+	}
+
+	// SDL has no HDR state for X11 windows. gamescope's Vulkan layer offers the HDR formats exactly
+	// while its screen is in HDR, so the formats answer the question. Once a second is enough.
+	void vulkan_device::state::look_at_gamescope()
+	{
+		if(!under_gamescope || !colour_spaces || !surface || SDL_GetTicks() < gamescope_look) return;
+		gamescope_look = SDL_GetTicks() + 1000;
+		const auto formats = enumerate<VkSurfaceFormatKHR>([&](auto n, auto out) {
+			return vk.GetPhysicalDeviceSurfaceFormatsKHR(physical, surface, n, out);
+		});
+		gamescope_hdr = vulkan::choose_hdr_target(formats, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT).has_value();
+		if(gamescope_hdr)
+			gamescope_white = gamescope::sdr_white_nits().value_or(gamescope_white);
 	}
 
 	bool vulkan_device::state::want_output() const { return output_wanted && !output_failed && screen_hdr(); }
@@ -1838,6 +1860,14 @@ namespace openrayman
 	// White and peak as Windows gives them (the SDR brightness slider, the HDR calibration profile).
 	void vulkan_device::state::read_output_levels()
 	{
+		if(gamescope_hdr)
+		{
+			// gamescope doesn't tell the screen's peak, and TVs often leave it out of their EDID.
+			constexpr float peak_nits = 1000.0f;
+			output_white = gamescope_white / 80.0f;
+			output_headroom = std::max(peak_nits / gamescope_white, 1.0f);
+			return;
+		}
 		const auto properties = SDL_GetWindowProperties(window);
 		output_white = std::max(SDL_GetFloatProperty(properties, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f), 0.1f);
 		output_headroom = std::max(SDL_GetFloatProperty(properties, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f), 1.0f);
@@ -1890,10 +1920,11 @@ namespace openrayman
 			if(scene_samples > 1 && m->swapchain && m->choose_samples(scene_samples, m->target_format) != m->samples)
 				m->recreate = true;
 		}
-		// Windows' HDR switch, the brightness slider or a move to another screen can change at any time.
+		// The system's HDR switch, the brightness slider or a move to another screen can change at any time.
+		m->look_at_gamescope();
 		const bool waiting = m->output_wanted && !m->screen_hdr();
 		if(waiting && !m->output_waiting)
-			SDL_Log("HDR output is waiting: Windows has HDR off for this screen");
+			SDL_Log("HDR output is waiting: the system has HDR off for this screen");
 		m->output_waiting = waiting;
 		if(!m->screen_hdr()) m->output_failed = false;
 		if(m->swapchain && m->want_output() != m->output_active)

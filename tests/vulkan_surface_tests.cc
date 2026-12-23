@@ -1,5 +1,6 @@
 // OpenRayman is free software: you can redistribute it and/or modify it under the terms of the
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
+#include <renderer/gamescope.h>
 #include <renderer/vulkan_surface.h>
 #include <doctest/doctest.h>
 #include <array>
@@ -63,4 +64,12 @@ TEST_CASE("Vulkan HDR surface selection prefers scRGB and needs a colour attachm
 	CHECK(hdr10->colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT);
 	CHECK_FALSE(vulkan::choose_hdr_target(std::span(formats).first(1), colour));
 	CHECK_FALSE(vulkan::choose_hdr_target(formats, VK_IMAGE_USAGE_TRANSFER_DST_BIT));
+}
+
+TEST_CASE("gamescope's white level is read from the bits of its X property")
+{
+	// The user's TV: Steam's brightness setting at 336 nits.
+	CHECK(gamescope::nits_from_property(1135090074ul).value_or(0) == doctest::Approx(336.2f));
+	CHECK_FALSE(gamescope::nits_from_property(0));
+	CHECK_FALSE(gamescope::nits_from_property(0x7FC00000ul)); // not a number
 }

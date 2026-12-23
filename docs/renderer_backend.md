@@ -542,6 +542,13 @@ Our own design on public Vulkan and SDL interfaces; nothing here comes from the 
 - White level and headroom are SDL's window properties, read every frame. Turning Windows' HDR on or
   off, or moving to another screen, rebuilds the swapchain at the next frame, on a new surface, and
   once more a second later (a reused surface seemed to stay HDR after the monitor's own HDR switch).
+- Under gamescope (Steam's console mode on Linux, card #195) SDL's X11 windows have no HDR state.
+  gamescope's Vulkan layer offers the HDR formats while its screen is in HDR, so we list the surface
+  formats once a second. White is Steam's own brightness for ordinary games on an HDR screen, the X
+  property `GAMESCOPE_SDR_ON_HDR_CONTENT_BRIGHTNESS` on display `:0` (a float's bits, in nits; 203
+  without it). The peak is assumed to be 1000 nits: gamescope doesn't tell it and the user's LG TV
+  leaves it out of its EDID. Seen with gamescope 3.17.1 on the BC-250 (own observation with
+  `xprop`, `vulkaninfo` and `edid-decode`).
 - Measured on the desktop's float picture (RTX 3090, driver 621.35, HDR on, white 280 nits): this
   path gives 2.2 x 280 nits. With HDR output off, the driver itself converts our SDR swapchain, to
   2.2 x 150 nits, with or without the colour-space extension.

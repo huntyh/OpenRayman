@@ -40,7 +40,8 @@ namespace openrayman::game
 		bool desktop_display = true;
 		bool vulkan_available = false; // the build has the Vulkan renderer: show the Renderer row
 		bool hdr_available = false; // Vulkan is running on a screen with HDR on: show the HDR row
-		bool hdr_on_screen = true; // false: Windows has HDR off now, so On has no effect and the row says so
+		bool hdr_on_screen = true; // false: the system has HDR off now, so On has no effect and the row says so
+		bool hdr_from_windows = true; // false: that system isn't Windows, and the row doesn't name it
 		int running_renderer = 0; // the renderer this run uses; a different choice shows "restart to apply"
 		std::span<const option_entry> entries(const engine_options& values) const;
 		int row_y(std::size_t row, const engine_options& values) const;

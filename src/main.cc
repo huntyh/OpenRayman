@@ -3006,6 +3006,9 @@ namespace
 	void update_hdr_row(app& a)
 	{
 		a.options_ui.hdr_on_screen = a.device->hdr_output_available();
+#ifndef _WIN32
+		a.options_ui.hdr_from_windows = false;
+#endif
 		if(a.options_ui.hdr_on_screen || (a.running_vulkan && a.options.hdr_output))
 			a.options_ui.hdr_available = true;
 	}

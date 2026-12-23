@@ -131,6 +131,9 @@ TEST_CASE("Options: the HDR row shows only where HDR output works")
 	CHECK(slots.at(4).text.find("Windows") != std::string::npos);
 	CHECK(slots.at(4).text.find("HDR  Off") == std::string::npos);
 	values.language = 0;
+	ui.hdr_from_windows = false; // Linux
+	ui.draw(slots, values, autosave, 0);
+	CHECK(slots.at(4).text.find("HDR  Off in the system") != std::string::npos);
 	CHECK(ui.navigate(options_page::action::left, values, autosave, false));
 	ui.draw(slots, values, autosave, 0);
 	CHECK(slots.at(4).text.find("Windows") == std::string::npos);
