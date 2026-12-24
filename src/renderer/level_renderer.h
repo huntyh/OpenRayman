@@ -352,6 +352,7 @@ namespace openrayman
 		float m_backdrop_parallax = 0.1f;
 		float m_sky_parallax = 0.02f;
 		float m_sky_stretch = 4.0f, m_sky_drift = 0.25f, m_sky_haze = 0.3f;
+		std::optional<float> m_sky_floor;
 		// The camera's sector, kept from frame to frame as the exe does (level_lights::follow), and
 		// the sectors drawn while the camera is in it: itself and its +0x24 list (0x44B2E0).
 		mutable std::optional<std::size_t> m_camera_sector;

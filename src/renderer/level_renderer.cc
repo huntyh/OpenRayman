@@ -1400,8 +1400,9 @@ namespace openrayman
 				return fallback;
 			};
 			m_sky_stretch = sky_option("OPENRAYMAN_SKY_STRETCH", 1.0f, 1.0f, 32.0f);
-			m_sky_drift = sky_option("OPENRAYMAN_SKY_DRIFT", 0.07f, 0.0f, 4.0f);
-			m_sky_haze = sky_option("OPENRAYMAN_SKY_HAZE", 0.3f, 0.0f, 1.0f);
+			m_sky_drift = sky_option("OPENRAYMAN_SKY_DRIFT", r.sky_drift, 0.0f, 4.0f);
+			m_sky_haze = sky_option("OPENRAYMAN_SKY_HAZE", r.sky_haze, 0.0f, 1.0f);
+			m_sky_floor = r.sky_floor;
 			if(const char* value = std::getenv("OPENRAYMAN_SKY_PARALLAX"))
 			{
 				char* end = nullptr;
@@ -1970,8 +1971,8 @@ namespace openrayman
 			// The sea and ship have separate shells at different heights. Follow the
 			// eye between their layers so that the view stays inside the visible shell.
 			glm::vec3 sky_anchor = m_backdrop_anchor;
-			if(!m_backdrop_skies.empty())
-				sky_anchor.z = std::min(std::max(eye.z, 350.0f), m_backdrop_anchor.z); // Jail_10: the sea shell lies below 383, the ship's above 483
+			if(!m_backdrop_skies.empty() && m_sky_floor)
+				sky_anchor.z = std::min(std::max(eye.z, *m_sky_floor), m_backdrop_anchor.z);
 			const glm::vec3 sky_eye = sky_anchor + (eye - sky_anchor) * m_sky_parallax;
 			glm::mat4 sky_camera = camera;
 			sky_camera[3] = glm::vec4(sky_eye, 1);

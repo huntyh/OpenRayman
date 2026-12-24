@@ -2,6 +2,7 @@
 
 #include <openrayman/geometry.h>
 
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -14,19 +15,25 @@ namespace openrayman
 		std::span<const std::size_t> sectors, skies;
 		vec3 anchor;
 		float parallax;
+		// The clouds' own speed as a part of the game's, the haze at the horizon, and the lowest height
+		// the sky follows the eye down to (the anchor's own height when unset).
+		float sky_drift = 0.07f, sky_haze = 0.3f;
+		std::optional<float> sky_floor{};
 	};
 
 	inline constexpr std::size_t jail_10_backdrop[] = { 7 }, jail_10_skies[] = { 2, 3, 4 };
 	inline constexpr std::size_t jail_20_backdrop[] = { 0 };
 	// Sector 3 is the same mountain/valley panorama as Jail_10's sector 7 (mount1-4_nz,
 	// vallee_*; 48 triangles, scaled 0.4). Anchor: where the ship cutscene's camera starts.
-	inline constexpr std::size_t batam_10_backdrop[] = { 3 };
+	// Sector 2 is the cloud shell, 17 to 80 units above that camera: it came closer as the camera moved
+	// and, drawn with the world, covered the mountains' tops (user, 2026-12-24).
+	inline constexpr std::size_t batam_10_backdrop[] = { 3 }, batam_10_skies[] = { 2 };
 	inline constexpr backdrop_recipe backdrop_recipes[] = {
-		{ "Jail_10", jail_10_backdrop, jail_10_skies, { -101.584f, 139.372f, 541.117f }, 0.1f },
+		{ "Jail_10", jail_10_backdrop, jail_10_skies, { -101.584f, 139.372f, 541.117f }, 0.1f, 0.07f, 0.3f, 350.0f }, // the sea shell lies below 383, the ship's above 483
 		// Sector 0 contains only the sky shell and distant valley cards. The chute,
 		// its exit and all actors remain in the normal pass.
 		{ "Jail_20", jail_20_backdrop, {}, { 393.22f, 321.303f, 275.931f }, 0.1f },
-		{ "Batam_10", batam_10_backdrop, {}, { -13.236f, -73.517f, 136.352f }, 0.1f },
+		{ "Batam_10", batam_10_backdrop, batam_10_skies, { -13.236f, -73.517f, 136.352f }, 0.02f, 1.0f, 0.0f },
 	};
 
 	enum class sky_mapping { mesh_uv, spherical };

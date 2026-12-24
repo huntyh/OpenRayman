@@ -157,6 +157,32 @@ TEST_CASE("real data: Jail_10 far backdrop sector contains only static mountain 
 			CHECK(lights.sector_of(tree, i) != 7);
 }
 
+TEST_CASE("real data: Batam_10's far sky and mountains hold scenery only")
+{
+	const auto recipe = std::ranges::find(backdrop_recipes, std::string_view("Batam_10"), &backdrop_recipe::level);
+	REQUIRE(recipe != std::end(backdrop_recipes));
+	REQUIRE(recipe->sectors.size() == 1);
+	REQUIRE(recipe->skies.size() == 1);
+	CHECK(recipe->sky_drift == 1.0f); // the clouds keep the game's speed
+	CHECK_FALSE(recipe->sky_floor);
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	auto files = load_level_files(*data, "Batam_10");
+	scene tree(files.memory, read_level_header(files));
+	const auto lights = read_lights(files.memory, tree);
+	std::size_t sky = 0, mountains = 0;
+	for(const auto& placed : static_geometry(files.memory, tree))
+	{
+		const auto sector = lights.sector_of(tree, placed.node);
+		if(sector == recipe->skies[0]) ++sky;
+		if(sector == recipe->sectors[0]) ++mountains;
+	}
+	CHECK(sky == 1);
+	CHECK(mountains == 1);
+}
+
 TEST_CASE("real data: Jail_20 backdrop recipe excludes the chute and solid scenery")
 {
 	const auto recipe = std::ranges::find(backdrop_recipes, std::string_view("Jail_20"), &backdrop_recipe::level);
