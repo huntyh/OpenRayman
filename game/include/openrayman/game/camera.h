@@ -65,6 +65,7 @@ namespace openrayman::game
 			std::array<float, 3> wanted{};
 		} trace;
 		bool focus_pending = false, trace_collisions = false;
+		int jammed_searches = 0; // ticks in a row a far camera in a waypoint transition ran head-on into something
 		bool cut_this_tick = false; // cleared each tick; true when the camera cut/relocated this tick
 
 		// What the solve found.

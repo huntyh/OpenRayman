@@ -75,6 +75,7 @@ environment overrides below still apply.
 | What | The game | OpenRayman | Since |
 | --- | --- | --- | --- |
 | Looping animations and state changes (#97, #100) | Loops whose last pose differs from frame 0 (swinging cages) and slight state-change jumps (Jail_20 wake-up, anim 310 to 311) snap. | After a loop wraps or a state change within 0.25 units of the last drawn pose, up to 4 frames (at most a quarter of the animation) blend out from the prior pose in actor space. Bigger changes snap as intended; nothing blends ahead of the end ([formats/animation.md](formats/animation.md)). | 3b |
+| Camera stuck behind a door | The search for a way round doesn't see most actors, so after a jump through Learn_10's opening trapdoor it depends on the viewing angle whether the camera jumps to Rayman or glides after him. | A far camera that stays blocked for four frames always jumps to him (with Visual improvements). | 3c |
 | Cameras riding an animation part | Function 210 reads whole animation frames, so cameras tied to a slow animation stutter (Jail_20 chute camera on anim 354). | Poses the part at the fractional frame (`elapsed ms * rate`) so the camera moves every tick; held last frames stay whole. | 3c |
 
 ## Menus and saves

@@ -4098,11 +4098,16 @@ TEST_CASE("real data: Rayman stands on Learn_10's closed tutorial trapdoor")
 	vm.set_actors(actors);
 	for(const actor_set::entry& e : read_actors(files.memory, tree, bank).actors)
 		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
-	bool revisit = false, collect = false, camera_drop = false;
+	bool revisit = false, collect = false, camera_drop = false, running_jump = false;
 	SUBCASE("closed trapdoor matches the recording") {}
 	SUBCASE("revisit has an open trapdoor") { revisit = true; }
 	SUBCASE("the tutorial releases the door and the Lum opens it") { collect = true; }
 	SUBCASE("camera recovers below the sliding door") { collect = camera_drop = true; }
+	// Jumping in while the door opens: the door's top stops the camera, and at this angle the
+	// original's search keeps finding spots it can't reach; Visual improvements jump instead.
+	SUBCASE("camera jumps after a running jump past the sliding door") { collect = camera_drop = running_jump = true; vm.visual_improvements = true; }
+	int jammed_from = -1, jumped = -1;
+	float jump_distance = 100;
 	for(std::uint32_t bit : revisit ? std::span<const std::uint32_t>(game::revisit_story_bits) : std::span<const std::uint32_t>(game::first_visit_story_bits))
 		REQUIRE(vm.set_story_bit(actors, bit));
 	if(!revisit) REQUIRE(game::apply_first_visit_hand_over(m, vm, tree, "Learn_10", rayman));
@@ -4147,7 +4152,8 @@ TEST_CASE("real data: Rayman stands on Learn_10's closed tutorial trapdoor")
 			motion.previous_move = motion.previous_aim = {};
 			motion.carry_angle = 0;
 		}
-		if(camera_drop) keys.set_key(0xC8, tick >= 340 && tick < 580);
+		if(camera_drop) keys.set_key(0xC8, tick >= (running_jump ? 300 : 340) && tick < 580);
+		if(running_jump) keys.set_key(0x1E, tick >= 310 && tick < 322);
 		keys.step();
 		game::step(vm, actors, [&](std::uint32_t, const std::exception& e) {
 			if(errors++ == 0) MESSAGE(std::format("tick {}: {}", tick, e.what()));
@@ -4157,6 +4163,13 @@ TEST_CASE("real data: Rayman stands on Learn_10's closed tutorial trapdoor")
 			auto ray = *game::global_placement(m, rayman);
 			lowest_rayman = std::min(lowest_rayman, ray.m[2][3]);
 			if(drop_tick < 0 && ray.m[2][3] < -11.8f) drop_tick = tick;
+			if(running_jump && jammed_from < 0 && m.u32(cam + 0x60) == 1) jammed_from = tick;
+			if(running_jump && jumped < 0 && vm.camera_motion().trace.relocated)
+			{
+				jumped = tick;
+				const auto eye = *game::global_placement(m, camera_so);
+				jump_distance = std::hypot(eye.m[0][3] - ray.m[0][3], eye.m[1][3] - ray.m[1][3], eye.m[2][3] - ray.m[2][3]);
+			}
 			if(transition_tick < 0 && m.u32(cam + 0x60) == 1)
 			{
 				transition_tick = tick;
@@ -4208,7 +4221,15 @@ TEST_CASE("real data: Rayman stands on Learn_10's closed tutorial trapdoor")
 		CHECK(at.m[0][3] > -20); // a sideways slide, not a lowered or switched-off floor
 		CHECK(at.m[2][3] == doctest::Approx(-10.8240f).epsilon(0.00001));
 	}
-	if(camera_drop)
+	if(running_jump)
+	{
+		INFO("jammed from ", jammed_from, ", jumped ", jumped, ", distance ", jump_distance);
+		REQUIRE(jammed_from >= 0);
+		REQUIRE(jumped > jammed_from);
+		CHECK(jumped - jammed_from <= 6);
+		CHECK(jump_distance <= 6);
+	}
+	else if(camera_drop)
 	{
 		INFO("drop ", drop_tick, ", mode 1 ", transition_tick, ", mode 0 ", restored_tick,
 			", recovery distance ", recovery_distance, ", height ", recovery_height);
@@ -10245,4 +10266,81 @@ TEST_CASE("real data: actors' own lights, the Ski_10 dream keeper's grey paralle
 	}
 	CHECK(keeper);
 	MESSAGE("actors with an own light: " << total << " in " << levels_with << " levels");
+}
+
+TEST_CASE("real data: a death early in Ski_10 restarts with the camera behind Rayman")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Ski_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	{
+		std::vector<std::uint32_t> always_wake;
+		always_wake.reserve(header.always_wake.size());
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
+	game::register_handlers(vm);
+	game::install_exe_reads(vm, *dir);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(world);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+	game::input keys(m, actions);
+	std::uint32_t camera = 0;
+	int since = -1;
+	std::uint64_t count = 0;
+	std::array<float, 3> first{};
+	for(int tick = 0; tick < 1500 && since < 120; ++tick)
+	{
+		keys.step();
+		if(tick == 400) game::write_transform(m, rayman, { -29, 11.6f, -27 }, { 0, 1, 0, -1, 0, 0, 0, 0, 1 });
+		game::step(vm, actors);
+		for(std::uint32_t so : actors)
+			if(vm.active(so))
+				if(auto a = vm.actor_of(so); a && m.contains(a + 4, 4))
+					if(auto st = m.u32(a + 4); st && m.contains(st + 0x24, 4))
+						m.write<std::uint32_t>(st + 0x24, m.u32(st + 0x24) & ~0x800u);
+		if(auto c = vm.camera_motion().super_object) camera = c;
+		if(vm.restart_count != count)
+		{
+			count = vm.restart_count;
+			since = 0;
+		}
+		else if(since >= 0) ++since;
+		if(since < 0) continue;
+		REQUIRE(camera);
+		const auto eye = *game::global_placement(m, camera), ray = *game::global_placement(m, vm.main_actor());
+		const std::array<float, 3> at{ eye.m[0][3], eye.m[1][3], eye.m[2][3] };
+		if(since == 0)
+		{
+			// At once behind him, not where the camera stood when he fell (0x413EE0).
+			first = at;
+			CHECK(std::hypot(at[0] - ray.m[0][3], at[1] - ray.m[1][3]) == doctest::Approx(7.5f).epsilon(0.05));
+		}
+		INFO("tick ", since, " after the restart");
+		CHECK(std::hypot(at[0] - first[0], at[1] - first[1], at[2] - first[2]) < 0.1f); // and no slow pan
+	}
+	CHECK(since == 120);
 }

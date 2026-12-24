@@ -1927,6 +1927,26 @@ namespace openrayman::game
 			if(std::uint32_t initial = m_memory.u32(data))
 				change_state(m_memory, data, initial, true, m_clock, true, actor);
 		}
+		// 0x413EE0 (cases 2, 3, 4), the camera's part: its default block follows the main actor, then
+		// 0x413DB0 clears the solve's scratch (a waypoint, the solve mode, the swing, the tracked
+		// samples) and makes the default block the current one. Bit 2 of +0x74 marks it freshly reset.
+		if(auto camera = m_memory.u32(actor + 0x10); camera && m_memory.contains(camera, 0x180))
+		{
+			const auto defaults = m_memory.u32(camera), current = m_memory.u32(camera + 4);
+			if(defaults && current && m_memory.contains(defaults, 0x7C) && m_memory.contains(current, 0x7C))
+			{
+				m_memory.write<std::uint32_t>(defaults + 0x68, m_main_actor);
+				std::ranges::fill(m_memory.span(camera + 0x10, 0x67), std::byte{});
+				std::ranges::fill(m_memory.span(camera + 0x78, 0xE0), std::byte{});
+				const std::array<float, 9> axes{ 0, -1, 0, -1, 0, 0, 0, 0, -1 };
+				for(std::uint32_t i = 0; i < axes.size(); ++i)
+					m_memory.write<float>(camera + 0x158 + i * 4, axes[i]);
+				m_memory.write<std::uint8_t>(camera + 0x17C, 1);
+				if(defaults != current)
+					std::memcpy(m_memory.span(current, 0x7C).data(), m_memory.span(defaults, 0x7C).data(), 0x7C);
+				m_memory.write<std::uint8_t>(camera + 0x74, 2);
+			}
+		}
 		std::uint32_t brain = m_memory.u32(actor + actor_field::brain);
 		// 0x417F40 clears brain +8 (written by procedure 237) before calling 0x466D30.
 		if(brain && m_memory.contains(brain, 9))

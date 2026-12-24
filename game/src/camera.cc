@@ -746,7 +746,21 @@ namespace openrayman::game
 					m.write<float>(cam + 0x64, 0);
 					if(auto found = search(flags & 8 ? 2 : 3, dt)) begin(found->first, true); else request_relocation(dt);
 				}
-				if(mode() <= 1 && !(flags & 0x3000) && !(m.u8(cam + 0x74) & 2) && (state.trace.report & 3) == 3) {
+				const bool head_on = mode() <= 1 && !(flags & 0x3000) && !(m.u8(cam + 0x74) & 2) && (state.trace.report & 3) == 3;
+				// Visual improvements: the original's search doesn't see most actors, though the camera's
+				// sphere is stopped by them (Learn_10's sliding door), so it can pick unreachable spots
+				// for as long as the actor stands there. It jumps to the target only when it runs out of
+				// spots, a matter of a few degrees. A far camera jammed for four searches in a row takes
+				// that same jump (0x486EA0).
+				const bool far_jam = head_on && mode() == 1 &&
+					length(sub(position, anchor)) > 1.25f * std::max(m.f32(original_block() + 0x1C), 1.0f);
+				state.jammed_searches = far_jam ? state.jammed_searches + 1 : 0;
+				if(vm.visual_improvements && state.jammed_searches >= 4) {
+					state.jammed_searches = 0;
+					m.write<float>(cam + 0x64, 0);
+					request_relocation(dt);
+				}
+				else if(head_on) {
 					m.write<float>(cam + 0x64, 0);
 					if(auto found = search(flags & 8 ? 2 : 3, dt)) begin(found->first, false); else request_relocation(dt);
 				}

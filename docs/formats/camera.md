@@ -552,6 +552,35 @@ from Rayman versus 8.9–9.4 in the original. At the end, both settled near 8.6.
 user's report of extra lag while moving, but the routes and timing differ, so it does not identify
 whether the speed law, obstacle search, or another camera behavior causes it.
 
+### A jam on an actor the search can't see (Learn_10's sliding door)
+
+The camera's sphere collides with actors, but the search's rays skip most of them (0x485BE0: only the
+camera's own collision group or custom bit 25). After a jump through Learn_10's still-opening trapdoor
+the camera rests on the door's top, while the search keeps finding "visible" spots below it. The
+original then jumps to Rayman (0x486EA0) only on a tick where the search runs out of spots, and that
+depends on the view direction. The original's solve, run on a snapshot of the real game with recorded
+positions, jumped or glided depending on a turn of a few degrees; two recordings of the real game show
+the jump one to six frames after the jam. Our solve picked the same spots on three of the four jammed
+ticks compared; on the first one the scenery gate (0x4a544c) differed, unexplained so far.
+
+With Visual improvements, a camera in mode 1 that is more than 1.25 times its distance away and runs
+head-on into something for four searches in a row takes that jump. Without them the search is the
+original's.
+
+Where this came from: own analysis of 0x485BE0, 0x4870C0, 0x486EA0 and 0x47DA40, own recordings, and
+the original's 0x474270 and 0x485810 run in a CPU emulator (Unicorn) on dumps of our memory and of the
+real game's. The scripts and the memory dumps stay outside the repository (dumps are game data).
+
+### A restart resets the camera
+
+When an actor is reset (0x413EE0, cases 2, 3 and 4), its camera object is too: the default block
+follows the main actor again, 0x413DB0 clears the waypoint, solve mode, swing and tracked samples and
+copies the default block over the current one, +0x17C is set (relocation allowed) and bit 2 of +0x74
+marks the fresh reset. So after a fall in Ski_10 the camera stands behind Rayman on the first frame.
+Without it, the camera started where Rayman fell and drifted back over about two seconds.
+
+Where this came from: own analysis of 0x413EE0 and 0x413DB0.
+
 ## Target tracking
 
 ### Movement requests recovery (Bast_20 tunnel return)
