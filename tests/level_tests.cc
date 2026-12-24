@@ -10409,26 +10409,39 @@ TEST_CASE("real data: Ski_10's small fishes splash out of the water and back in"
 	SUBCASE("never without them") { richer = false; }
 	vm.particles().richer_water = richer;
 
+	// Five loops of its 37 frames at 30 a second; then every fish's jumps, in view all the time.
 	const std::uint32_t fish = tree.node(16).at.address();
 	const auto near = game::global_placement(m, fish);
 	REQUIRE(near);
 	game::input keys(m, actions);
 	int rings = 0, drops = 0;
-	for(int tick = 0; tick < 370; ++tick) // five loops of its 37 frames at 30 a second
+	std::set<int> spots; // where it came out or fell in, to a tenth of a unit
+	std::set<int> starts; // ticks
+	for(int tick = 0; tick < 1200; ++tick)
 	{
 		keys.step();
 		// In view, as the camera would mark it: out of view its animation stands still.
-		if(auto st = m.u32(vm.actor_of(fish) + 4))
-			m.write<std::uint32_t>(st + 0x24, m.u32(st + 0x24) & ~0x800u);
+		for(std::size_t node = 12; node <= 17; ++node)
+			if(auto st = m.u32(vm.actor_of(tree.node(node).at.address()) + 4))
+				m.write<std::uint32_t>(st + 0x24, m.u32(st + 0x24) & ~0x800u);
 		game::step(vm, actors);
 		for(const auto& p : vm.particles().all())
 		{
 			if(std::abs(p.born - vm.clock() / 1000.0) > 0.001) continue;
-			if(std::hypot(p.position[0] - near->m[0][3], p.position[1] - near->m[1][3]) > 2.0f) continue;
+			if(p.flags == 0x10004100)
+			{
+				// None on a lily pad or at Rayman's cage (as circles).
+				CHECK(std::hypot(p.position[0] + 27.57f, p.position[1] - 16.74f) > 4.9f);
+				CHECK(std::hypot(p.position[0] + 15.88f, p.position[1] - 2.45f) > 5.27f);
+				CHECK(std::hypot(p.position[0] - 8.71f, p.position[1] + 32.06f) > 3.47f);
+			}
+			if(std::hypot(p.position[0] - near->m[0][3], p.position[1] - near->m[1][3]) > 2.5f) continue;
 			CHECK(p.flags != 0x10003100); // its drops leave no rings of their own
 			if(p.flags == 0x10004100)
 			{
 				++rings;
+				spots.insert(int(std::floor(p.position[0] * 10)) * 10000 + int(std::floor(p.position[1] * 10)));
+				starts.insert(tick);
 				CHECK(p.position[2] == doctest::Approx(-28.847f).epsilon(0.0001)); // on the drawn water
 			}
 			if(p.flags == 0x21001) ++drops;
@@ -10437,10 +10450,20 @@ TEST_CASE("real data: Ski_10's small fishes splash out of the water and back in"
 	INFO("rings ", rings, ", drops ", drops);
 	if(richer)
 	{
-		CHECK(rings >= 9); // up and down again in each loop
-		CHECK(rings <= 11);
+		CHECK(rings >= 12); // up and down again in each loop, with waits of up to 2 s
+		CHECK(rings <= 32);
+		CHECK(spots.size() > 8); // not the same two spots over and over
+		std::set<int> gaps;
+		for(auto at = starts.begin(); std::next(at) != starts.end(); ++at) gaps.insert(*std::next(at) - *at);
+		CHECK(gaps.size() > 4); // nor in a fixed rhythm
+		CHECK_FALSE(*game::global_placement(m, fish) == *near);
 		CHECK(drops >= rings * 4);
 	}
 	else
+	{
 		CHECK(rings + drops == 0);
+		// Stays where the game puts it (its script only turns it).
+		const auto still = game::global_placement(m, fish);
+		for(int i = 0; i < 3; ++i) CHECK(still->m[i][3] == doctest::Approx(near->m[i][3]));
+	}
 }

@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -259,6 +260,9 @@ namespace openrayman::game
 		// Ski_10's six small fishes (nodes 12 to 17) jump in one looping animation (297, 37 frames at
 		// 30/s); their script turns them once and stops, so nothing splashes. With Visual improvements each
 		// makes a small splash where its body crosses the surface, up and down (user, 2026-12-24).
+		// Also ours: every jump came out and landed at the same spot, all six in step. Now, between
+		// two jumps, under water, each moves a little around its own spot, turns, and waits up to
+		// two seconds. It keeps clear of the lily pads and Rayman's cage.
 		void add_fish_splashes(interpreter& vm, const scene& tree)
 		{
 			constexpr std::size_t first_fish = 12, last_fish = 17;
@@ -273,18 +277,114 @@ namespace openrayman::game
 				const std::uint32_t animation = state ? word(state + 4) : 0;
 				return animation && m.contains(animation + 0x18, 2) && m.read<std::uint16_t>(animation + 0x18) == jump_animation;
 			};
-			struct fish { std::array<float, 3> at{}; std::uint32_t clock = 0; bool known = false; };
+			// How far each may stray, by the room around it (dock poles, nets).
+			constexpr std::array<float, 6> roams{ 1.5f, 1.3f, 0.8f, 0.8f, 1.3f, 1.3f };
+			constexpr int settled = 4; // its script turns it at random in its first tick
+			struct fish
+			{
+				std::array<float, 3> at{};
+				std::uint32_t clock = 0;
+				int seen = 0; // ticks since the level (re)started, up to settled
+				affine home;
+				float roam = 0;
+				bool moved = false;
+				std::uint16_t frame = 0;
+				std::uint32_t wait = 0; // ms left under water before the next jump
+			};
 			std::map<std::uint32_t, fish> fishes;
 			for(std::size_t node = first_fish; node <= last_fish && node < tree.nodes().size(); ++node)
 				if(const std::uint32_t so = tree.node(node).at.address(); jumps(so))
-					fishes[so];
+					if(const auto placed = global_placement(m, so))
+					{
+						fishes[so].home = *placed;
+						fishes[so].roam = roams[node - first_fish];
+					}
 			if(fishes.empty())
 				return;
-			vm.on_animated = [previous = std::move(vm.on_animated), &vm, fishes = std::move(fishes)](std::uint32_t self) mutable {
+			// A new place under water for the next jump. Of up to 40 tries the first with a clear path
+			// in the air is taken, else the clearest.
+			auto somewhere_near = [random = std::minstd_rand(297)](const fish& f) mutable {
+				struct circle { float x, y, radius; };
+				constexpr std::array<circle, 4> obstacles{ { { -27.57f, 16.74f, 4.7f }, { -15.88f, 2.45f, 5.07f }, // lily pads
+					{ 8.71f, -32.06f, 3.27f }, // Rayman's cage
+					{ -36.13f, 5.26f, 0.5f } } }; // the slanting post by node 14
+				// The body above the water, from where it comes out to where it falls in (animation 297).
+				constexpr std::array<std::array<float, 2>, 4> path{ { { 1.02f, 0.28f }, { 0.89f, 0.28f }, { 0.62f, 0.30f }, { 0.31f, 0.21f } } };
+				constexpr float body = 0.4f;
+				std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+				affine best = f.home;
+				float best_room = -1e9f;
+				for(int attempt = 0; attempt < 40 && best_room < body; ++attempt)
+				{
+					const float turn = unit(random) * 6.2831853f, way = unit(random) * 6.2831853f;
+					const float distance = f.roam * std::sqrt(unit(random));
+					const float c = std::cos(turn), s = std::sin(turn);
+					affine at = f.home;
+					for(int column = 0; column < 3; ++column)
+					{
+						at.m[0][column] = c * f.home.m[0][column] - s * f.home.m[1][column];
+						at.m[1][column] = s * f.home.m[0][column] + c * f.home.m[1][column];
+					}
+					at.m[0][3] += distance * std::cos(way);
+					at.m[1][3] += distance * std::sin(way);
+					float room = 1e9f;
+					for(const auto& p : path)
+						for(const circle& o : obstacles)
+							room = std::min(room, std::hypot(at.m[0][0] * p[0] + at.m[0][1] * p[1] + at.m[0][3] - o.x,
+								at.m[1][0] * p[0] + at.m[1][1] * p[1] + at.m[1][3] - o.y) - o.radius);
+					if(room > best_room)
+					{
+						best_room = room;
+						best = at;
+					}
+				}
+				return std::pair{ best, std::uint32_t(unit(random) * 2000) };
+			};
+			vm.on_animated = [previous = std::move(vm.on_animated), &vm, fishes = std::move(fishes), somewhere_near](std::uint32_t self) mutable {
 				if(previous)
 					previous(self);
 				const auto found = fishes.find(self);
-				if(found == fishes.end() || !vm.particles().richer_water)
+				if(found == fishes.end())
+					return;
+				live_memory& memory = vm.memory();
+				const std::uint32_t data = memory.u32(vm.actor_of(self));
+				if(!data)
+					return;
+				{
+					fish& f = found->second;
+					const std::uint16_t frame = memory.read<std::uint16_t>(data + data_3d::frame);
+					// The loop has started over: deep under water, nobody sees it move. At the level's
+					// start it may be anywhere in its loop, and goes to the beginning.
+					if(f.clock && vm.clock() < f.clock)
+						f.seen = 0;
+					if(f.seen < settled)
+						++f.seen;
+					const bool first = f.seen == settled - 1;
+					if(first || (frame <= 2 && f.seen == settled && frame < f.frame))
+					{
+						f.wait = 0;
+						if(vm.particles().richer_water)
+						{
+							const auto [place, wait] = somewhere_near(f);
+							set_global_placement(memory, self, place);
+							f.wait = std::max(wait, 1u);
+							f.moved = true;
+						}
+						else if(f.moved)
+						{
+							set_global_placement(memory, self, f.home);
+							f.moved = false;
+						}
+					}
+					if(f.wait)
+					{
+						f.wait -= std::min(f.wait, vm.frame_ms());
+						memory.write<std::uint32_t>(data + data_3d::elapsed, 0);
+						memory.write<std::uint16_t>(data + data_3d::frame, 0);
+					}
+					f.frame = memory.read<std::uint16_t>(data + data_3d::frame);
+				}
+				if(!vm.particles().richer_water)
 					return;
 				const auto parts = vm.posed_channels(self);
 				if(parts.empty())
@@ -295,8 +395,9 @@ namespace openrayman::game
 				const std::array<float, 3> before = f.at;
 				const std::uint32_t clock = vm.clock();
 				// Only between two ticks in a row: not after a restart or a pause.
-				const bool follows = f.known && clock >= f.clock && clock - f.clock <= 100;
-				f = { now, clock, true };
+				const bool follows = f.clock && clock >= f.clock && clock - f.clock <= 100;
+				f.at = now;
+				f.clock = clock;
 				if(!follows)
 					return;
 				if((before[2] < pond) == (now[2] < pond))
