@@ -197,6 +197,37 @@ TEST_CASE("real data: Chase_22's freed Teensie hops up the tree through its trun
 	CHECK(lowest > 8.0f);
 }
 
+TEST_CASE("real data: Chase_10's curved deck waits for a script to show it")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Chase_10");
+	auto header = read_level_header(files); scene tree(files.memory, header);
+	auto geometry = static_geometry(files.memory, tree);
+	std::vector<std::size_t> hidden;
+	for(const auto& piece : geometry) if(!piece.visible) hidden.push_back(piece.node);
+	REQUIRE(hidden == std::vector<std::size_t>{ 228 });
+	CHECK(std::ranges::find(geometry, 228u, &placed_geometry::node)->scripted);
+	// Its switch (node 123) shows it, and makes it solid, when Rayman reaches node 122.
+	auto bank = read_animation_bank(files); game::live_memory m(files.memory);
+	auto rayman = header.placements.at(0).super_object.address();
+	game::interpreter vm(m, rayman); game::register_handlers(vm); game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files); vm.set_animations(&bank);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree))); game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes()) if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	auto deck = tree.node(228).at.address();
+	game::input keys(m, read_input_actions(files));
+	for(int tick = 0; tick < 240; ++tick)
+	{
+		if(tick == 60) CHECK((m.u32(deck + 0x30) & 3) == 3);
+		if(tick >= 60) game::write_transform(m, rayman, { 114.2f, 56.3f, 24.5f }, { 1, 0, 0, 0, 1, 0, 0, 0, 1 });
+		keys.step(); game::step(vm, actors);
+	}
+	CHECK((m.u32(deck + 0x30) & 3) == 0);
+}
+
 TEST_CASE("real data: Batam_10's far sky and mountains hold scenery only")
 {
 	const auto recipe = std::ranges::find(backdrop_recipes, std::string_view("Batam_10"), &backdrop_recipe::level);

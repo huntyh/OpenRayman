@@ -499,6 +499,7 @@ namespace
 		decltype(generated_look::lists) scene_object_lists;
 		std::vector<std::uint32_t> selected_object_lists;
 		std::vector<std::optional<std::size_t>> generated_entry; // per pool slot
+		std::vector<std::pair<std::size_t, std::uint32_t>> scripted_scenery; // place in the level's geometry, super object
 		bool scripts = true;
 		double script_clock = 0;                 // seconds not yet run as ticks
 		int fast_forward = 1;                    // F12 held: the game runs this many times faster (testing)
@@ -2836,6 +2837,15 @@ namespace
 				n < part_own_light.size() ? part_own_light[n] : std::nullopt });
 		}
 		a.level->set_parts(std::move(out));
+		if(a.vm && a.live && a.scripts)
+		{
+			// Scripts hide and show scenery by its super object's flags (procedure 311).
+			std::set<std::size_t> hidden_scenery;
+			for(const auto& [piece, so] : a.scripted_scenery)
+				if(a.live->contains(so + 0x30, 4) && (a.live->u32(so + 0x30) & 0x2))
+					hidden_scenery.insert(piece);
+			a.level->set_hidden_scenery(std::move(hidden_scenery));
+		}
 		a.level->set_world_hidden(a.vm && a.scripts && a.vm->effects_paused);
 		a.level->set_time(a.animation_time);
 
@@ -3130,6 +3140,10 @@ namespace
 			level_header header = read_level_header(files);
 			scene tree(files.memory, header);
 			std::vector<placed_geometry> geometry = static_geometry(files.memory, tree);
+			a.scripted_scenery.clear();
+			for(std::size_t g = 0; g < geometry.size(); g++)
+				if(geometry[g].scripted)
+					a.scripted_scenery.emplace_back(g, tree.node(geometry[g].node).at.address());
 			// Actors (platforms, Lums, characters...): their meshes, placed every frame.
 			a.bank = read_animation_bank(files);
 			a.actors = read_actors(files.memory, tree, a.bank);

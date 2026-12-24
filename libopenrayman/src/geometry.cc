@@ -1,6 +1,9 @@
 // This file is part of libopenrayman, licensed under the GNU Lesser General Public License v3.
 // See LICENSE_libopenrayman in the repository root.
 
+#include <iterator>
+#include <set>
+#include <map>
 #include <openrayman/geometry.h>
 #include <openrayman/binary_reader.h>
 #include <openrayman/error.h>
@@ -363,6 +366,24 @@ namespace openrayman
 				self(self, child, world);
 		};
 		visit(visit, tree.father_sector(), affine{});
+		// Super objects point at each other (parent, neighbours, children); any other pointer to a
+		// piece of scenery is a script's.
+		std::map<std::uint32_t, std::size_t> by_address;
+		for(std::size_t i = 0; i < result.size(); i++)
+			by_address[tree.node(result[i].node).at.address()] = i;
+		std::set<std::uint32_t> tree_nodes;
+		for(const scene_node& node : tree.nodes())
+			tree_nodes.insert(node.at.address());
+		constexpr std::uint32_t node_size = 0x4C;
+		for(const auto& [from, to] : memory.pointers())
+		{
+			auto piece = by_address.find(to.address());
+			if(piece == by_address.end())
+				continue;
+			auto after = tree_nodes.upper_bound(from.address());
+			if(after == tree_nodes.begin() || from.address() - *std::prev(after) >= node_size)
+				result[piece->second].scripted = true;
+		}
 		return result;
 	}
 

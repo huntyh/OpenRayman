@@ -307,6 +307,8 @@ namespace openrayman
 		m_meshes.clear();
 		m_parts.clear();
 		m_level_cards.clear();
+		m_level_card_objects.clear();
+		m_hidden_scenery.clear();
 		m_animations.clear();
 		m_animation_by_material.clear();
 		m_lights = {};
@@ -315,6 +317,7 @@ namespace openrayman
 		m_cutouts.clear();
 		m_floor.clear();
 		m_floor_sector.clear();
+		m_floor_object.clear();
 		m_shadow_texture = {};
 		m_shadows.clear();
 	}
@@ -325,6 +328,8 @@ namespace openrayman
 		// its geometry showed while Rayman fell past it in Jail_20 (user, 2026-11-08).
 		if(triangle >= m_floor_sector.size())
 			return true;
+		if(m_hidden_scenery.contains(m_floor_object[triangle]))
+			return false;
 		const std::size_t sector = m_floor_sector[triangle];
 		return std::ranges::find(m_backdrop_sectors, sector) == m_backdrop_sectors.end() &&
 			std::ranges::find(m_backdrop_skies, sector) == m_backdrop_skies.end();
@@ -907,13 +912,14 @@ namespace openrayman
 			}
 		};
 
-		auto add_see_through = [&](const by_texture::key_type& key, const std::vector<vertex>& list, std::size_t sector) {
+		auto add_see_through = [&](const by_texture::key_type& key, const std::vector<vertex>& list, std::size_t sector, std::size_t object = no_sector) {
 			glm::vec3 lo(1e30f), hi(-1e30f);
 			for(const vertex& v : list)
 				lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
 			std::vector<batch> one;
 			append(by_texture{ { key, list } }, one);
 			one.front().sector = sector;
+			one.front().object = object;
 			m_see_through.push_back({ one.front(), (lo + hi) * 0.5f });
 			// Each triangle sorts on its own: big see-through objects (a light ray, a curtain of
 			// moss) cross each other, so no order of whole objects is right from everywhere.
@@ -926,14 +932,19 @@ namespace openrayman
 					{ vertices[at].position, vertices[at + 1].position, vertices[at + 2].position } });
 			}
 		};
-		std::map<std::size_t, by_texture> level_triangles; // by sector
+		std::map<std::pair<std::size_t, std::size_t>, by_texture> level_triangles; // by sector and batch::object
 		std::vector<std::size_t> cards;
 		for(std::size_t g = 0; g < geometry.size(); g++)
 		{
 			const placed_geometry& placed = geometry[g];
-			// Exe 0x45C360: hidden IPOs still exist (e.g. Jail_20's white doorway quad).
-			if(!placed.visible)
+			// Exe 0x45C360: hidden IPOs still exist (e.g. Jail_20's white doorway quad). One that no
+			// script knows stays hidden; the others keep a batch of their own to come and go
+			// (Chase_10's curved deck, which a script shows once the player has come far enough).
+			if(!placed.visible && !placed.scripted)
 				continue;
+			const std::size_t object = placed.scripted ? g : no_sector;
+			if(!placed.visible)
+				m_hidden_scenery.insert(g);
 			if(placed.object.look != look_at::none)
 			{
 				cards.push_back(g);
@@ -948,7 +959,8 @@ namespace openrayman
 			// Solid surfaces join the level's batches; see-through ones stay per object, to be drawn
 			// back to front (a leaf in front of the waterfall must go over it, not under).
 			by_texture own;
-			add(placed.object, placed.world, own, m_sprites, lit);
+			std::vector<sprite_instance> unseen;
+			add(placed.object, placed.world, own, placed.visible ? m_sprites : unseen, lit);
 			// A marsh forest backdrop card leaves the world: drawn first as far scenery (m_marsh_cards).
 			// The directions its picture runs in (along u, and down along v) come from its triangles.
 			for(auto it = own.begin(); it != own.end();)
@@ -985,11 +997,11 @@ namespace openrayman
 				const std::size_t sector = g < sectors.size() && sectors[g] ? *sectors[g] : no_sector;
 				if(std::get<0>(key) == blend::none)
 				{
-					auto& into = level_triangles[sector][key];
+					auto& into = level_triangles[{ sector, object }][key];
 					into.insert(into.end(), list.begin(), list.end());
 					continue;
 				}
-				add_see_through(key, list, sector);
+				add_see_through(key, list, sector, object);
 			}
 		}
 		// Ours (Visual improvements, with the layered backdrops; user, 2026-12-21): the marsh water ends
@@ -1009,9 +1021,10 @@ namespace openrayman
 			std::map<std::pair<point, point>, int> uses;      // by its two ends, either way round
 			std::map<point, std::vector<rim_edge>> leaving;   // by its start, interior on its left
 			double uv_length = 0, world_length = 0;
-			for(auto& [sector, triangles] : level_triangles)
+			for(auto& [place, triangles] : level_triangles)
 				for(auto& [key, list] : triangles)
 				{
+					const std::size_t sector = place.first;
 					if(std::get<6>(key) != 8)
 						continue;
 					for(std::size_t t = 0; t + 2 < list.size(); t += 3)
@@ -1103,18 +1116,22 @@ namespace openrayman
 			for(const skirt& s : skirts)
 				add_see_through(s.key, s.triangles, s.sector);
 		}
-		for(auto& [sector, triangles] : level_triangles)
+		for(auto& [place, triangles] : level_triangles)
 		{
 			std::size_t from = m_batches.size();
 			append(triangles, m_batches);
 			for(std::size_t i = from; i < m_batches.size(); i++)
-				m_batches[i].sector = sector;
+			{
+				m_batches[i].sector = place.first;
+				m_batches[i].object = place.second;
+			}
 		}
 		for(const batch& b : m_batches)
 		{
 			for(int i = b.first; i < b.first + b.count; i++)
 				m_floor.push_back(vertices[std::size_t(i)].position);
 			m_floor_sector.insert(m_floor_sector.end(), std::size_t(b.count / 3), b.sector);
+			m_floor_object.insert(m_floor_object.end(), std::size_t(b.count / 3), b.object);
 		}
 		if(shadow_material && shadow_material->texture)
 		{
@@ -1157,6 +1174,7 @@ namespace openrayman
 		{
 			std::optional<std::size_t> sector = g < sectors.size() ? sectors[g] : std::nullopt;
 			m_level_cards.push_back({ m_meshes.size(), to_mat4(geometry[g].world), sector });
+			m_level_card_objects.push_back(geometry[g].scripted ? g : no_sector);
 			add_mesh(geometry[g].object);
 			// A falling-tar card's foot is where the tar ring below it spreads from: the middle of its
 			// vertices across (x, y), in the world.
@@ -1551,7 +1569,7 @@ namespace openrayman
 			for(std::size_t i = 0; i < list->size(); i++)
 			{
 				const part& p = (*list)[i];
-				if(list == &m_level_cards && p.sector && !drawn(*p.sector))
+				if(list == &m_level_cards && ((p.sector && !drawn(*p.sector)) || m_hidden_scenery.contains(m_level_card_objects[i])))
 					continue;
 				if(p.mesh < m_meshes.size())
 				{
@@ -1747,7 +1765,7 @@ namespace openrayman
 			bool covered = false;
 			for(const batch& b : batches)
 			{
-				if(b.mode != mode || !visible(b.sector))
+				if(b.mode != mode || !visible(b.sector) || m_hidden_scenery.contains(b.object))
 					continue;
 				if(b.sector != no_sector)
 					use_fog(b.sector);
@@ -1952,7 +1970,7 @@ namespace openrayman
 						draw_batches(std::span(&s.b, 1), blend::alpha, true);
 				std::vector<const see_through_triangle*> order;
 				for(const auto& t : m_see_through_triangles)
-					if(visible(m_see_through[t.object].b.sector)) order.push_back(&t);
+					if(visible(m_see_through[t.object].b.sector) && !m_hidden_scenery.contains(m_see_through[t.object].b.object)) order.push_back(&t);
 				std::ranges::stable_sort(order, [&](const auto* a, const auto* b) {
 					return glm::length(glm::vec3(model * glm::vec4(a->centre, 1)) - pass_eye) > glm::length(glm::vec3(model * glm::vec4(b->centre, 1)) - pass_eye);
 				});
@@ -2216,7 +2234,7 @@ namespace openrayman
 				&b, part_index, first, mode });
 		};
 		for(const see_through_triangle& t : m_see_through_triangles)
-			if(visible(m_see_through[t.object].b.sector))
+			if(visible(m_see_through[t.object].b.sector) && !m_hidden_scenery.contains(m_see_through[t.object].b.object))
 				enqueue(m_see_through[t.object].b, level, t.first, m_see_through[t.object].b.mode, t.corners);
 		for(std::size_t i = 0; i < parts.size(); i++)
 		{

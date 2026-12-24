@@ -134,6 +134,13 @@ drawing it covers the real laser actor. Node 46 is hidden too. OpenRayman preser
 meshes but skips their rendering. Where this came from: own analysis of Rayman2.exe
 0x45C210, 0x45C360 and 0x45CA30, checked with `ortool scene`, `mesh`, `peek` and
 before/after renders, Codex, 2026-11-07. No executable code copied.
+Scripts change the bit while the level runs (procedure 311, with bit 0 for no collision): Chase_10's
+curved deck (node 228, flags 0x17) is hidden and not solid until Rayman reaches node 122, which adds
+10 to the counter of the switch node 123; that clears both bits. 27 hidden pieces in 15 levels have a
+pointer from outside the scene tree, so a script may show them; the renderer keeps every such piece
+(`placed_geometry::scripted`) in batches of its own and follows its live flag. *Where this came from:
+own reading of the scripts with `ortool brain`, and the original's Rayman walking on the deck in the
+user's recording, 2026-12-24.*
 
 **Physical object**: +0x00 visual set, +0x04 collision set (see [collision.md](collision.md)).
 

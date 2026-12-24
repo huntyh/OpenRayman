@@ -75,6 +75,8 @@ namespace openrayman
 
 		// What to draw of the actors this frame. Parts naming a mesh that wasn't loaded are skipped.
 		void set_parts(std::vector<part> parts) { m_parts = std::move(parts); }
+		// The pieces of scripted scenery (by their place in load's geometry) hidden just now.
+		void set_hidden_scenery(std::set<std::size_t> hidden) { m_hidden_scenery = std::move(hidden); }
 
 		// An actor's shadow this frame: a blob on the ground below it, turned with it.
 		struct shadow
@@ -199,6 +201,7 @@ namespace openrayman
 			glm::vec2 scroll_offset{ 0 };
 			std::size_t element_order = 0;
 			bool pause_swirl = false;
+			std::size_t object = no_sector; // scenery scripts can hide: its place in the level's geometry
 			// Only identical draw state may share a deferred draw. Ranges and source-object
 			// identity are irrelevant: object fog-cull centres and lighting sums are per vertex.
 			bool same_state(const batch& b) const
@@ -321,11 +324,14 @@ namespace openrayman
 		std::vector<mesh> m_meshes;
 		std::vector<part> m_parts;
 		std::vector<part> m_level_cards; // the level's own cards that turn to the camera
+		std::vector<std::size_t> m_level_card_objects; // per card: its batch::object
+		std::set<std::size_t> m_hidden_scenery; // by batch::object
 		std::vector<glm::vec2> m_tar_feet; // where each fall meets the lake, seen from above
 		bool m_tar = false; // draw the columns and spread the ring from their feet (OPENRAYMAN_TAR=0 off)
 		// The level's solid triangles, three corners each, for finding the ground below a shadow.
 		std::vector<glm::vec3> m_floor;
 		std::vector<std::size_t> m_floor_sector; // per triangle of m_floor
+		std::vector<std::size_t> m_floor_object; // the same, batch::object
 		// Our backdrop and sky sectors (drawn far behind everything) catch no shadows.
 		bool catches_shadow(std::size_t triangle) const;
 		// The nearest ground straight below a point (within a few units): where, and which way it faces.

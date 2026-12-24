@@ -156,6 +156,9 @@ namespace openrayman
 		affine world;
 		geometric_object object;
 		bool visible = true; // super object +0x30 bit 0x2 suppresses this object's draw
+		// Something besides the scene tree points at its super object: a script (or its variables)
+		// that may hide or show it while the level runs (procedure 311).
+		bool scripted = false;
 	};
 
 	// All static geometry: every instantiated physical object in the sector tree, with the
