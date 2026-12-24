@@ -670,5 +670,23 @@ TEST_CASE("marsh backdrops shift with a camera moving sideways, not with one hea
 	CHECK(shift({ 80, -40, 0 }) == doctest::Approx(shift({ 60, 0, 0 }))); // straight for it: it stays put
 	for(int x = -400; x <= 400; x += 20) CHECK(std::abs(shift({ float(x), 0, 0 })) <= 25.0f);
 	for(const char* level : { "Ski_10", "Ski_60" }) CHECK(marsh::camera_path(level).size() > 10);
-	CHECK(marsh::camera_path("Chase_22").empty()); // walls stand behind its pictures: they stay put
+	CHECK(marsh::camera_path("Chase_22").empty()); // the Bayou's cards have a place each instead
+	REQUIRE(marsh::bayou_viewpoint("Chase_22", 138));
+	CHECK(marsh::bayou_viewpoint("Chase_10", 138) == nullptr);
+	CHECK(marsh::bayou_viewpoint("Ski_10", 152) == nullptr);
+	{
+		// A picture 40 wide, 80 ahead of its usual place: in place and whole from there, then along with
+		// a camera that steps aside, the glow further than the leaves, and never out of its frame.
+		const point c{ 0, 80, 0 }, r{ 1, 0, 0 }, home{ 0, 0, 0 };
+		const float at_home = marsh::seen(c, r, home).side;
+		CHECK(marsh::bayou_shift(c, r, at_home, 40, home) == doctest::Approx(0));
+		CHECK(marsh::bayou_slide(c, r, at_home, 0.25f, home) == doctest::Approx(0));
+		const point aside{ 10, 0, 0 };
+		const float shift = marsh::bayou_shift(c, r, at_home, 40, aside);
+		CHECK(shift > marsh::side_shift(c, r, at_home, aside)); // more than in the Ski levels
+		CHECK(shift > 3); CHECK(shift < 10);
+		CHECK(marsh::bayou_slide(c, r, at_home, 0.25f, aside) < 0); // samples further left: the glow goes right
+		for(float x : { -300.0f, 300.0f })
+			CHECK(std::abs(marsh::bayou_shift(c, r, at_home, 40, { x, 60, 0 })) < 13.3f);
+	}
 }

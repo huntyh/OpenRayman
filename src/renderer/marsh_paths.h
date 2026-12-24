@@ -39,6 +39,29 @@ namespace openrayman
 
 		using point = std::array<float, 3>;
 
+		// The Bayou's cards stand between trees and walls, each seen from one stretch of the way only:
+		// the average place the camera sees it from, walls in between counted, by its super object's
+		// number in the scene (our own recording of the original, 2026-12-20). Nodes 217 and 218 weren't
+		// in sight on that run; they take the place their neighbour is seen from.
+		struct viewpoint { std::string_view level; std::size_t node; point at; };
+		inline constexpr viewpoint bayou_viewpoints[] = {
+			{ "Chase_10", 152, { -39, -37, 28 } }, { "Chase_10", 153, { -17, -61, 28 } }, { "Chase_10", 167, { -55, -18, 36 } },
+			{ "Chase_10", 168, { -35, -53, 29 } }, { "Chase_10", 177, { -48, 62, 43 } }, { "Chase_10", 218, { 115, 54, 31 } },
+			{ "Chase_10", 230, { 61, 7, 28 } }, { "Chase_10", 231, { 101, 14, 28 } },
+			{ "Chase_22", 121, { 1, 33, 7 } }, { "Chase_22", 138, { -58, 98, -11 } }, { "Chase_22", 177, { 6, 178, -13 } },
+			{ "Chase_22", 178, { -1, 168, -12 } }, { "Chase_22", 202, { 7, 184, -11 } }, { "Chase_22", 203, { 11, 172, -11 } },
+			{ "Chase_22", 216, { 75, 328, -20 } }, { "Chase_22", 217, { 75, 328, -20 } }, { "Chase_22", 218, { 75, 328, -20 } },
+			{ "Chase_22", 227, { 74, 333, -21 } },
+		};
+
+		inline const point* bayou_viewpoint(std::string_view level, std::size_t node)
+		{
+			for(const viewpoint& v : bayou_viewpoints)
+				if(v.node == node && v.level == level)
+					return &v.at;
+			return nullptr;
+		}
+
 		// The sine of the angle a picture at `centre` is seen at from `eye`, to the side its `right`
 		// (unit length) points to; and how far off it is.
 		struct sight { float side, distance; };
@@ -76,6 +99,23 @@ namespace openrayman
 		{
 			const sight s = seen(centre, right, eye);
 			return std::min(25.0f, s.distance * 0.25f) * (usual - s.side);
+		}
+
+		// The same for the Bayou's, which move more: huge trees a long way off (user, 2026-12-24). Eases
+		// off towards a third of the picture's width: node 138 of Chase_22 is seen from two sides, and
+		// from the second it had slid away altogether.
+		inline float bayou_shift(const point& centre, const point& right, float usual, float width, const point& eye)
+		{
+			const sight s = seen(centre, right, eye);
+			const float most = std::max(width * 0.33f, 0.1f);
+			return most * std::tanh(std::min(45.0f, s.distance * 0.45f) * (usual - s.side) / most);
+		}
+
+		// How far the glow slides behind the leaves there (the pale trees half as far), in the picture's
+		// own width or height: none from the usual place, never more than `most`.
+		inline float bayou_slide(const point& centre, const point& direction, float usual, float most, const point& eye)
+		{
+			return most * std::tanh(2.0f * (seen(centre, direction, eye).side - usual));
 		}
 	}
 }

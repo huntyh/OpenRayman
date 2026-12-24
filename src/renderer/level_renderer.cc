@@ -989,6 +989,17 @@ namespace openrayman
 					m_marsh_cards.push_back({ one.front(), centre, side, glm::normalize(down),
 						one.front().texture == marsh_layers(archives, true).id ? 0.7f : 0.55f,
 						marsh::usual_side(m_marsh_path, { centre.x, centre.y, centre.z }, { side.x, side.y, side.z }) });
+					if(const marsh::point* from = marsh::bayou_viewpoint(m_marsh_level, placed.node))
+					{
+						marsh_card& card = m_marsh_cards.back();
+						card.usual_side = marsh::seen({ centre.x, centre.y, centre.z }, { side.x, side.y, side.z }, *from).side;
+						card.usual_down = marsh::seen({ centre.x, centre.y, centre.z }, { card.down.x, card.down.y, card.down.z }, *from).side;
+						float low = 1e30f, high = -1e30f;
+						for(const vertex& v : list)
+							low = std::min(low, glm::dot(v.position, side)), high = std::max(high, glm::dot(v.position, side));
+						card.width = high - low;
+						card.bayou = true;
+					}
 				}
 				it = own.erase(it);
 			}
@@ -1344,6 +1355,7 @@ namespace openrayman
 	{
 		m_layered_backdrops = enabled;
 		m_marsh_path = marsh::camera_path(level);
+		m_marsh_level = level;
 	}
 
 	void level_renderer::set_visual_improvements(const std::string& level, bool enabled)
@@ -2043,7 +2055,7 @@ namespace openrayman
 		// of dark leaves, with the far trees and the glow behind it (marsh_layers.h) sliding as the
 		// camera moves round it: by the sine of the angle it is seen at, so the slide has an end. Up
 		// and down it is a third of that; the ride looks up at every card.
-		// Where the marsh ends in the open they also shift along their own width with a camera that moves
+		// They also shift along their own width with a camera that moves
 		// sideways, as if they stood further off (marsh_paths.h).
 		const bool marsh_far = !m_marsh_path.empty(), marsh_shown = !m_marsh_cards.empty() && !m_world_hidden;
 		auto draw_marsh = [&] {
@@ -2053,13 +2065,18 @@ namespace openrayman
 				marsh_foot = card.foot;
 				const glm::vec3& c = card.centre;
 				const glm::vec3& r = card.right;
-				const glm::vec3 shift = marsh_far ? r * marsh::side_shift({ c.x, c.y, c.z }, { r.x, r.y, r.z }, card.usual_side, { eye.x, eye.y, eye.z }) : glm::vec3(0.0f);
+				const marsh::point centre{ c.x, c.y, c.z }, along{ r.x, r.y, r.z }, from{ eye.x, eye.y, eye.z };
+				const glm::vec3 shift = card.bayou ? r * marsh::bayou_shift(centre, along, card.usual_side, card.width, from)
+					: marsh_far ? r * marsh::side_shift(centre, along, card.usual_side, from) : glm::vec3(0.0f);
 				set_model(glm::translate(identity, shift));
 				const glm::vec3 to = card.centre + shift - eye;
 				const float distance = glm::length(to);
 				if(distance < 1e-3f)
 					continue;
 				marsh_slide = glm::vec2(0.3f * glm::dot(to, card.right), 0.1f * glm::dot(to, card.down)) / distance;
+				if(card.bayou) // more, and none from where the way sees it, so the picture is whole there
+					marsh_slide = { marsh::bayou_slide(centre, along, card.usual_side, 0.25f, from),
+						marsh::bayou_slide(centre, { card.down.x, card.down.y, card.down.z }, card.usual_down, 0.08f, from) };
 				set_blend(card.b.mode);
 				draw_batches(std::span(&card.b, 1), card.b.mode);
 			}

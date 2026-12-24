@@ -310,9 +310,10 @@ namespace openrayman
 		std::vector<see_through> m_see_through; // of the static geometry, one per object and texture
 		// The marsh levels' forest backdrops (Visual improvements), taken out of the world and drawn
 		// first, as distant scenery, with the directions their picture's u and v run in.
-		struct marsh_card { batch b; glm::vec3 centre, right, down; float foot, usual_side; };
+		struct marsh_card { batch b; glm::vec3 centre, right, down; float foot, usual_side, usual_down = 0, width = 0; bool bayou = false; };
 		std::span<const std::array<float, 3>> m_marsh_path; // where the camera goes in a level whose marsh ends in the open (marsh_paths.h), else empty
 		std::vector<marsh_card> m_marsh_cards;
+		std::string m_marsh_level;
 		struct see_through_triangle
 		{
 			glm::vec3 centre;
