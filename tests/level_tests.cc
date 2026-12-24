@@ -8752,6 +8752,98 @@ TEST_CASE("real data: shots kill chasing Ski_10 side-tunnel chickens")
 	}
 }
 
+TEST_CASE("real data: the bonus race shows its instructions, takes fewer presses and restarts on A")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Bonux");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+	game::live_memory m(files.memory);
+	game::interpreter vm(m, header.main_actor->address());
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree)));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	vm.lift_view_pause = true; // no camera looks here
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	game::install_gameplay_fixes(vm, tree, "Bonux");
+	game::input keys(m, read_input_actions(files));
+
+	const std::uint32_t leader = tree.node(5).at.address(), runner = tree.node(8).at.address();
+	auto behaviour = [&] {
+		const std::uint32_t mind = m.u32(m.u32(vm.actor_of(leader) + 0x0C));
+		return int((m.u32(m.u32(mind + 4) + 8) - m.u32(m.u32(m.u32(mind)))) / 0x0C);
+	};
+	auto step = [&](int ticks) {
+		for(int i = 0; i < ticks; ++i)
+		{
+			keys.step();
+			vm.update_activation(actors);
+			game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+			vm.take_sounds();
+		}
+	};
+	auto press = [&](std::size_t button, int ticks) {
+		keys.set_pad_button(0, button, true);
+		step(ticks);
+		keys.set_pad_button(0, button, false);
+		step(3);
+	};
+	constexpr std::size_t pad_b = 10, pad_a = 11;
+	auto page = [&] { return vm.get_variable(leader, 10).as_int(); };
+
+	step(30);
+	REQUIRE(behaviour() == 1);
+	press(pad_a, 20); // held on: still only leaves the title
+	CHECK(behaviour() == 2);
+	CHECK(page() == 0);
+	press(pad_b, 20);
+	CHECK(behaviour() == 2);
+	CHECK(page() == 1);
+	press(pad_a, 5);
+	CHECK(behaviour() == 2);
+	CHECK(page() == 2);
+	press(pad_a, 5);
+	CHECK(behaviour() == 3); // the race
+
+	// Five presses a second, B and A in turn, keep up with the rival (9).
+	double total = 0;
+	int samples = 0, ticks = 0;
+	for(int i = 0; behaviour() == 3 && ticks < 60 * 120; ++i)
+	{
+		press(i % 2 ? pad_a : pad_b, 9);
+		ticks += 12;
+		if(i > 25) { total += vm.get_variable(runner, 2).as_float(); ++samples; }
+	}
+	CHECK(total / std::max(samples, 1) > 9.0);
+	CHECK(behaviour() == 11); // won
+
+	// The prizes are counted, then after nine seconds the game offers another race: A takes it, and
+	// from the title one press starts, the instructions being known.
+	for(int i = 0; behaviour() != 4 && i < 60 * 60; ++i) step(1);
+	REQUIRE(behaviour() == 4);
+	step(60 * 10);
+	REQUIRE(behaviour() == 4);
+	press(pad_a, 5);
+	step(30);
+	CHECK(behaviour() == 1);
+	press(pad_a, 5);
+	CHECK(behaviour() == 3);
+}
+
 TEST_CASE("real data: a Hall of Doors bomb explodes near Rayman and its sound outlives it (#249)")
 {
 	auto dir = real_game_dir();

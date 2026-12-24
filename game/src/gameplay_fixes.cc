@@ -2,13 +2,17 @@
 // GNU General Public License, version 3. See LICENSE_openrayman for the full license.
 #include <openrayman/game/gameplay_fixes.h>
 #include <openrayman/game/animation_player.h>
+#include <openrayman/brain.h>
+#include <openrayman/input.h>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -98,6 +102,142 @@ namespace openrayman::game
 			const float dz = placed.m[2][3] - expected[2];
 			return dx * dx + dy * dy + dz * dz;
 		}
+
+		constexpr std::uint32_t behaviour_stride = 0x0C;
+		constexpr std::uint32_t script_node_stride = 8;
+
+		// An actor's normal intelligence and its AI model's behaviours and macros, 0 where a pointer
+		// is missing.
+		struct mind_view
+		{
+			std::uint32_t normal = 0, behaviours = 0, macros = 0;
+			std::uint8_t behaviour_count = 0, macro_count = 0;
+		};
+
+		mind_view read_mind(const live_memory& m, std::uint32_t actor)
+		{
+			auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+			mind_view out;
+			const std::uint32_t mind = actor ? word(word(actor + 0x0C)) : 0;
+			const std::uint32_t model = word(mind);
+			if(!model || !m.contains(mind, 8) || !m.contains(model, 0x10))
+				return out;
+			out.normal = m.u32(mind + 4);
+			auto list = [&](std::uint32_t at, std::uint32_t& array, std::uint8_t& count) {
+				if(!at || !m.contains(at, 5)) return;
+				array = m.u32(at);
+				count = m.u8(at + 4);
+			};
+			list(m.u32(model), out.behaviours, out.behaviour_count);
+			list(m.u32(model + 0x0C), out.macros, out.macro_count);
+			return out;
+		}
+
+		// The address of the first node of `type` whose word `matches`, in a script (its first word
+		// points to the nodes); 0 when there is none.
+		template <typename Matches>
+		std::uint32_t find_script_node(const live_memory& m, std::uint32_t script, node_type type, Matches matches)
+		{
+			if(!script || !m.contains(script, 4))
+				return 0;
+			std::uint32_t at = m.u32(script);
+			for(int i = 0; i < 2000 && m.contains(at, script_node_stride); ++i, at += script_node_stride)
+			{
+				const std::uint8_t found = m.u8(at + 7);
+				if(found == std::uint8_t(node_type::end))
+					return 0;
+				if(found == std::uint8_t(type) && matches(m.u32(at)))
+					return at;
+			}
+			return 0;
+		}
+
+		// The bonus race (Bonux; user, 2026-12-24). Node 5 leads it: behaviour 1 shows the title,
+		// 2 the three pages of instructions, 3 is the race, 4 offers another try, 10 waits for the
+		// start of another try. Node 8 is the running Globox.
+		constexpr std::size_t bonus_leader_node = 5, bonus_runner_node = 8;
+		constexpr std::uint8_t bonus_leader_behaviours = 14, bonus_runner_behaviours = 7;
+		constexpr std::uint32_t bonus_page_variable = 10;
+		constexpr std::int32_t bonus_last_page = 2;
+		constexpr std::uint32_t bonus_page_done = 1u << 27; // custom bit 28: the page has faded out
+
+		// Runner macro 0 answers an alternate Left/Right press with speed += (20 - speed) x 0.022, up
+		// to 11, and loses 0.003 a millisecond. The rival runs at 9, so keeping up took over 12
+		// presses a second. Three times as much per press makes that about 4.
+		constexpr float bonus_press_gain = 0.022f, bonus_easier_press_gain = 0.066f;
+
+		void ease_bonus_presses(interpreter& vm, std::uint32_t runner)
+		{
+			live_memory& m = vm.memory();
+			const mind_view mind = read_mind(m, vm.actor_of(runner));
+			if(mind.behaviour_count != bonus_runner_behaviours || !mind.macro_count || !mind.macros || !m.contains(mind.macros, 8))
+				return;
+			const std::uint32_t gain = find_script_node(m, m.u32(mind.macros), node_type::real,
+				[](std::uint32_t word) { return std::bit_cast<float>(word) == bonus_press_gain; });
+			if(gain)
+				m.write<float>(gain, bonus_easier_press_gain);
+		}
+
+		void fix_bonus_buttons(interpreter& vm, std::uint32_t leader)
+		{
+			const live_memory& m = vm.memory();
+			const mind_view mind = read_mind(m, vm.actor_of(leader));
+			if(mind.behaviour_count != bonus_leader_behaviours || !mind.normal || !mind.behaviours
+				|| !m.contains(mind.behaviours, bonus_leader_behaviours * behaviour_stride))
+				return;
+			// The title tests action 11 (Space, the pad's B) first; the actions lie in one array.
+			const std::uint32_t title_rules = m.u32(mind.behaviours + 1 * behaviour_stride);
+			const std::uint32_t tested = find_script_node(m, title_rules, node_type::input, [](std::uint32_t) { return true; });
+			if(!tested)
+				return;
+			const std::uint32_t first_action = m.u32(tested) - 11 * input_action_size;
+			auto action = [first_action](std::uint32_t index) { return first_action + index * input_action_size; };
+			if(!m.contains(action(0), 28 * input_action_size))
+				return;
+
+			vm.on_input_condition = [previous = std::move(vm.on_input_condition), &vm, leader, mind, action, title_left = std::optional<std::uint32_t>{}]
+				(std::uint32_t self, unsigned condition, std::uint32_t asked) mutable -> std::optional<bool>
+			{
+				auto otherwise = [&]() -> std::optional<bool> {
+					return previous ? previous(self, condition, asked) : std::nullopt;
+				};
+				if(self != leader || !vm.memory().contains(mind.normal + 8, 4))
+					return otherwise();
+				live_memory& mem = vm.memory();
+				auto held = [&](std::uint32_t index) { return mem.read<std::int32_t>(action(index) + 0x0C); };
+				// 27: Enter, Left, Right and the pad's A and B; 11: Space and the pad's B.
+				const bool any_pressed = held(27) == 1 || held(11) == 1;
+				const std::uint32_t current = mem.u32(mind.normal + 8);
+				auto in = [&](std::uint32_t behaviour) { return current == mind.behaviours + behaviour * behaviour_stride; };
+				if(in(1) && condition == 45 && asked == action(11))
+				{
+					if(any_pressed) title_left = vm.clock();
+					return any_pressed;
+				}
+				if(in(2) && condition == 44 && asked == action(27))
+				{
+					// The game starts the race on a button that is merely held, so the press that left
+					// the title skipped the instructions too. A new press turns the page; on the last
+					// one it starts the race.
+					// Behaviour 2 already runs in the tick that left the title: that press is spent.
+					if(!any_pressed || title_left == vm.clock())
+						return false;
+					if(vm.get_variable(self, bonus_page_variable).as_int() >= bonus_last_page)
+						return true;
+					const std::uint32_t actor = vm.actor_of(self);
+					if(const std::uint32_t standard = actor ? mem.u32(actor + 4) : 0)
+						mem.write<std::uint32_t>(standard + 0x24, mem.u32(standard + 0x24) | bonus_page_done);
+					return false;
+				}
+				// "Press Enter to restart the race" shows as A on a pad, but only B (in actions 9 and
+				// 11) did it. Action 10 has the pad's A.
+				if(in(4) && condition == 45 && asked == action(9))
+					return held(9) == 1 || held(10) == 1;
+				if(in(10) && condition == 44 && asked == action(11))
+					return held(11) > 0 || held(27) > 0;
+				return otherwise();
+			};
+		}
 	}
 
 	void install_gameplay_fixes(interpreter& vm, const scene& tree, std::string_view level)
@@ -116,6 +256,13 @@ namespace openrayman::game
 				for(const std::size_t node : kept.nodes)
 					if(node < tree.nodes().size())
 						vm.keep_far_pause.insert(tree.node(node).at.address());
+
+		if(same_level(level, "Bonux") && tree.nodes().size() > bonus_runner_node)
+		{
+			ease_bonus_presses(vm, tree.node(bonus_runner_node).at.address());
+			fix_bonus_buttons(vm, tree.node(bonus_leader_node).at.address());
+			return;
+		}
 
 		if(!same_level(level, "Ski_10"))
 			return;
