@@ -237,6 +237,19 @@ namespace openrayman::game
 					return held(11) > 0 || held(27) > 0;
 				return otherwise();
 			};
+
+			// Another try restarts the level with Globox alive, and only a restart after a death empties
+			// the text slots (0x4032A0 -> 0x45FFA0 -> 0x465A20): the pause menu's "Try again" and "The
+			// Hall of Doors" (0, 1) and the last race's time (24..26) stayed on screen. Behaviour 0
+			// runs once as the level starts.
+			vm.on_think = [previous = std::move(vm.on_think), &vm, leader, mind](std::uint32_t self) {
+				if(previous)
+					previous(self);
+				const live_memory& mem = vm.memory();
+				if(self == leader && mem.contains(mind.normal + 8, 4) && mem.u32(mind.normal + 8) == mind.behaviours)
+					for(const std::size_t slot : { 0, 1, 24, 25, 26 })
+						vm.screen_text().remove(slot);
+			};
 		}
 	}
 

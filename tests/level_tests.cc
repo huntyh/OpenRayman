@@ -8842,6 +8842,25 @@ TEST_CASE("real data: the bonus race shows its instructions, takes fewer presses
 	CHECK(behaviour() == 1);
 	press(pad_a, 5);
 	CHECK(behaviour() == 3);
+
+	// Esc, then "Try again": neither the menu's lines nor the last race's time stay on screen.
+	auto key = [&](std::uint8_t code) {
+		keys.set_key(code, true);
+		step(5);
+		keys.set_key(code, false);
+		step(20);
+	};
+	step(60);
+	key(0x01);
+	REQUIRE(vm.paused());
+	REQUIRE(vm.screen_text().at(0).used);
+	REQUIRE(vm.screen_text().at(1).used);
+	const auto restarts = vm.restart_count;
+	key(0x1C);
+	CHECK(vm.restart_count == restarts + 1);
+	CHECK_FALSE(vm.paused());
+	CHECK(behaviour() == 1);
+	CHECK(vm.screen_text().used() == 0);
 }
 
 TEST_CASE("real data: a Hall of Doors bomb explodes near Rayman and its sound outlives it (#249)")

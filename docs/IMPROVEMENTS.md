@@ -122,6 +122,7 @@ overrides both.
 | Bonus race presses | Each alternate press adds (20 - speed) x 0.022 (Bonux, node 8 macro 0), up to 11, and the speed falls by 3 a second; the rival runs at 9, so keeping up takes over 12 presses a second. | A press adds three times as much (0.066): about 4 a second keep up, 5 a second win (user, 2026-12-24). | 4 |
 | Bonus race instructions | The race starts on any held button, so the press that leaves the title (B) skips the three pages of instructions too. | A or B leaves the title for the instructions, each new press turns a page, and on the last one it starts the race (user, 2026-12-24). Another try still skips them. | 4 |
 | Bonus race, another try | "Press Enter to restart the race" shows as A on a pad, but only B restarted it. | A restarts it too, and starts the next race from the title; B, Enter and Space still work (user, 2026-12-24). | 4 |
+| Bonus race, leftover text | Another try restarts the level without emptying the text slots (read from the exe, not seen in the real game), so the pause menu's two lines and the last time stay on screen. | They are removed as the new try starts (user, 2026-12-24). | 4 |
 
 ## Scripts and engine
 
