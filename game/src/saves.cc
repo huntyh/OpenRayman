@@ -929,7 +929,9 @@ namespace openrayman::game
 				// count + 1) makes a new save, in the lowest free slot (0x410A00 pushes it at the head).
 				const int position = arg.as_int();
 				unsigned slot = position ? slot_at(root, position) : 0;
-				if(!position) slot = session->slot ? session->slot : 1;
+				// Position 0: the active save. A session without one (--level) gets a new slot, never
+				// somebody's slot 1.
+				if(!position) slot = session->slot ? session->slot : free_slot(root);
 				else if(!slot) slot = free_slot(root);
 				out = value::integer(save_game(index, slot, c.self) ? 1 : 0);
 				return c.args;

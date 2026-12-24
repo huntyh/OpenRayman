@@ -340,8 +340,15 @@ TEST_CASE("real data: Hall of Doors prompt writes the active slot and reports su
 	bool automatic = false;
 	SUBCASE("original prompts") {}
 	SUBCASE("autosave") { automatic = true; }
+	unsigned active = 2;
+	SUBCASE("started without a save: a new slot, slots 1 and 2 stay as they are")
+	{
+		active = 0;
+		game::write_save_slot(root, *dir, 1, {}, {}, "RAY", 0);
+	}
+	const auto written = root / (active ? "Slot2" : "Slot3");
 	REQUIRE(game::write_autosave(root, 2, automatic));
-	auto session = std::make_shared<game::save_session>(); session->slot = 2;
+	auto session = std::make_shared<game::save_session>(); session->slot = active;
 	game::install_save_handlers(vm, files, header, tree, *dir, session);
 	game::input keys(memory, read_input_actions(files));
 	auto prompt = tree.node(89).at.address();
@@ -362,8 +369,14 @@ TEST_CASE("real data: Hall of Doors prompt writes the active slot and reports su
 	INFO(session->error);
 	CHECK(vm.get_variable(prompt, 8).as_int() == 1);
 	auto registry = read_save_registry(files.memory, header, tree);
-	CHECK(save_file(root / "Slot2/General.sav").bytes == game::capture_save_entries(memory, registry.general, registry.general_size));
-	CHECK(std::filesystem::exists(root / "Slot2/Mapmonde_0.sav"));
+	CHECK(save_file(written / "General.sav").bytes == game::capture_save_entries(memory, registry.general, registry.general_size));
+	CHECK(std::filesystem::exists(written / "Mapmonde_0.sav"));
+	if(!active)
+		for(const char* other : { "Slot1", "Slot2" })
+		{
+			CHECK(save_file(root / other / "General.sav").bytes.empty());
+			CHECK_FALSE(std::filesystem::exists(root / other / "Mapmonde_0.sav"));
+		}
 	if(automatic)
 	{
 		CHECK(session->saving_ticks == 270);

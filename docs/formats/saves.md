@@ -299,6 +299,8 @@ for Load (case 0x5B → `0x410F20`), Delete (case 0x5C → `0x410FF0`, `0x4083D0
   - `save_order()` builds the same list: slots with a `General.sav`, newer file time first, then
     lower slot number. Every handler above maps through it. A new save takes the lowest free slot
     number. The folder names don't matter to the menu, and deleting still packs the slots.
+  - Position 0 (94 without an active save, a session started with `--level`) saves to the lowest free
+    slot. It used to be slot 1, whatever was in it (2026-12-24).
   - *Improvement:* texts for a position past the end are empty, not the default "RAY".
   - *Improvement:* `menu_back_entry::update` keeps a Delete list's last page at `(count − 2) / 5`.
     The Load list reads the same var30 without setting it again, so leaving Delete puts the
