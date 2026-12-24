@@ -9190,6 +9190,9 @@ TEST_CASE("real data: Ski_60 returns to the tow after a bomb or pole impact")
 		for(int i = 0; i < 75; ++i) step();
 		REQUIRE(vm.main_actor() == rider);
 		REQUIRE(riding(3));
+		// The tow's drone runs while Ssssam pulls him, and stops with the crash (below).
+		auto towed = [&] { return game::on_tow("Ski_60", 23, int((m.u32(normal + 8) - behaviours) / 12)); };
+		CHECK(towed());
 		auto p = game::global_placement(m, rider);
 		auto sam = game::global_placement(m, snake);
 		REQUIRE(p);
@@ -9206,6 +9209,7 @@ TEST_CASE("real data: Ski_60 returns to the tow after a bomb or pole impact")
 			step();
 		}
 		REQUIRE(riding(10));
+		CHECK_FALSE(towed());
 		p = game::global_placement(m, rider);
 		REQUIRE(p);
 		CHECK(std::abs(p->m[1][3] - (pole ? -4934.906f : -4957.797f)) < 1);

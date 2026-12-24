@@ -249,3 +249,19 @@ TEST_CASE("catching a thrown-up barrel taps once")
 	const auto tap = scaled_rumble(rumble_moment::barrel_catch, 10, 1);
 	CHECK(tap.milliseconds <= 120);
 }
+
+TEST_CASE("Ssssam's tow drones softly while he pulls the rider")
+{
+	CHECK(on_tow("Ski_60", 23, 3));
+	CHECK(on_tow("ski_10", 24, 1));
+	CHECK_FALSE(on_tow("Ski_60", 23, 10)); // crashed
+	CHECK_FALSE(on_tow("Ski_60", 23, 0));
+	CHECK_FALSE(on_tow("Ski_60", 24, 3)); // Ssssam himself
+	CHECK_FALSE(on_tow("Learn_10", 23, 3));
+	// The low motor only, softer than the slide's taps, and every other moment may interrupt it.
+	const auto tow = scaled_rumble(rumble_moment::tow, 5);
+	CHECK(tow.low > 0);
+	CHECK(tow.low < scaled_rumble(rumble_moment::slide, 5).low);
+	CHECK(tow.high == 0);
+	CHECK(rumble_priority(rumble_moment::tow) <= rumble_priority(rumble_moment::landing));
+}

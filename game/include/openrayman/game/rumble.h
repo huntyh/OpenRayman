@@ -8,7 +8,7 @@ namespace openrayman::game
 {
 	class interpreter;
 
-	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, bounce, thud, explosion, grab, swing, barrel_catch };
+	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, bounce, thud, explosion, grab, swing, barrel_catch, tow };
 	struct rumble_effect { std::uint16_t low, high; std::uint32_t milliseconds; };
 	rumble_effect scaled_rumble(rumble_moment moment, int strength, float intensity = 1.0f);
 	int rumble_priority(rumble_moment moment);
@@ -69,4 +69,10 @@ namespace openrayman::game
 	// The Hall of Doors plays as its own actor, not Fix Rayman: node 28 there jumps into a door's
 	// swirl (behaviour 4, after 3) and comes out of one (behaviour 5). A soft portal pulse for each.
 	std::optional<rumble_event> hall_rumble(std::string_view level, int node, int entered_behaviour);
+
+	// The water-ski ride behind Ssssam: a soft low drone for as long as he pulls the rider, not taps
+	// like the slide's, the ride being short (user, 2026-12-24). The rider is an actor of its own, the
+	// main actor while the ride lasts (Ski_10 node 24, Ski_60 node 23, the same behaviours). It is off
+	// the rope while it waits (0), sinks (8), has let go or crashed (10, 11) and arrives (12, 13).
+	bool on_tow(std::string_view level, int node, int behaviour);
 }

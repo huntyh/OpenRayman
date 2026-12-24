@@ -33,6 +33,9 @@ namespace openrayman::game
 			preset{{30000, 24000, 160}, 2},
 			preset{{24000, 14000, 120}, 0}, // swing: a soft pulse at each arc's bottom; anything else wins
 			preset{{20000, 12000, 100}, 1}, // catch: a tiny tap as a thrown-up barrel lands in his hands (user, 2026-12-06)
+			// tow: the low motor alone, gentle, renewed before it runs out so it never stops in between;
+			// anything else wins.
+			preset{{18000, 0, 500}, 0},
 		};
 
 		struct cue { std::string_view level; int node; std::uint32_t event; rumble_moment moment; };
@@ -122,6 +125,12 @@ namespace openrayman::game
 			if(l.node == node && same_name(l.level, level))
 				return rumble_event{rumble_moment::thud};
 		return std::nullopt;
+	}
+
+	bool on_tow(std::string_view level, int node, int behaviour)
+	{
+		return ((node == 24 && same_name(level, "Ski_10")) || (node == 23 && same_name(level, "Ski_60"))) &&
+			behaviour >= 1 && behaviour <= 9 && behaviour != 8;
 	}
 
 	std::optional<rumble_event> hall_rumble(std::string_view level, int node, int entered_behaviour)

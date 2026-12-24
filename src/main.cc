@@ -395,6 +395,7 @@ namespace
 		int rumble_priority = 0;
 		long slide_pulse_tick = -1000; // the slide's last light pulse (rumble.h, slide_pulse_ticks)
 		game::swing_track swing; // the purple Lum swing's rhythm (rumble.h, swing_pulse)
+		bool towing = false; // Ssssam pulled the rider last tick (rumble.h, on_tow)
 		int hall_behaviour = -1; // the Hall of Doors player's behaviour last tick (rumble.h, hall_rumble)
 		// --keys Up:60-200,A:100-110: keys held over script ticks, to replay input for screenshots.
 		struct held_key { std::uint8_t key; long from, to; };
@@ -1794,6 +1795,28 @@ namespace
 					play_rumble(a, {game::rumble_moment::slide});
 					a.slide_pulse_tick = a.tick;
 				}
+			}
+			// The ride behind Ssssam (rumble.h, on_tow): the rider is the main actor then, not Rayman.
+			{
+				bool towing = false;
+				if(a.game && rumble_ready(a) && !a.vm->restart_requested && a.vm->main_actor() != a.rumble_rayman)
+				{
+					const std::uint32_t rider = a.vm->main_actor();
+					for(std::size_t i = 0; i < a.actors.actors.size() && i < a.super_object_at.size(); ++i)
+						if(a.super_object_at[i] == rider)
+						{
+							const auto read = normal_behaviour(*a.live, rider);
+							const int now = read.list && read.behaviour >= read.list ? int((read.behaviour - read.list) / 0xC) : -1;
+							towing = game::on_tow(a.game->game_dsb().levels[a.level_index], int(a.actors.actors[i].node), now);
+							break;
+						}
+				}
+				// Renewed a little before it ends; after a stronger pulse, as soon as that is over.
+				if(towing && SDL_GetTicks() + 200 >= a.rumble_until)
+					play_rumble(a, {game::rumble_moment::tow});
+				else if(a.towing && !towing && a.rumble_priority == game::rumble_priority(game::rumble_moment::tow))
+					stop_rumble(a);
+				a.towing = towing;
 			}
 			// The Hall of Doors' player (not Fix Rayman, so the samples above don't run there): its
 			// jump into a door's swirl and its way out of one.
