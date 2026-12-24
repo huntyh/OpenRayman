@@ -407,6 +407,85 @@ namespace openrayman::game
 		}
 	}
 
+	namespace
+	{
+		// Ski_10's swinging axe (node 29) has no script: it is scenery, and the water-ski rider (node
+		// 24) goes straight through it. Ours: the blade knocks him back. It reports a wall contact just
+		// before he thinks, so his own script answers as it does to a bump into a wall (macro 2: thrown
+		// back with a hop, then skiing on). No damage, no restart (user, 2026-12-24).
+		void add_axe_hit(interpreter& vm, const scene& tree)
+		{
+			constexpr std::size_t rider_node = 24, axe_node = 29;
+			constexpr std::uint16_t swing_animation = 344;
+			constexpr std::int16_t axe_part = 8; // hangs from its hinge along its own -Z, swings about its Y
+			// The blade: the lower half of a disc, flat across Y (measured on its mesh).
+			constexpr float blade_centre = -11.1f, blade_radius = 4.8f;
+			constexpr float reach = 0.35f, half_thickness = 0.7f; // with the rider's body
+			constexpr std::uint32_t pause = 2000; // ms before it can hit again
+			constexpr std::uint32_t wall_slot = 8 + 2 * 0x28, wall_bit = 0x4;
+			if(tree.nodes().size() <= axe_node)
+				return;
+			const std::uint32_t rider = tree.node(rider_node).at.address(), axe = tree.node(axe_node).at.address();
+			vm.on_think = [previous = std::move(vm.on_think), &vm, rider, axe, last_hit = std::optional<std::uint32_t>(),
+				before = std::optional<std::array<float, 2>>()](std::uint32_t self) mutable {
+				if(previous)
+					previous(self);
+				if(self != rider || vm.main_actor() != rider || !vm.active(axe) || vm.removed(axe))
+					return;
+				live_memory& m = vm.memory();
+				auto word = [&m](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+				const std::uint32_t data = word(vm.actor_of(axe)), state = data ? word(data + 4) : 0;
+				const std::uint32_t animation = state ? word(state + 4) : 0;
+				if(!animation || !m.contains(animation + 0x18, 2) || m.read<std::uint16_t>(animation + 0x18) != swing_animation)
+					return;
+				const auto part = vm.posed_part(axe, axe_part);
+				const auto placed = global_placement(m, rider);
+				if(!part || !placed)
+					return;
+				const auto to_blade = part->world.inverse();
+				if(!to_blade)
+					return;
+				// Which way the blade goes, from the tick before: it throws him that way.
+				const auto low = part->world.apply({ 0, 0, blade_centre - blade_radius });
+				const std::array<float, 2> now{ low[0], low[1] }, was = before.value_or(now);
+				before = now;
+				const std::uint32_t clock = vm.clock();
+				if(last_hit && clock >= *last_hit && clock - *last_hit < pause)
+					return;
+				bool touched = false;
+				for(const float height : { 0.2f, 1.0f, 1.8f })
+				{
+					const auto p = to_blade->apply({ placed->m[0][3], placed->m[1][3], placed->m[2][3] + height });
+					touched |= std::abs(p[1]) < half_thickness && p[2] < blade_centre + reach &&
+						std::hypot(p[0], p[2] - blade_centre) < blade_radius + reach;
+				}
+				if(!touched)
+					return;
+				const std::uint32_t dynamics = word(vm.actor_of(rider) + 8), base = word(dynamics);
+				const std::uint32_t report = base ? word(base + 0x150) : 0;
+				if(!report || !m.contains(report + wall_slot, 0x28))
+					return;
+				last_hit = clock;
+				std::array<float, 2> away{ now[0] - was[0], now[1] - was[1] };
+				float length = std::hypot(away[0], away[1]);
+				if(length < 1e-4f)
+				{
+					away = { part->world.m[0][0], part->world.m[1][0] };
+					length = std::max(std::hypot(away[0], away[1]), 1e-4f);
+				}
+				m.write<std::uint32_t>(report + 4, m.u32(report + 4) | wall_bit);
+				m.write<float>(report + wall_slot + 4, away[0] / length);
+				m.write<float>(report + wall_slot + 8, away[1] / length);
+				m.write<float>(report + wall_slot + 0xC, 0.0f);
+				m.write<float>(report + wall_slot + 0x10, placed->m[0][3]);
+				m.write<float>(report + wall_slot + 0x14, placed->m[1][3]);
+				m.write<float>(report + wall_slot + 0x18, placed->m[2][3] + 1.0f);
+				// No material: a wall of kind 0x800 would make him crash for good.
+				m.write<std::uint32_t>(report + wall_slot + 0x20, 0);
+			};
+		}
+	}
+
 	void install_gameplay_fixes(interpreter& vm, const scene& tree, std::string_view level)
 	{
 		// The far actors that keep the game's distance pause when Visual improvements lifts it
@@ -434,6 +513,7 @@ namespace openrayman::game
 		if(!same_level(level, "Ski_10"))
 			return;
 		add_fish_splashes(vm, tree);
+		add_axe_hit(vm, tree);
 
 		const live_memory& m = vm.memory();
 		std::vector<rising_chicken_target> targets;

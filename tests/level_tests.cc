@@ -10467,3 +10467,139 @@ TEST_CASE("real data: Ski_10's small fishes splash out of the water and back in"
 		for(int i = 0; i < 3; ++i) CHECK(still->m[i][3] == doctest::Approx(near->m[i][3]));
 	}
 }
+
+TEST_CASE("real data: Ski_10's swinging axe knocks the water-ski rider back, no more")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Ski_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	{
+		std::vector<std::uint32_t> always_wake;
+		always_wake.reserve(header.always_wake.size());
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(world);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+	// Story bit 852 marks Sam freed from the dock cage (node 50 removes itself and leaves node 18 active).
+	REQUIRE(vm.set_story_bit(actors, 852));
+
+	game::input keys(m, actions);
+	const std::uint32_t cage_so = tree.node(6).at.address();
+	const std::uint32_t sam_so = tree.node(18).at.address();
+	const std::uint32_t ski_so = tree.node(24).at.address();
+	const std::uint32_t rayman_actor = vm.actor_of(rayman);
+	const std::uint32_t rayman_data = m.u32(rayman_actor);
+	const std::uint32_t rayman_std = m.u32(rayman_actor + 4);
+	constexpr float yaw = -79.0f * 3.14159265f / 180.0f;
+	const float c = std::cos(yaw), s = std::sin(yaw);
+
+	game::install_gameplay_fixes(vm, tree, "Ski_10");
+	const std::uint32_t axe = tree.node(29).at.address();
+	bool low = true;
+	SUBCASE("the blade at the bottom of its swing") {}
+	SUBCASE("the blade up at the side") { low = false; }
+
+	auto step = [&] {
+		keys.step();
+		game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+		for(std::uint32_t so : actors)
+			if(vm.active(so))
+				if(auto a = vm.actor_of(so); a && m.contains(a + 4, 4))
+					if(auto st = m.u32(a + 4); st && m.contains(st + 0x24, 4))
+						m.write<std::uint32_t>(st + 0x24, m.u32(st + 0x24) & ~0x800u);
+	};
+	const auto normal = m.u32(m.u32(m.u32(vm.actor_of(ski_so) + 0xC)) + 4);
+	const auto behaviours = m.u32(m.u32(m.u32(m.u32(m.u32(vm.actor_of(ski_so) + 0xC)))));
+	auto behaviour = [&] { return int(m.u32(normal + 8) - behaviours) / 12; };
+	int tick = 0;
+	for(; tick < 900 && !(vm.main_actor() == ski_so && behaviour() == 3); ++tick)
+	{
+		if(tick == 240) vm.remove(cage_so);
+		if(tick == 250)
+			game::write_transform(m, rayman, { 7.51f, -20.90f, -27.75f }, { -s, c, 0, -c, -s, 0, 0, 0, 1 });
+		keys.set_key(0x39, tick >= 260 && tick < 275);
+		step();
+	}
+	REQUIRE(vm.main_actor() == ski_so);
+	REQUIRE(behaviour() == 3);
+
+	// Down the river until the axe's zone is awake: moved within it, nobody starts over.
+	for(int i = 0; i < 300 && !vm.active(axe); ++i) step();
+	REQUIRE(vm.active(axe));
+	REQUIRE(behaviour() == 3);
+
+	// Ssssam and the rider, as they are to each other, moved to put the rider under the axe.
+	const auto rider_at = game::global_placement(m, ski_so), sam_at = game::global_placement(m, sam_so);
+	const auto axe_at = game::global_placement(m, axe);
+	REQUIRE(rider_at);
+	REQUIRE(sam_at);
+	REQUIRE(axe_at);
+	// Turned to face down the passage, which the blade hangs across.
+	const float heading = std::atan2(sam_at->m[1][3] - rider_at->m[1][3], sam_at->m[0][3] - rider_at->m[0][3]);
+	const float turn = -31.0f * 3.14159265f / 180.0f - heading, tc = std::cos(turn), ts = std::sin(turn);
+	affine turned;
+	turned.m = { { { tc, -ts, 0, 0 }, { ts, tc, 0, 0 }, { 0, 0, 1, 0 } } };
+	const auto pivot = turned.apply({ rider_at->m[0][3], rider_at->m[1][3], 0 });
+	turned.m[0][3] = axe_at->m[0][3] - pivot[0];
+	turned.m[1][3] = axe_at->m[1][3] - pivot[1];
+	auto put = [&](std::uint32_t so, affine at) {
+		game::set_global_placement(m, so, turned * at);
+	};
+	put(sam_so, *sam_at);
+	put(ski_so, *rider_at);
+	// He judges the rope by where the rider was the tick before (his variable 16).
+	const auto last = vm.get_variable(sam_so, 16);
+	const auto was = turned.apply({ last.component(0), last.component(1), last.component(2) });
+	vm.set_variable(sam_so, 16, game::value::vector(was[0], was[1], was[2]));
+	const std::uint32_t axe_data = m.u32(vm.actor_of(axe));
+	auto swing = [&](std::uint32_t frame) {
+		m.write<std::uint32_t>(axe_data + 0xC0, frame * 1000 / 60);
+		m.write<std::uint16_t>(axe_data + 0x74, std::uint16_t(frame));
+	};
+	std::vector<int> seen;
+	std::string trail;
+	const int health = m.u8(m.u32(vm.actor_of(rayman) + 4) + 0x21);
+	for(int i = 0; i < 90; ++i)
+	{
+		if(i < 3) swing(low ? 0 : 40);
+		step();
+		if(seen.empty() || seen.back() != behaviour()) seen.push_back(behaviour());
+		if(i % 10 == 0 && i < 90)
+			if(const auto p = game::global_placement(m, ski_so)) trail += std::format("{}:b{} {:.1f},{:.1f},{:.1f} ", i, behaviour(), p->m[0][3], p->m[1][3], p->m[2][3]);
+	}
+	std::string path;
+	for(int b : seen) path += std::to_string(b) + " ";
+	INFO("behaviours ", path, "active ", vm.active(axe), " ", trail);
+	CHECK((std::ranges::find(seen, 5) != seen.end()) == low); // 5: thrown back
+	CHECK(std::ranges::find(seen, 10) == seen.end()); // 10: off the rope for good
+	CHECK(vm.restart_count == 0);
+	CHECK(m.u8(m.u32(vm.actor_of(rayman) + 4) + 0x21) == health);
+	CHECK(vm.main_actor() == ski_so);
+	CHECK(behaviour() == 3); // skiing on
+}
