@@ -1764,7 +1764,10 @@ namespace openrayman::game
 				return tri.node == vm->supports().at(super_object).actor && !(tri.flags & surface::no_contact);
 			});
 		const world_collision actors(std::move(actor_triangles), true);
-		const bool has_collision = !world.empty() || !actors.empty();
+		// An actor without a collision set (+0x14) touches nothing: 0x494290 gathers no contact for it,
+		// whatever its mechanics' collision flag says. Chase_22's freed Teensie (node 76) hops through
+		// the tree's trunk that way; given a body he slid along it and missed his waypoint for good.
+		const bool has_collision = (!world.empty() || !actors.empty()) && m.u32(actor + 0x14) != 0;
 		auto surface_at = [&](auto query, float x, float y, float top, float bottom, bool lowest = false) {
 			auto a = (world.*query)(x, y, top, bottom), other = (actors.*query)(x, y, top, bottom);
 			if(other && (!a || (lowest ? other->height < a->height : other->height > a->height))) a = other;

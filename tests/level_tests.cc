@@ -157,6 +157,46 @@ TEST_CASE("real data: Jail_10 far backdrop sector contains only static mountain 
 			CHECK(lights.sector_of(tree, i) != 7);
 }
 
+TEST_CASE("real data: Chase_22's freed Teensie hops up the tree through its trunk")
+{
+	// Node 76 has no collision set, so nothing stops him (0x494290). With a body of our own he slid
+	// along the trunk on his fifth hop, missed the ledge and fell out of the level (user, 2026-12-24).
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Chase_22");
+	auto header = read_level_header(files); scene tree(files.memory, header);
+	auto bank = read_animation_bank(files); game::live_memory m(files.memory);
+	auto rayman = header.placements.at(0).super_object.address();
+	game::interpreter vm(m, rayman); game::register_handlers(vm); game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files); vm.set_animations(&bank);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree))); game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const auto& node : tree.nodes()) if(node.type == super_object_type::actor) actors.push_back(node.at.address());
+	vm.set_actors(actors);
+	auto teensie = tree.node(76).at.address(), cage = tree.node(46).at.address();
+	CHECK(m.u32(vm.actor_of(teensie) + 0x14) == 0);
+	game::input keys(m, read_input_actions(files));
+	float lowest = 100;
+	vec3 at{};
+	for(int tick = 0; tick < 1000; ++tick)
+	{
+		if(tick == 90) // the cage is open: custom bit 28
+		{
+			auto standard = m.u32(vm.actor_of(cage) + 4);
+			m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) | (1u << 27));
+		}
+		game::write_transform(m, rayman, { 62.8f, 353.0f, -25.4f }, { 1, 0, 0, 0, 1, 0, 0, 0, 1 });
+		keys.step(); game::step(vm, actors);
+		auto placement = game::global_placement(m, teensie); REQUIRE(placement);
+		at = { placement->m[0][3], placement->m[1][3], placement->m[2][3] };
+		if(tick > 750) lowest = std::min(lowest, at[2]);
+	}
+	CHECK(at[0] == doctest::Approx(52.30f).epsilon(0.01));
+	CHECK(at[1] == doctest::Approx(338.67f).epsilon(0.01));
+	CHECK(at[2] == doctest::Approx(19.97f).epsilon(0.01));
+	CHECK(lowest > 8.0f);
+}
+
 TEST_CASE("real data: Batam_10's far sky and mountains hold scenery only")
 {
 	const auto recipe = std::ranges::find(backdrop_recipes, std::string_view("Batam_10"), &backdrop_recipe::level);
@@ -4746,6 +4786,7 @@ TEST_CASE("actor floors carry a rider through translation and rotation and relea
 	m.write<std::uint8_t>(standard + 0x28, 1); // an eligible moving support (0x413730)
 	std::uint32_t set = m.allocate(0x68), head = m.allocate(12), link = m.allocate(8), zone = m.allocate(0x30);
 	std::uint32_t vertices = m.allocate(48), kinds = m.allocate(2), elements = m.allocate(4), element = m.allocate(0x14), indices = m.allocate(12);
+	m.write(actor + 0x14, m.allocate(0x68)); // without a collision set the rider would touch nothing (0x494290)
 	m.write(platform_actor + 0x14, set);
 	m.write(set + 0xC, head);
 	m.write<std::uint32_t>(set + 0x3C, 1);

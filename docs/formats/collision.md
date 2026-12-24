@@ -527,3 +527,13 @@ Own read-only inspection of GOG Rayman2.exe at `0x40A5C0`,
 `0x494610` and `0x494420`. The constant `0x49C328` is a `0.2f` in the executable's
 `.rdata`. Sector membership and contacts were checked headlessly with the installed Bast_20
 data and the launch and actor positions in `barrels127` and `rec_20261116_213014`.
+
+## Actors without a collision set
+
+An actor whose +0x14 is 0 touches nothing, whatever its mechanics' collision flag (0x2) says: every
+resolver gathers its contacts through 0x43EEC0 -> 0x494290, which returns none without a set, or with
+an empty list of kind-1 zones (0x417870). Chase_22's freed Teensie (node 76) hops up the tree this
+way, straight through the trunk (`game/src/mechanics.cc`). The set's byte +0x42 narrows it further in
+0x494610: bit 0x1 skips the level's scenery, 0x2, 0x4 and 0x8 together the other actors, 0x20 the
+neighbouring sectors; many actors have these set in the level files, and ours doesn't read them yet.
+*Where this came from: own reading of the decompiled exe, 2026-12-24, checked with `ortool run`.*
