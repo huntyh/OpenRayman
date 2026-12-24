@@ -1208,8 +1208,10 @@ namespace openrayman::game
 		// (Fix @05/01 +0x6231BC and +0x623318), so running in water can throw them before his first
 		// landing in water has named them.
 		constexpr std::uint32_t drops = 0x6231BC, foam = 0x623318;
+		// And the ring material they give kind 7, for the small fishes' splashes (gameplay_fixes.cc).
+		constexpr std::uint32_t rings = 0x623060;
 		if(fix && fix->data.size() >= drops + 8 && fix->data.size() >= foam + 8)
-			m_particles.set_water_materials(fix->base + drops, fix->base + foam);
+			m_particles.set_water_materials(fix->base + drops, fix->base + foam, fix->base + rings);
 	}
 
 	// 0x4062A0: shared removal path for procedures 139 and 140.

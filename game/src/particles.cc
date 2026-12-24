@@ -46,6 +46,24 @@ namespace openrayman::game
 		return &m_particles.back();
 	}
 
+	void particles::small_splash(const vec3& point, double now)
+	{
+		if(!richer_water || m_fewer)
+			return;
+		// Flat and growing like the ripple a fallen drop leaves, but fainter and gone in under half a
+		// second (0x4000), so the six fishes' rings never pile up into a white patch.
+		if(const std::uint32_t rings = m_ripple_material ? m_ripple_material : m_ring_material)
+			if(particle* p = add(0x10004100, point, {}, 0, 0.12f, rings, now))
+				p->alpha = 150;
+		if(m_drop_material)
+			for(int i = 0; i < 5; i++)
+			{
+				const vec3 v = { random(-1.2f, 1.2f), random(-1.2f, 1.2f), random(1.5f, 3.2f) };
+				if(particle* p = add(0x21001, point, v, point[2], random(0.02f, 0.035f), m_drop_material, now))
+					p->leaves_ripple = false;
+			}
+	}
+
 	void particles::bubble(const vec3& at, const vec3& speed, float life, float size, std::uint32_t material, double now, std::uint32_t flags)
 	{
 		// 0x4600C0 gives types 7 and 0xB a random radius (+0x0C) and turn rate (+0x14) for the
@@ -485,6 +503,7 @@ namespace openrayman::game
 			float length = std::sqrt(vector[0] * vector[0] + vector[1] * vector[1]);
 			if(length < 0.01f)
 				return;
+			m_streaks[owner] = now;
 			float side_gap = 0.4f / length;
 			for(int side = 0; side < 2; side++)
 			{
@@ -983,7 +1002,9 @@ namespace openrayman::game
 		}
 		// A drop that falls to its floor becomes a small ripple there (only once a ripple material
 		// was given), which grows and fades like the others.
-		if((p.flags & 0x20000) && m_ripple_material && !(p.flags & 0x80000) && p.position[2] <= p.life)
+		if((p.flags & 0x20000) && !p.leaves_ripple && p.position[2] <= p.life)
+			p.alpha = 0;
+		else if((p.flags & 0x20000) && m_ripple_material && !(p.flags & 0x80000) && p.position[2] <= p.life)
 		{
 			p.flags = 0x10003100;
 			p.type = 0;

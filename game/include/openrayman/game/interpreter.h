@@ -117,6 +117,9 @@ namespace openrayman::game
 		// Per-level gameplay fixes (gameplay_fixes.h): called after brain_runs() passes and right
 		// before the actor's normal behaviour runs, so a fix can issue a normal behaviour change.
 		std::function<void(std::uint32_t)> on_think;
+		// Also for those: called after an actor's animation has moved on in step(). Actors whose brain
+		// has stopped (custom bit 17) still get it.
+		std::function<void(std::uint32_t)> on_animated;
 		// When set, step() adds each actor's thinking time (nanoseconds) here, to find costly scripts.
 		std::map<std::uint32_t, std::int64_t>* think_costs = nullptr;
 		// Optional diagnostic for the order in which step updates actors.

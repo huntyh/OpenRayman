@@ -395,6 +395,7 @@ namespace
 		int rumble_priority = 0;
 		long slide_pulse_tick = -1000; // the slide's last light pulse (rumble.h, slide_pulse_ticks)
 		game::swing_track swing; // the purple Lum swing's rhythm (rumble.h, swing_pulse)
+		unsigned tow_step = 0; // makes each renewal of the tow's drone a new strength (play_rumble)
 		bool towing = false; // Ssssam pulled the rider last tick (rumble.h, on_tow)
 		int hall_behaviour = -1; // the Hall of Doors player's behaviour last tick (rumble.h, hall_rumble)
 		// --keys Up:60-200,A:100-110: keys held over script ticks, to replay input for screenshots.
@@ -640,7 +641,12 @@ namespace
 		const Uint64 now = SDL_GetTicks();
 		const int priority = game::rumble_priority(event.moment);
 		if(now < a.rumble_until && priority < a.rumble_priority) return;
-		const auto effect = game::scaled_rumble(event.moment, a.options.rumble_strength, event.intensity);
+		auto effect = game::scaled_rumble(event.moment, a.options.rumble_strength, event.intensity);
+		// SDL sends a pad only a changed strength (an unchanged one every 2 s), and some pads stop on
+		// their own before that: the ride's drone fell silent after a while (user, 2026-12-24). One
+		// step up or down, too little to feel, sends every renewal.
+		if(event.moment == game::rumble_moment::tow && effect.low)
+			effect.low ^= Uint16(a.tow_step ^= 1);
 		if(!effect.low && !effect.high) return;
 		bool started = false;
 		// SDL3 drives XInput/DirectInput pads, PlayStation and Switch pads and the Steam Controller's
@@ -1805,9 +1811,9 @@ namespace
 					for(std::size_t i = 0; i < a.actors.actors.size() && i < a.super_object_at.size(); ++i)
 						if(a.super_object_at[i] == rider)
 						{
-							const auto read = normal_behaviour(*a.live, rider);
-							const int now = read.list && read.behaviour >= read.list ? int((read.behaviour - read.list) / 0xC) : -1;
-							towing = game::on_tow(a.game->game_dsb().levels[a.level_index], int(a.actors.actors[i].node), now);
+							const double sprayed = a.vm->particles().last_streaks(rider);
+							towing = game::on_tow(a.game->game_dsb().levels[a.level_index], int(a.actors.actors[i].node),
+								sprayed < 0 ? -1.0 : a.vm->clock() / 1000.0 - sprayed);
 							break;
 						}
 				}

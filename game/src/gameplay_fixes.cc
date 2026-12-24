@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -253,6 +254,58 @@ namespace openrayman::game
 		}
 	}
 
+	namespace
+	{
+		// Ski_10's six small fishes (nodes 12 to 17) jump in one looping animation (297, 37 frames at
+		// 30/s); their script turns them once and stops, so nothing splashes. With Visual improvements each
+		// makes a small splash where its body crosses the surface, up and down (user, 2026-12-24).
+		void add_fish_splashes(interpreter& vm, const scene& tree)
+		{
+			constexpr std::size_t first_fish = 12, last_fish = 17;
+			constexpr std::uint16_t jump_animation = 297;
+			// The drawn water under all six. Its collision is an ordinary floor, not flagged as water,
+			// so water_at doesn't know it.
+			constexpr float pond = -28.867f;
+			const live_memory& m = vm.memory();
+			auto word = [&m](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+			auto jumps = [&](std::uint32_t so) {
+				const std::uint32_t data = word(vm.actor_of(so)), state = data ? word(data + 4) : 0;
+				const std::uint32_t animation = state ? word(state + 4) : 0;
+				return animation && m.contains(animation + 0x18, 2) && m.read<std::uint16_t>(animation + 0x18) == jump_animation;
+			};
+			struct fish { std::array<float, 3> at{}; std::uint32_t clock = 0; bool known = false; };
+			std::map<std::uint32_t, fish> fishes;
+			for(std::size_t node = first_fish; node <= last_fish && node < tree.nodes().size(); ++node)
+				if(const std::uint32_t so = tree.node(node).at.address(); jumps(so))
+					fishes[so];
+			if(fishes.empty())
+				return;
+			vm.on_animated = [previous = std::move(vm.on_animated), &vm, fishes = std::move(fishes)](std::uint32_t self) mutable {
+				if(previous)
+					previous(self);
+				const auto found = fishes.find(self);
+				if(found == fishes.end() || !vm.particles().richer_water)
+					return;
+				const auto parts = vm.posed_channels(self);
+				if(parts.empty())
+					return;
+				fish& f = found->second;
+				const affine& body = parts.front().world;
+				const std::array<float, 3> now{ body.m[0][3], body.m[1][3], body.m[2][3] };
+				const std::array<float, 3> before = f.at;
+				const std::uint32_t clock = vm.clock();
+				// Only between two ticks in a row: not after a restart or a pause.
+				const bool follows = f.known && clock >= f.clock && clock - f.clock <= 100;
+				f = { now, clock, true };
+				if(!follows)
+					return;
+				if((before[2] < pond) == (now[2] < pond))
+					return;
+				vm.particles().small_splash({ now[0], now[1], pond + 0.02f }, clock / 1000.0);
+			};
+		}
+	}
+
 	void install_gameplay_fixes(interpreter& vm, const scene& tree, std::string_view level)
 	{
 		// The far actors that keep the game's distance pause when Visual improvements lifts it
@@ -279,6 +332,7 @@ namespace openrayman::game
 
 		if(!same_level(level, "Ski_10"))
 			return;
+		add_fish_splashes(vm, tree);
 
 		const live_memory& m = vm.memory();
 		std::vector<rising_chicken_target> targets;

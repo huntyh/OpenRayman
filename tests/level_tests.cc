@@ -9191,8 +9191,15 @@ TEST_CASE("real data: Ski_60 returns to the tow after a bomb or pole impact")
 		REQUIRE(vm.main_actor() == rider);
 		REQUIRE(riding(3));
 		// The tow's drone runs while Ssssam pulls him, and stops with the crash (below).
-		auto towed = [&] { return game::on_tow("Ski_60", 23, int((m.u32(normal + 8) - behaviours) / 12)); };
-		CHECK(towed());
+		auto towed = [&] {
+			const double sprayed = vm.particles().last_streaks(rider);
+			return game::on_tow("Ski_60", 23, sprayed < 0 ? -1.0 : vm.clock() / 1000.0 - sprayed);
+		};
+		for(int i = 0; i < 12; ++i)
+		{
+			CHECK(towed());
+			step();
+		}
 		auto p = game::global_placement(m, rider);
 		auto sam = game::global_placement(m, snake);
 		REQUIRE(p);
@@ -9201,7 +9208,7 @@ TEST_CASE("real data: Ski_60 returns to the tow after a bomb or pole impact")
 		CHECK(p->m[2][3] == doctest::Approx(-3505.552).epsilon(0.000001));
 		CHECK(p->m[1][3] - sam->m[1][3] == doctest::Approx(14).epsilon(0.1));
 
-		for(int i = 75; i < 360 && !riding(10); ++i)
+		for(int i = 87; i < 360 && !riding(10); ++i)
 		{
 			if(pole && i == 280)
 				game::write_transform(m, rider, {-2843.131f, -4934.696f, -3505.552f},
@@ -9209,11 +9216,11 @@ TEST_CASE("real data: Ski_60 returns to the tow after a bomb or pole impact")
 			step();
 		}
 		REQUIRE(riding(10));
-		CHECK_FALSE(towed());
 		p = game::global_placement(m, rider);
 		REQUIRE(p);
 		CHECK(std::abs(p->m[1][3] - (pole ? -4934.906f : -4957.797f)) < 1);
 		for(int i = 0; i < 150 && !vm.restart_requested; ++i) step();
+		CHECK_FALSE(towed());
 		REQUIRE(vm.main_actor() == rayman);
 		REQUIRE(vm.restart_requested);
 		step();
@@ -9224,6 +9231,7 @@ TEST_CASE("real data: Ski_60 returns to the tow after a bomb or pole impact")
 	}
 
 	// On the third ride, avoid the first bomb with the normal controls.
+	int quiet_in_air = 0;
 	for(int tick = 1; tick <= 480; ++tick)
 	{
 		keys.set_key(0xCD, !pole && tick >= 300 && tick < 350); // Right
@@ -9233,13 +9241,18 @@ TEST_CASE("real data: Ski_60 returns to the tow after a bomb or pole impact")
 		{
 			auto p = game::global_placement(m, rider);
 			REQUIRE(p);
-			if(pole) CHECK(p->m[2][3] > -3503);
+			if(pole)
+			{
+				CHECK(p->m[2][3] > -3503);
+				if(vm.clock() / 1000.0 - vm.particles().last_streaks(rider) > game::spray_gap) ++quiet_in_air;
+			}
 			else CHECK(p->m[0][3] < -2846);
 		}
 	}
 	auto beyond = game::global_placement(m, rider);
 	REQUIRE(beyond);
 	CHECK(beyond->m[1][3] < -5000);
+	CHECK(quiet_in_air == (pole ? 1 : 0)); // the drone pauses in the jump
 	CHECK(vm.main_actor() == rider);
 	CHECK(vm.restart_count == 2);
 	CHECK(vm.missing.empty());
@@ -10347,4 +10360,87 @@ TEST_CASE("real data: a death early in Ski_10 restarts with the camera behind Ra
 		CHECK(std::hypot(at[0] - first[0], at[1] - first[1], at[2] - first[2]) < 0.1f); // and no slow pan
 	}
 	CHECK(since == 120);
+}
+
+TEST_CASE("real data: Ski_10's small fishes splash out of the water and back in")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Ski_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	{
+		std::vector<std::uint32_t> always_wake;
+		always_wake.reserve(header.always_wake.size());
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
+	game::register_handlers(vm);
+	game::install_exe_reads(vm, *dir);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(world);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+	vm.set_oxygen_pickup_material(files.memory);
+	game::install_gameplay_fixes(vm, tree, "Ski_10");
+
+	bool richer = true;
+	SUBCASE("with Visual improvements") {}
+	SUBCASE("never without them") { richer = false; }
+	vm.particles().richer_water = richer;
+
+	const std::uint32_t fish = tree.node(16).at.address();
+	const auto near = game::global_placement(m, fish);
+	REQUIRE(near);
+	game::input keys(m, actions);
+	int rings = 0, drops = 0;
+	for(int tick = 0; tick < 370; ++tick) // five loops of its 37 frames at 30 a second
+	{
+		keys.step();
+		// In view, as the camera would mark it: out of view its animation stands still.
+		if(auto st = m.u32(vm.actor_of(fish) + 4))
+			m.write<std::uint32_t>(st + 0x24, m.u32(st + 0x24) & ~0x800u);
+		game::step(vm, actors);
+		for(const auto& p : vm.particles().all())
+		{
+			if(std::abs(p.born - vm.clock() / 1000.0) > 0.001) continue;
+			if(std::hypot(p.position[0] - near->m[0][3], p.position[1] - near->m[1][3]) > 2.0f) continue;
+			CHECK(p.flags != 0x10003100); // its drops leave no rings of their own
+			if(p.flags == 0x10004100)
+			{
+				++rings;
+				CHECK(p.position[2] == doctest::Approx(-28.847f).epsilon(0.0001)); // on the drawn water
+			}
+			if(p.flags == 0x21001) ++drops;
+		}
+	}
+	INFO("rings ", rings, ", drops ", drops);
+	if(richer)
+	{
+		CHECK(rings >= 9); // up and down again in each loop
+		CHECK(rings <= 11);
+		CHECK(drops >= rings * 4);
+	}
+	else
+		CHECK(rings + drops == 0);
 }

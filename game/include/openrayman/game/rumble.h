@@ -70,9 +70,11 @@ namespace openrayman::game
 	// swirl (behaviour 4, after 3) and comes out of one (behaviour 5). A soft portal pulse for each.
 	std::optional<rumble_event> hall_rumble(std::string_view level, int node, int entered_behaviour);
 
-	// The water-ski ride behind Ssssam: a soft low drone for as long as he pulls the rider, not taps
-	// like the slide's, the ride being short (user, 2026-12-24). The rider is an actor of its own, the
-	// main actor while the ride lasts (Ski_10 node 24, Ski_60 node 23, the same behaviours). It is off
-	// the rope while it waits (0), sinks (8), has let go or crashed (10, 11) and arrives (12, 13).
-	bool on_tow(std::string_view level, int node, int behaviour);
+	// The water-ski ride behind Ssssam: a soft low drone, not taps like the slide's, the ride being
+	// short (user, 2026-12-24). The rider is an actor of its own, the main actor while the ride lasts
+	// (Ski_10 node 24, Ski_60 node 23). The drone goes with the spray at his feet, which the script
+	// draws every other frame while he skis on the water, so jumps, crashes and the arrival are quiet.
+	// since_spray: seconds since the last one, negative when there was none.
+	inline constexpr double spray_gap = 0.1;
+	bool on_tow(std::string_view level, int node, double since_spray);
 }

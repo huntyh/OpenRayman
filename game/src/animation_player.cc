@@ -657,6 +657,7 @@ namespace openrayman::game
 				play_animation(m, data, vm.frame_ms(), part_at, actor, [&](std::uint32_t event) { if(!silent) vm.play_sound(event, self, 0, vm.ground_sound_type(self)); });
 				if(actor && vm.animations() && !silent)
 					animation_motion(m, *vm.animations(), actor, data, state_before, before);
+				if(vm.on_animated) vm.on_animated(self);
 			}
 			if(actor && !vm.removed(self) && vm.mechanics_runs(self))
 			{

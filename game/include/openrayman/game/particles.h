@@ -31,6 +31,7 @@ namespace openrayman::game
 			double since = 0;      // when the current fade step began (seconds)
 			float hold = 0;        // how long it stays fully visible (seconds)
 			float wobble = 0;      // type 11: radius of its circling, and how fast it turns
+			bool leaves_ripple = true; // a drop (0x20000) landing: false = just gone (small_splash)
 			float turn = 0;
 			float grow = 0;        // ours: a wake arm lengthens this much a second (card 53)
 			std::uint32_t material = 0; // a game material
@@ -87,8 +88,18 @@ namespace openrayman::game
 		void start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner = 0, bool grounded = false);
 		void set_animation_lengths(std::function<float(std::uint32_t)> lengths) { m_animation_length = std::move(lengths); }
 		bool richer_water = false;
+		// When this actor's script last drew the streaks at its feet (kind 8: a slide, the water-ski
+		// ride), in seconds; -1 if it never did.
+		double last_streaks(std::uint32_t owner) const
+		{
+			const auto found = m_streaks.find(owner);
+			return found == m_streaks.end() ? -1 : found->second;
+		}
+		// Ours (with richer_water): a small fish breaks the surface at `point`: one small ring and a
+		// few small drops, made like the game's own (kinds 7 and 60) in the same materials.
+		void small_splash(const vec3& point, double now);
 		// Ours (card 53): the drop and foam materials to use before the scripts have named them.
-		void set_water_materials(std::uint32_t drops, std::uint32_t foam) { m_drop_material = drops; m_foam_material = foam; } // Visual improvements: drops and foam on running ripples (card 53)
+		void set_water_materials(std::uint32_t drops, std::uint32_t foam, std::uint32_t rings = 0) { m_drop_material = drops; m_foam_material = foam; m_ring_material = rings; } // Visual improvements: drops and foam on running ripples (card 53)
 		// A kind-163 beam (flags 0x60000000): the exe draws it as a ribbon between `position` and
 		// `end` instead of a camera-facing square (0x460A10 case 0x60000000).
 		static bool is_segment(const particle& p) { return (p.flags & 0xF0000000) == 0x60000000; } // draw mode 6 (top nibble), not 7, 0xE, 0xF
@@ -101,7 +112,7 @@ namespace openrayman::game
 		{
 			particles fresh;
 			fresh.richer_water = richer_water;
-			fresh.set_water_materials(m_drop_material, m_foam_material);
+			fresh.set_water_materials(m_drop_material, m_foam_material, m_ring_material);
 			fresh.m_animation_length = std::move(m_animation_length);
 			*this = std::move(fresh);
 		}
@@ -159,6 +170,7 @@ namespace openrayman::game
 		bool m_fewer = false;      // effect 167's switch (0x4B9AF8): no drops, quieter ripples
 		std::uint32_t m_drop_material = 0;  // the last kind-60 material (card 53)
 		std::uint32_t m_foam_material = 0;  // the last kind-62 material (card 53)
+		std::uint32_t m_ring_material = 0;  // small_splash's ring while no kind 7 has named one
 		// Ours (card 53): where each actor's last ripple (kind 7) was, and the speed that gives, so
 		// a moving swimmer leaves a V-shaped wake and throws its drops forward.
 		struct water_track
@@ -178,6 +190,7 @@ namespace openrayman::game
 			double pending_time = -1;
 		};
 		std::unordered_map<std::uint32_t, water_track> m_water_tracks;
+		std::unordered_map<std::uint32_t, double> m_streaks; // last_streaks
 		// 0x4B9AE0: set once a kind-163 beam has started. From then on 0x4607E0 never empties the
 		// pool when the pause menu's flag changes, so the beams survive panel 504.
 		bool m_persistent = false;

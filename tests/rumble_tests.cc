@@ -252,12 +252,12 @@ TEST_CASE("catching a thrown-up barrel taps once")
 
 TEST_CASE("Ssssam's tow drones softly while he pulls the rider")
 {
-	CHECK(on_tow("Ski_60", 23, 3));
-	CHECK(on_tow("ski_10", 24, 1));
-	CHECK_FALSE(on_tow("Ski_60", 23, 10)); // crashed
-	CHECK_FALSE(on_tow("Ski_60", 23, 0));
-	CHECK_FALSE(on_tow("Ski_60", 24, 3)); // Ssssam himself
-	CHECK_FALSE(on_tow("Learn_10", 23, 3));
+	CHECK(on_tow("Ski_60", 23, 0.0));
+	CHECK(on_tow("ski_10", 24, 0.034)); // the script sprays every other frame
+	CHECK_FALSE(on_tow("Ski_60", 23, 0.5)); // in the air
+	CHECK_FALSE(on_tow("Ski_60", 23, -1.0)); // no spray yet
+	CHECK_FALSE(on_tow("Ski_60", 24, 0.0)); // Ssssam himself
+	CHECK_FALSE(on_tow("Learn_10", 23, 0.0));
 	// The low motor only, softer than the slide's taps, and every other moment may interrupt it.
 	const auto tow = scaled_rumble(rumble_moment::tow, 5);
 	CHECK(tow.low > 0);
