@@ -758,6 +758,10 @@ TEST_CASE("real data: F1 Knowledge of the World opens, pages with 0x1C, ignores 
 	REQUIRE(page_initial >= 2);
 	const std::string text_initial = vm.screen_text().at(0).text;
 	CHECK(vm.screen_text().at(2).text.find("LUMS") != std::string::npos);
+	// Every page starts at x 80. Its actor also draws the gauges, whose counters keep to the screen's
+	// edges in a wide window; a page has more than one line, so it is no counter and stays put.
+	CHECK(vm.screen_text().at(0).x == 80);
+	CHECK(game::has_line_break(vm.screen_text().at(0).text));
 
 	// 2. Keyboard Left turns to previous page and queues sound event 0x0000001C (Menu1.wav).
 	vm.take_sounds();

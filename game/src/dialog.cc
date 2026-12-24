@@ -657,6 +657,11 @@ namespace openrayman::game
 		store(vm, *state, source->second, *text);
 	}
 
+	bool has_line_break(std::string_view text)
+	{
+		return text.find("/l:") != std::string_view::npos || text.find("/L:") != std::string_view::npos;
+	}
+
 	dialog_text screen_slot_dialog(const screen_text::slot& slot)
 	{
 		dialog_text text;

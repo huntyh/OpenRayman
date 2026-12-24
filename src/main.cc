@@ -4138,7 +4138,7 @@ namespace
 								else if(slot.colour == 3) tint = {1, 1, 120 / 255.0f, tint[3]};
 							}
 							text.tint = tint;
-							text.edge = a.vm->particles().draws_gauge(slot.owner);
+							text.edge = a.vm->particles().draws_gauge(slot.owner) && !game::has_line_break(slot.text);
 							const float pulse = std::sin(float(a.vm->clock()) / 1000.0f * 5.0f) * 7.0f;
 							if(slot.flags & game::screen_text::flash_word) {
 								text.flash_character = slot.word;

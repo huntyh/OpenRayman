@@ -92,6 +92,8 @@ namespace openrayman::game
 	};
 	// Layout is in the text actor's local units. The renderer supplies the screen projection.
 	dialog_layout layout_dialog(const dialog_text& text);
+	// More than one line (the texts' /l: command): never a counter of the edge HUD.
+	bool has_line_break(std::string_view text);
 
 	// Set max_width / max_lines for a screen dialog from its enclosing screen rectangle (or screen
 	// bounds when no box encloses it). No-op for world-space dialogs.

@@ -236,7 +236,9 @@ the area is 1 and both transforms are the identity (the pictures are pixel-ident
 **How a piece is classified.** By the actor whose script drew it, not by level, slot number or
 string. Procedure 503 (kinds 120 and 125) and procedure 505 now record the calling super object
 with the gauge, picture or slot. A gauge is always edge HUD; a picture or a slot is edge HUD when
-the same actor has drawn a gauge. In Learn_10 that actor is node 44 (the Fix HUD actor): Rayman's
+the same actor has drawn a gauge. A slot with more than one line is never edge HUD: the F1 screen's pages
+come from the gauges' actor too, all at x 80, and went to the left or right edge by the length of their
+lines (user, 2026-12-24). In Learn_10 that actor is node 44 (the Fix HUD actor): Rayman's
 face (picture slot 0), the health gauge (gauge slot 0), the Lum and cage icons (picture slots 2
 and 3) and the counters (text slots 15 and 16) all come from it. Murfy's portrait (picture slot 5)
 comes from Murfy's own actor, the menu's slots from the menu actor, Jail_10's slot 26 (the slaves
