@@ -260,3 +260,12 @@ query and collision gates.
 Own reading of `0x47CC30 → 0x40BCC0` and
 `0x40A5C0 → 0x4128D0 → 0x44BF80` in the installed GOG executable, the Bast_20
 creator and generated-actor scripts, and the position samples in `barrels127`.
+
+## The pictures of Rayman's shots
+
+Four object lists, one picture each: `shoot_white` (the first shot), `shoot_silver` (cyan, story bit
+1095), `shoot_gold` (orange, story bit 1143 or a charged shot) and `shoot_mega` (yellow, full
+power). The shot's variable 5 is its power: 1 plain, 3 charged, 6 with doubled fists. In flight its
+sprite has scale 0.859 and shrinks as the shot fades. Our lights go by the picture (`shot_lights.h`).
+
+Where this came from: own analysis of the shot actor's scripts and sprite materials (`ortool brain`).

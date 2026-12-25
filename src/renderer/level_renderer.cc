@@ -1538,20 +1538,40 @@ namespace openrayman
 			else
 				m_device.set_level_mist({}, {}, {0, 0, 0, 1}, {});
 		}
-		// Ours: the lasers' beams light the floor and walls round them (user, 2026-12-04), up to 8 at a
-		// time, the nearest to the camera first.
+		// Ours: the lasers' beams light the floor and walls round them (user, 2026-12-04), and so do
+		// Rayman's shots (user, 2026-12-21) and the Lums (user, 2026-12-25). Up to 8 at a time: the shots
+		// in view first (never more than shot_lights::capacity), then the beams nearest to the camera, then
+		// the Lums.
 		{
 			std::array<glm::vec4, 8> a{}, b{};
 			std::vector<std::pair<glm::vec3, glm::vec3>> beams = m_soft_beams && m_lighting ? m_beams : std::vector<std::pair<glm::vec3, glm::vec3>>();
 			const glm::vec3 eye = glm::vec3(glm::inverse(view)[3]);
 			std::ranges::sort(beams, {}, [&](const auto& beam) { return glm::distance(eye, (beam.first + beam.second) * 0.5f); });
-			const std::size_t count = std::min<std::size_t>(beams.size(), 8);
-			for(std::size_t i = 0; i < count; i++)
+			std::size_t count = 0;
+			// A light whose whole reach lies outside the picture costs nothing.
+			const glm::mat4 clip = glm::transpose(projection * view);
+			const std::array<glm::vec4, 4> sides{ clip[3] + clip[0], clip[3] - clip[0], clip[3] + clip[1], clip[3] - clip[1] };
+			auto add_points = [&](const std::vector<game::shot_light>& lights) {
+				if(!m_lighting)
+					return;
+				for(const game::shot_light& l : lights)
+				{
+					const glm::vec4 at(l.at[0], l.at[1], l.at[2], 1.0f);
+					if(count == a.size() || std::ranges::any_of(sides, [&](const glm::vec4& s) { return glm::dot(s, at) < -l.reach * glm::length(glm::vec3(s)); }))
+						continue;
+					a[count] = glm::vec4(glm::vec3(at), l.radius);
+					b[count++] = glm::vec4(l.color[0], l.color[1], l.color[2], -l.reach);
+				}
+			};
+			add_points(m_shot_lights);
+			for(std::size_t i = 0; i < beams.size() && count < a.size(); i++, count++)
 			{
-				a[i] = glm::vec4(beams[i].first, 0.0f);
-				b[i] = glm::vec4(beams[i].second, 0.0f);
+				a[count] = glm::vec4(beams[i].first, 1.6f);
+				b[count] = glm::vec4(beams[i].second, 6.0f);
 			}
-			m_device.set_level_beams({float(count), 1.6f, 6.0f, 2.5f}, {0.3f, 0.6f, 1.0f, 1.0f}, a, b);
+			// The view's third row points backwards.
+			add_points(m_lum_lights.update(m_lums, { eye.x, eye.y, eye.z }, { -view[0][2], -view[1][2], -view[2][2] }, m_lums_time));
+			m_device.set_level_beams({float(count), 0.0f, 0.0f, 2.5f}, {0.3f, 0.6f, 1.0f, 1.0f}, a, b);
 		}
 		glm::mat4 view_projection = projection * view;
 		const glm::mat4 fog_identity(1.0f);

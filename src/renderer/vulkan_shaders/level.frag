@@ -329,23 +329,36 @@ void main()
 	}
 	if(u_beam_info.x > 0.5 && u_additive < 0.5)
 	{
-		// Ours: laser beams light what is near them (floor, walls, Rayman): each a line light with a
-		// soft falloff (radius u_beam_info.y, gone by .z), stronger on surfaces that face it.
+		// Ours: laser beams and Rayman's shots light what is near them (floor, walls, actors), with a soft
+		// falloff (radius a.w, gone by |b.w|), stronger on surfaces that face it. A beam is a line from a to b
+		// in u_beam_color; a shot (b.w below 0) is a point at a with its colour in b, and lights only the side
+		// of a surface it is on, so it doesn't shine through walls.
 		vec3 bn = cross(dFdx(v_world_position), dFdy(v_world_position));
 		bn = dot(bn, bn) > 1e-12 ? normalize(bn) : vec3(0.0, 0.0, 1.0);
+		if(dot(bn, u_camera - v_world_position) < 0.0) bn = -bn;
 		float glow = 0.0;
+		vec3 lit = vec3(0.0);
 		for(int i = 0; i < 8; i++)
 		{
 			if(float(i) >= u_beam_info.x) break;
-			vec3 a = u_beam_a[i].xyz, ab = u_beam_b[i].xyz - a;
-			float h = clamp(dot(v_world_position - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
-			vec3 to = a + ab * h - v_world_position;
-			float d = length(to);
-			if(d >= u_beam_info.z) continue;
-			float falloff = exp(-d * d / (2.0 * u_beam_info.y * u_beam_info.y)) * (1.0 - smoothstep(u_beam_info.z * 0.6, u_beam_info.z, d));
-			glow += falloff * (d > 1e-4 ? 0.35 + 0.65 * abs(dot(bn, to / d)) : 1.0);
+			bool point = u_beam_b[i].w < 0.0;
+			vec3 to = u_beam_a[i].xyz - v_world_position;
+			if(!point)
+			{
+				vec3 ab = u_beam_b[i].xyz - u_beam_a[i].xyz;
+				to += ab * clamp(-dot(to, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+			}
+			float radius = u_beam_a[i].w, reach = abs(u_beam_b[i].w), d2 = dot(to, to);
+			if(d2 >= reach * reach) continue;
+			float d = sqrt(d2);
+			float facing = d > 1e-4 ? dot(bn, to / d) : 1.0;
+			float falloff = exp(-d2 / (2.0 * radius * radius)) * (1.0 - smoothstep(reach * 0.6, reach, d));
+			falloff *= point ? smoothstep(-0.5, 0.8, facing) : 0.35 + 0.65 * abs(facing);
+			glow += falloff;
+			lit += falloff * (point ? u_beam_b[i].xyz : u_beam_color.rgb * u_beam_info.w);
 		}
-		color += (texel.rgb + 0.04) * u_beam_color.rgb * u_beam_info.w * min(glow, 1.0);
+		// Many at one spot don't add up past one full light.
+		color += (texel.rgb + 0.04) * lit / max(glow, 1.0);
 	}
 	if(u_sky_haze > 0.0)
 	{

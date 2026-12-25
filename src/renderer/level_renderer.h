@@ -5,6 +5,8 @@
 
 #include <openrayman/cnt_archive.h>
 #include <openrayman/geometry.h>
+#include <openrayman/game/lum_lights.h>
+#include <openrayman/game/shot_lights.h>
 #include <openrayman/light.h>
 
 #include <glm/glm.hpp>
@@ -162,6 +164,10 @@ namespace openrayman
 		void set_layered_backdrops(const std::string& level, bool enabled);
 		// Laser beams this frame (their two ends), lit as line lights when Visual improvements are on.
 		void set_beam_lights(std::vector<std::pair<glm::vec3, glm::vec3>> beams) { m_beams = std::move(beams); }
+		// Rayman's shots this frame as point lights, strongest first (game/shot_lights.h).
+		void set_shot_lights(std::vector<game::shot_light> lights) { m_shot_lights = std::move(lights); }
+		// The Lums drawn this frame and the game's time; draw lights the ones near its eye (game/lum_lights.h).
+		void set_lums(std::vector<game::lum_lights::lum> lums, double seconds) { m_lums = std::move(lums); m_lums_time = seconds; }
 		// The pirates' lanterns' body centres, when their glow is on (Visual improvements); else none.
 		std::span<const glm::vec3> lanterns() const { return m_lanterns_glow ? std::span<const glm::vec3>(m_lanterns) : std::span<const glm::vec3>(); }
 
@@ -279,6 +285,10 @@ namespace openrayman
 		bool m_loose_keys = false; // near-black key backgrounds keyed (set_loose_color_keys)
 		bool m_layered_backdrops = false; // the marsh forest backdrops in depth layers (set_layered_backdrops)
 		std::vector<std::pair<glm::vec3, glm::vec3>> m_beams; // set_beam_lights
+		std::vector<game::shot_light> m_shot_lights; // set_shot_lights
+		std::vector<game::lum_lights::lum> m_lums; // set_lums
+		double m_lums_time = 0;
+		mutable game::lum_lights m_lum_lights; // which of them are lit, fading
 		bool m_soft_beams = false; // the tower lasers' floor glow fades at its ends and sides (OPENRAYMAN_SOFT_BEAMS=0 off)
 		bool m_lanterns_glow = false; // the pirates' lanterns' holes glow and they get a halo (OPENRAYMAN_LANTERNS=0 off)
 		std::vector<glm::vec3> m_lanterns; // each lantern's body centre, measured at load

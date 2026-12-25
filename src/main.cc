@@ -31,6 +31,8 @@
 #include <openrayman/game/options.h>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/cutscene_skip.h>
+#include <openrayman/game/lum_lights.h>
+#include <openrayman/game/shot_lights.h>
 #include <openrayman/game/skip_fade.h>
 #include <openrayman/game/level_fade.h>
 #include <openrayman/game/startup_splash.h>
@@ -515,6 +517,14 @@ namespace
 		decltype(generated_look::lists) scene_object_lists;
 		std::vector<std::uint32_t> selected_object_lists;
 		std::vector<std::optional<std::size_t>> generated_entry; // per pool slot
+		game::shot_lights shot_lights; // the lights of Rayman's shots (Visual improvements)
+		struct mesh_glow // which light a mesh of `actors` gives, a shot's or a Lum's, by its sprite's picture
+		{
+			std::optional<game::shot_kind> shot;
+			std::optional<std::array<float, 3>> lum;
+			float half_size = 0;
+		};
+		std::vector<mesh_glow> mesh_glows;
 		std::vector<std::pair<std::size_t, std::uint32_t>> scripted_scenery; // place in the level's geometry, super object
 		bool scripts = true;
 		double script_clock = 0;                 // seconds not yet run as ticks
@@ -2591,6 +2601,38 @@ namespace
 		struct floating_flame { std::string_view level; std::size_t node; float gap; };
 		constexpr floating_flame floating_flames[] = { {"Bast_20", 22, 0.6f}, {"Bast_20", 23, 0.51f} };
 		std::vector<std::pair<glm::vec3, glm::vec3>> beams; // the tower lasers' beams this frame (line lights)
+		// Visual improvements: Rayman's shots and the Lums light what is near them; which light, by the
+		// picture they show.
+		const bool light_shots = a.options.visual_improvements && a.vm && a.scripts && !env_off("OPENRAYMAN_SHOT_LIGHTS");
+		const bool light_lums = a.options.visual_improvements && a.vm && a.scripts && !env_off("OPENRAYMAN_LUM_LIGHTS");
+		std::vector<game::shot_lights::shot> shots;
+		std::vector<game::lum_lights::lum> lums;
+		for(std::size_t m = a.mesh_glows.size(); m < a.actors.meshes.size(); m++)
+		{
+			app::mesh_glow glow;
+			for(const auto& sprite : a.actors.meshes[m].sprites)
+				if(sprite.material && sprite.material->texture)
+				{
+					const std::string& name = sprite.material->texture->name;
+					if(!glow.shot) glow.shot = game::shot_kind_of(name);
+					if(!glow.lum && (glow.lum = game::lum_glow_of(name))) glow.half_size = sprite.half_size[0];
+				}
+			a.mesh_glows.push_back(glow);
+		}
+		auto add_light = [&](std::size_t i, const posed_part& part, std::size_t place) {
+			const app::mesh_glow& glow = a.mesh_glows[part.mesh];
+			if(!glow.shot && !glow.lum) return;
+			const std::uint32_t so = a.super_object_at[i];
+			const float scale = part.alpha * part.world.uniform_scale();
+			if(glow.lum && light_lums && !a.vm->screen_objects().contains(so) && scale * glow.half_size > 0.3f)
+				lums.push_back({ std::uint64_t(so) << 16 | place, *glow.lum, part.world.apply({0, 0, 0}), scale * glow.half_size });
+			if(!glow.shot || !light_shots) return;
+			const auto& slots = a.vm->generated().slots();
+			const auto slot = std::ranges::find(slots, so, &game::generated_actors::slot::super_object);
+			if(slot != slots.end() && slot->creator == a.vm->main_actor())
+				shots.push_back({ so, slot->generation, *glow.shot, part.world.apply({0, 0, 0}), scale / 0.859f, // its size in flight
+					a.vm->get_variable(so, 5).as_int() >= 3 });
+		};
 		auto flame_gap = [&](std::size_t node) {
 			if(!a.game || !a.options.visual_improvements) return 0.0f;
 			for(const auto& f : floating_flames)
@@ -2794,6 +2836,16 @@ namespace
 					const auto from = parts[q].world.apply({0, 0, 0}), to = parts[q].world.apply({0.92f, 0, 0});
 					beams.emplace_back(glm::vec3(from[0], from[1], from[2]), glm::vec3(to[0], to[1], to[2]));
 				}
+			if((light_shots || light_lums) && i < a.super_object_at.size())
+			{
+				const std::size_t first_lum = lums.size();
+				for(std::size_t q = first_part; q < parts.size(); q++)
+					add_light(i, parts[q], q - first_part);
+				// A yellow Lum has a small blue glow in its middle: only the large halo counts.
+				float largest = 0;
+				for(std::size_t k = first_lum; k < lums.size(); k++) largest = std::max(largest, lums[k].size);
+				lums.erase(std::remove_if(lums.begin() + std::ptrdiff_t(first_lum), lums.end(), [&](const auto& l) { return l.size < largest * 0.8f; }), lums.end());
+			}
 			// 0x41EE90's distance fade (card 245): the actor fades out towards its own far limit.
 			if(a.vm && a.scripts && !a.options.visual_improvements && i < a.super_object_at.size())
 				if(const auto found = a.vm->distance_alpha.find(a.super_object_at[i]); found != a.vm->distance_alpha.end())
@@ -2829,6 +2881,9 @@ namespace
 				cage_bolt = cage_bolt_drawn{drawn_actor_world(a, i, smooth_alpha), sector, parts[first_part]};
 		}
 		a.level->set_beam_lights(std::move(beams));
+		if(!light_shots) a.shot_lights.clear();
+		a.level->set_shot_lights(light_shots ? a.shot_lights.update(shots, a.animation_time) : std::vector<game::shot_light>());
+		a.level->set_lums(std::move(lums), a.animation_time);
 		if(a.vm && a.scripts)
 			draw_lamp_glow(a, parts, screen_parts, part_colour_set, part_no_lights, part_sector);
 		if(cage_bolt)
@@ -3177,6 +3232,8 @@ namespace
 			level_brains brains = read_brains(files.memory, tree);
 			a.generated_looks.clear();
 			a.generated_entry.clear();
+			a.shot_lights.clear();
+			a.mesh_glows.clear();
 			{
 				std::vector<memory_location> models;
 				auto find_models = [&](const script& sc) {

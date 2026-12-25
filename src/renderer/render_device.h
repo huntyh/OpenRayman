@@ -93,7 +93,9 @@ namespace openrayman
 		// A second fall's foot for the same radial mapping (Learn_60's two tar falls): enabled, x, y.
 		virtual void set_level_falls_second(const glm::vec4& value) const = 0;
 		// Ours: colour, fog (near, far, cover near/far), box low corner + fade margin, high corner + enabled.
-		// Ours: up to 8 laser beams as line lights: count/radius/reach/strength, colour, each beam's two ends.
+		// Ours: up to 8 lights, laser beams and Rayman's shots. info: count, -, -, the beams' strength; color: the
+		// beams'. A beam runs from a to b; a shot is at a, its colour in b. a.w: falloff radius, b.w: reach,
+		// negative for a shot.
 		virtual void set_level_beams(const glm::vec4& info, const glm::vec4& color, const std::array<glm::vec4, 8>& a, const std::array<glm::vec4, 8>& b) const = 0;
 		virtual void set_level_mist(const glm::vec4& color, const glm::vec4& fog, const glm::vec4& low, const glm::vec4& high) const = 0;
 		virtual void set_level_fog(const glm::vec4& value) const = 0;

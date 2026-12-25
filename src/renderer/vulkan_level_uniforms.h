@@ -66,8 +66,8 @@ namespace openrayman
 		alignas(16) glm::vec4 mist{};     // near, far, cover at near and at far, as fog
 		alignas(16) glm::vec4 mist_min{}; // the box's low corner, fade margin
 		alignas(16) glm::vec4 mist_max{}; // its high corner, enabled
-		// Ours: laser beams as line lights (docs/IMPROVEMENTS.md).
-		alignas(16) glm::vec4 beam_info{};  // count, falloff radius, reach, strength
+		// Ours: laser beams and Rayman's shots as lights (docs/IMPROVEMENTS.md); see render_device.h.
+		alignas(16) glm::vec4 beam_info{};
 		alignas(16) glm::vec4 beam_color{};
 		alignas(16) std::array<glm::vec4, 8> beam_a{};
 		alignas(16) std::array<glm::vec4, 8> beam_b{};
