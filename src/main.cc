@@ -1654,6 +1654,7 @@ namespace
 		if(w <= 0 || h <= 0 || glm::length(back) < 1e-4f || glm::length(top) < 1e-4f)
 			return;
 		glm::mat4 projection = glm::perspective(0.9f, float(w) / float(h), 0.1f, 2000.0f);
+		a.vm->seen_from = { eye.x, eye.y, eye.z }; // Lums wake with the first look at their room
 		const glm::vec3 forward = glm::normalize(back);
 		update_visibility(a, projection * glm::lookAt(eye, eye + forward, glm::normalize(top)));
 		if(a.playing && a.cutscene_skip.running())
@@ -4215,6 +4216,7 @@ namespace
 				// it from ee1a41b to here, so actors that think only in view (the Jail_20 chute Lums)
 				// stayed asleep in their placeholder look.
 				game::profiler::scope timed(game::profiler::zone::visibility);
+				a.vm->seen_from = { tick_eye.x, tick_eye.y, tick_eye.z };
 				update_visibility(a, projection * glm::lookAt(tick_eye, tick_eye + tick_forward, tick_up));
 			}
 			// A failed save (slot write, autosave choice) is kept in the session; say it once in the

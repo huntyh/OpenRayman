@@ -382,6 +382,11 @@ namespace openrayman::game
 					for(std::uint32_t n = 0; entry && n < count; ++n, entry = m.u32(entry + 4))
 						if(auto i = index_of(m.u32(entry))) list->push_back(*i);
 				}
+				// The rooms drawn with this one (0x44B2E0): a byte at +2 of the entry (2: not drawn), the
+				// sector at +4, the next entry at +8, as libopenrayman's lights read them.
+				auto drawn = m.u32(d + 0x24);
+				for(int guard = 0; drawn && guard < 256 && m.contains(drawn, 0xC); ++guard, drawn = m.u32(drawn + 8))
+					if(auto i = index_of(m.u32(drawn + 4)); i && m.u8(drawn + 2) != 2) s.drawn_with.push_back(*i);
 				m_activation_sectors.sectors.push_back(std::move(s));
 				// The saved actor list preserves wake order, including moving actors at its head.
 				auto entry = m.u32(d), count = m.u32(d + 8);
@@ -458,6 +463,7 @@ namespace openrayman::game
 			// world, unless standard mask 0x10/0x40 exempts it from spatial sleeping.
 			for(auto self : changed)
 				sleep_outside_wake_region(self);
+			wake_seen_lums();
 			return;
 		}
 		const bool first = run_order_sector == 0xFFFFFFFF;
@@ -482,7 +488,7 @@ namespace openrayman::game
 					for(auto self : m_sector_members[so])
 					{
 						auto s = standard_of(self);
-						if(!s) continue;
+						if(!s || m_seen_lums.contains(self)) continue; // awake already, in view: carry on
 						auto flags = m.u8(s + 0x29);
 						auto type = m.u32(s + 0x14);
 						if((flags & 0x10) || ((flags & 1) ? type > 1 : m.u32(s + 0x10) != 0)) continue;
@@ -527,15 +533,78 @@ namespace openrayman::game
 		for(auto self : m_screen.order) wake(self, first);
 		for(auto self : actors)
 			if(auto s = standard_of(self); s && std::ranges::find(run_order, self) == run_order.end())
+			{
 				m.write<std::uint8_t>(s + 0x29, m.u8(s + 0x29) & ~4);
 				rearm_animation_events(m, actor_of(self));
 			}
 		for(auto self : m_generated.alive())
 			if(auto s = standard_of(self); s && std::ranges::find(run_order, self) == run_order.end())
+			{
 				m.write<std::uint8_t>(s + 0x29, m.u8(s + 0x29) & ~4);
 				rearm_animation_events(m, actor_of(self));
 			}
 		m_wake_sectors = std::move(wake_sectors);
+		wake_seen_lums();
+	}
+
+	bool interpreter::is_plain_lum(std::uint32_t self) const
+	{
+		// By its script and its family: six behaviours, no reflexes and eleven variables, in the Fix
+		// family whose first state plays animation 276. All levels' Lums that fly about share it; the
+		// ones scripts hand out (timed, caged, along a chute) have others.
+		const auto& m = m_memory;
+		auto word = [&](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+		const std::uint32_t actor = actor_of(self), data = word(actor), family = word(data ? data + 0x14 : 0);
+		const std::uint32_t state = word(family ? family + 0x10 : 0), animation = word(state ? state + 4 : 0);
+		if(!animation || !m.contains(animation + 0x18, 2) || m.read<std::uint16_t>(animation + 0x18) != 276) return false;
+		const std::uint32_t model = word(word(word(actor + 0x0C)));
+		if(!model || !m.contains(model, 0x10)) return false;
+		const std::uint32_t behaviours = m.u32(model), reflexes = m.u32(model + 4), variables = m.u32(model + 8);
+		return behaviours && m.contains(behaviours, 5) && m.u8(behaviours + 4) == 6 &&
+			(!reflexes || (m.contains(reflexes, 5) && m.u8(reflexes + 4) == 0)) &&
+			variables && m.contains(variables + declaration_count, 1) && m.u8(variables + declaration_count) == 11;
+	}
+
+	void interpreter::wake_seen_lums()
+	{
+		if(!seen_from || !run_far || m_sectors.empty())
+		{
+			m_seen_lums.clear();
+			return;
+		}
+		auto& m = m_memory;
+		m_seen_sector = m_activation_sectors.follow(m_seen_sector, *seen_from);
+		std::set<std::uint32_t> seen;
+		auto look = [&](std::size_t sector) {
+			for(auto self : m_sector_members[m_sectors[sector]])
+				if(is_plain_lum(self)) seen.insert(self);
+		};
+		if(m_seen_sector)
+		{
+			look(*m_seen_sector);
+			for(auto other : m_activation_sectors.sectors[*m_seen_sector].drawn_with) look(other);
+		}
+		for(auto self : m_seen_lums)
+			if(!seen.contains(self)) sleep_outside_wake_region(self);
+		std::erase_if(seen, [&](std::uint32_t self) {
+			const auto actor = actor_of(self), standard = actor ? m.u32(actor + 4) : 0;
+			const auto flags = standard ? m.u8(standard + 0x29) : std::uint8_t(0);
+			if(!(flags & 2) || (flags & 1)) return true; // collected, or not there yet
+			if(std::ranges::find(run_order, self) != run_order.end()) return false;
+			// As on entering its region (update_activation), unless it was awake until now.
+			if(!m_seen_lums.contains(self))
+			{
+				reset_actor(self);
+				reset_dynamics(m, actor);
+				reinstall_state_mechanics(m, actor);
+			}
+			if(m.u8(standard + 0x28)) run_order.insert(run_order.begin(), self);
+			else run_order.push_back(self);
+			m.write<std::uint8_t>(standard + 0x29, m.u8(standard + 0x29) | 4);
+			m.write<std::uint32_t>(standard + 0x24, m.u32(standard + 0x24) | 0x800);
+			return false;
+		});
+		m_seen_lums = std::move(seen);
 	}
 
 	std::uint32_t interpreter::sector_at(const std::array<float, 3>& position) const

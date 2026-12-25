@@ -142,6 +142,13 @@ namespace openrayman::game
 		std::size_t run_order_source = 0;
 		// Sector wake pass (0x40B7B0), before the actor passes.
 		void update_activation(std::span<const std::uint32_t> actors);
+		// Ours, with Visual improvements: where the picture is seen from. The game draws a room as soon
+		// as the camera can see it, but only wakes its actors once Rayman's own room is linked to it,
+		// so the Lums of the next cave popped into a room already in view (Water_10; user, 2026-12-25).
+		// Ordinary Lums (is_plain_lum) wake with the first look at their room and stay as long as it is
+		// in view. Only they do: other actors take waking as their cue to act.
+		std::optional<vec3> seen_from;
+		bool is_plain_lum(std::uint32_t self) const;
 		bool follows_sector_after_update(std::uint32_t self) const;
 		void update_moved_actor_sector(std::uint32_t self);
 		bool active(std::uint32_t super_object, bool player = false) const;
@@ -726,6 +733,9 @@ namespace openrayman::game
 		bool follow_actor_sector(std::uint32_t self, const vec3& point, bool use_world_fallback);
 		void sleep_outside_wake_region(std::uint32_t self);
 		std::vector<std::uint32_t> m_wake_sectors;
+		void wake_seen_lums();
+		std::optional<std::size_t> m_seen_sector;                 // the camera's, followed like the renderer's
+		std::set<std::uint32_t> m_seen_lums;                      // awake in view, last time
 		std::set<std::uint32_t> m_removed;
 		std::map<std::uint32_t, affine> m_start_placements; // where each actor first thought
 		generated_actors m_generated;
