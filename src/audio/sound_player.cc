@@ -57,6 +57,25 @@ namespace openrayman
 		return nullptr;
 	}
 
+	std::optional<float> sound_player::audible_seconds(std::uint32_t id)
+	{
+		if(auto found = m_audible.find(id); found != m_audible.end())
+			return found->second;
+		// Like request(): m_banks belongs to the game thread, and nothing here touches the voices.
+		auto& result = m_audible[id];
+		const auto key = bnm_id::of(id);
+		const auto* from = bank(key.bank);
+		const auto* event = from ? from->event(key.index) : nullptr;
+		if(event && event->type == bnm_event_type::play)
+		{
+			const auto target = bnm_id::of(event->target);
+			const auto* holder = bank(target.bank);
+			if(const auto* resource = holder ? holder->resource(target.index) : nullptr)
+				result = holder->audible_seconds(*resource);
+		}
+		return result;
+	}
+
 	void sound_player::request(std::uint32_t id, std::uint32_t source, float gain, float pan, std::int32_t selector, bool once)
 	{
 		// Load the bank before taking the lock the audio callback shares: reading and parsing a bank

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -136,6 +137,11 @@ namespace openrayman
 		// sample region (or the MPEG/ADPCM region its sub-format names). Empty for external
 		// resources, which have no payload here, and for everything that isn't a sample.
 		std::span<const std::byte> sample(const bnm_resource& resource) const;
+
+		// How long a sample is really heard, in seconds at its own rate: until it stays below 15% of its
+		// loudest moment (50 ms windows). Many end in a faint or silent tail. Nothing for a loop
+		// (+0x30), or when the payload isn't 16-bit PCM in this bank.
+		std::optional<float> audible_seconds(const bnm_resource& resource) const;
 
 		// True for a sample whose data is a loose .apm file in the sound directory rather than a
 		// payload in the bank.

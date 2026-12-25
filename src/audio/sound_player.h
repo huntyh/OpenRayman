@@ -35,6 +35,9 @@ namespace openrayman
 		// cutting off every other effect (user's F10, 2026-12-01). Footsteps (0.4 s apart) still overlap.
 		void request(std::uint32_t id, std::uint32_t source, float gain, float pan, std::int32_t selector = -1, bool once = false);
 		void place(std::uint32_t source, float gain, float pan);
+		// How long the sample this event plays is really heard (bnm_bank::audible_seconds), so a rumble
+		// ends with it. Nothing for a loop, a set of samples or an event that plays nothing.
+		std::optional<float> audible_seconds(std::uint32_t id);
 		void stop_all();
 		void stop_effects();
 		void stop_source(std::uint32_t source, bool all_voices = false);
@@ -117,6 +120,7 @@ namespace openrayman
 		const game_data& m_game;
 		SDL_AudioStream* m_stream = nullptr;
 		std::map<std::uint32_t, bnm_bank> m_banks;
+		std::map<std::uint32_t, std::optional<float>> m_audible; // event -> audible_seconds, measured once
 		std::mutex m_mutex;
 		float m_music_gain = 1, m_effects_gain = 1;
 		std::map<std::uint32_t, std::int32_t> m_source_factors;

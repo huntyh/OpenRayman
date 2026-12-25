@@ -36,7 +36,7 @@ namespace openrayman::game
 	// a constant rumble drains pad batteries).
 	inline constexpr int slide_pulse_ticks = 30;
 
-	struct rumble_event { rumble_moment moment; float intensity = 1.0f; };
+	struct rumble_event { rumble_moment moment; float intensity = 1.0f; std::uint32_t longest = 0; }; // longest: ms, 0 no limit
 
 	// While he swings from a purple Lum, a soft pulse each time he passes the bottom of the arc (his
 	// height stops falling and starts rising), stronger the faster he goes there (user, 2026-12-04:
@@ -59,6 +59,13 @@ namespace openrayman::game
 	struct rumble_swell { std::uint32_t stop; int ticks; float from, to; };
 	std::optional<rumble_swell> cutscene_swell(std::string_view level, int node, std::uint32_t sound_event);
 	float swell_intensity(const rumble_swell& swell, int elapsed); // 0 once it is over
+
+	// A rumble that goes with a sound ends when the sound can no longer be heard: many samples end in a
+	// silent tail (user, 2026-12-25). heard: bnm_bank::audible_seconds; nothing (a loop) changes nothing.
+	// A growing swell still reaches its full strength, and a pulse stays long enough to feel.
+	inline constexpr std::uint32_t shortest_pulse = 150; // ms
+	rumble_swell within_sound(rumble_swell swell, std::optional<float> heard);
+	rumble_event within_sound(rumble_event event, std::optional<float> heard);
 
 	// A sound that is a row of knocks: when each comes, in ticks from its start (user, 2026-12-25: clicks
 	// as Polokus sets the mask in place). Empty for any other sound.

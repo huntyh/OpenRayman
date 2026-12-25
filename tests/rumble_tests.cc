@@ -282,6 +282,16 @@ TEST_CASE("A cutscene's growing rumble: the pillar's energy and Polokus (user, 2
 	CHECK_FALSE(cutscene_swell("Bast_22", 33, 0x01480001)); // Ly's gift keeps its own hum
 	CHECK(cutscene_swell("poloc_10", 7, 0x00910008));
 	CHECK(cutscene_swell("Poloc_30", 12, 0x014B0001));
+	// Rayman vanishing and appearing (user, 2026-12-25): a knock, then a rumble that dies away before
+	// the pillar slides shut (231 ticks later).
+	for(const char* level : { "Water_20", "Poloc_10" })
+	{
+		CHECK(cutscene_rumble(level, 27, 0x014F0000)->moment == rumble_moment::thud);
+		const auto shimmer = cutscene_swell(level, 27, 0x014C0000);
+		REQUIRE(shimmer);
+		CHECK(swell_intensity(*shimmer, 0) > swell_intensity(*shimmer, 100));
+		CHECK(shimmer->ticks < 231);
+	}
 	// The weakest is still felt at the default strength (50%), and a flash or an impact wins over it.
 	CHECK(scaled_rumble(rumble_moment::swell, 10, swell_intensity(*gathering, 509)).low > 25000);
 	CHECK(rumble_priority(rumble_moment::swell) < rumble_priority(rumble_moment::imbue));
@@ -297,4 +307,18 @@ TEST_CASE("Polokus winds the mask into place with a row of clicks (user, 2026-12
 	CHECK(cutscene_clicks("Poloc_40", 0x00910000).size() == 8);
 	CHECK(cutscene_clicks("Poloc_10", 0x00910007).empty()); // another of his sounds
 	CHECK(cutscene_clicks("Water_20", 0x00910000).empty());
+}
+
+TEST_CASE("a rumble ends when its sound can no longer be heard")
+{
+	const rumble_swell mask{ 0, 180, 0.25f, 0.5f };
+	const auto fitted = within_sound(mask, 2.4f);
+	CHECK(fitted.ticks == 144);
+	CHECK(swell_intensity(fitted, 143) > 0.49f); // it still grows to its full strength
+	CHECK(swell_intensity(fitted, 144) == 0);
+	CHECK(within_sound(mask, std::nullopt).ticks == 180); // a loop: until its own stop
+	CHECK(within_sound(mask, 9.0f).ticks == 180); // never longer
+	CHECK(within_sound(rumble_event{ rumble_moment::imbue }, 0.9f).longest == 900);
+	CHECK(within_sound(rumble_event{ rumble_moment::imbue }, 0.02f).longest == shortest_pulse);
+	CHECK(within_sound(rumble_event{ rumble_moment::imbue }, std::nullopt).longest == 0);
 }

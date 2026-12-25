@@ -675,6 +675,7 @@ namespace
 		const int priority = game::rumble_priority(event.moment);
 		if(now < a.rumble_until && priority < a.rumble_priority) return;
 		auto effect = game::scaled_rumble(event.moment, a.options.rumble_strength, event.intensity);
+		if(event.longest) effect.milliseconds = std::min(effect.milliseconds, event.longest);
 		// SDL sends a pad only a changed strength (an unchanged one every 2 s), and some pads stop on
 		// their own before that: the ride's drone fell silent after a while (user, 2026-12-24). One
 		// step up or down, too little to feel, sends every renewal.
@@ -1988,16 +1989,20 @@ namespace
 									a.clicks.push_back(a.tick + after);
 							std::ranges::sort(a.clicks);
 							if(a.swell && a.swell->stop == request.event)
+							{
+								// Its last pulse too, or it would hum on for up to 0.4 s after the sound.
+								if(a.rumble_priority == game::rumble_priority(game::rumble_moment::swell)) stop_rumble(a);
 								a.swell.reset();
+							}
 							if(node != a.super_object_at.end())
 								if(auto grows = game::cutscene_swell(a.game->game_dsb().levels[a.level_index], int(node - a.super_object_at.begin()), request.event))
 								{
-									a.swell = grows;
+									a.swell = game::within_sound(*grows, a.sounds->audible_seconds(request.event));
 									a.swell_tick = a.tick;
 								}
 							if(node != a.super_object_at.end())
 								if(auto event = game::cutscene_rumble(a.game->game_dsb().levels[a.level_index], int(node - a.super_object_at.begin()), request.event))
-									play_rumble(a, *event);
+									play_rumble(a, game::within_sound(*event, a.sounds->audible_seconds(request.event)));
 							// Sounds that rumble wherever they play (the mushroom bounce, explosions), fading with
 							// the source's distance from Rayman.
 							float from_rayman = -1.0f;
@@ -2007,7 +2012,7 @@ namespace
 								from_rayman = glm::length(glm::vec3(source->m[0][3], source->m[1][3], source->m[2][3]) -
 									glm::vec3(rayman->m[0][3], rayman->m[1][3], rayman->m[2][3]));
 							if(auto event = game::sound_rumble(request.event, gain, from_rayman))
-								play_rumble(a, *event);
+								play_rumble(a, game::within_sound(*event, a.sounds->audible_seconds(request.event)));
 						}
 					}
 					else

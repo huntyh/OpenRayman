@@ -62,7 +62,9 @@ namespace openrayman::game
 			// and the one that takes Rayman away with the mask (flashcut.wav). The build-up is a swell.
 			cue{"Water_20", 27, 0x01510000, rumble_moment::imbue},
 			cue{"Water_20", 27, 0x014D0000, rumble_moment::thud},
-			// Polokus takes the mask: Rayman goes into the spiral he opened (debloop2.wav).
+			// Rayman vanishes or appears in a puff of light (debloop2.wav, then debloop3.wav, a swell):
+			// at Water_20's end before the pillar slides shut, and as he comes to and leaves Polokus.
+			cue{"Water_20", any_node, 0x014F0000, rumble_moment::thud},
 			cue{"Poloc_10", any_node, 0x014F0000, rumble_moment::thud},
 			cue{"Poloc_20", any_node, 0x014F0000, rumble_moment::thud},
 			cue{"Poloc_30", any_node, 0x014F0000, rumble_moment::thud},
@@ -79,6 +81,12 @@ namespace openrayman::game
 			swell_cue{"Water_20", 27, 0x00720000, {0x00730000, 119, 0.4f, 0.4f}},
 			swell_cue{"Water_20", 27, 0x00E20004, {0x003E0000, 200, 0.2f, 0.4f}},
 			swell_cue{"Water_20", 27, 0x00E20002, {0x00E20003, 180, 0.25f, 0.5f}},
+			// The puff's long shimmer, dying away (debloop3.wav, 3.3 s, faint after 2.5).
+			swell_cue{"Water_20", any_node, 0x014C0000, {0, 160, 0.6f, 0.15f}},
+			swell_cue{"Poloc_10", any_node, 0x014C0000, {0, 160, 0.6f, 0.15f}},
+			swell_cue{"Poloc_20", any_node, 0x014C0000, {0, 160, 0.6f, 0.15f}},
+			swell_cue{"Poloc_30", any_node, 0x014C0000, {0, 160, 0.6f, 0.15f}},
+			swell_cue{"Poloc_40", any_node, 0x014C0000, {0, 160, 0.6f, 0.15f}},
 			// Polokus: his magic lights up (lighpol4.wav), then the spiral opens (spirale2.wav).
 			swell_cue{"Poloc_10", any_node, 0x00910008, {0, 205, 0.2f, 0.8f}},
 			swell_cue{"Poloc_20", any_node, 0x00910008, {0, 205, 0.2f, 0.8f}},
@@ -156,6 +164,18 @@ namespace openrayman::game
 	{
 		if(elapsed < 0 || elapsed >= swell.ticks) return 0;
 		return swell.from + (swell.to - swell.from) * float(elapsed) / float(swell.ticks);
+	}
+
+	rumble_swell within_sound(rumble_swell swell, std::optional<float> heard)
+	{
+		if(heard) swell.ticks = std::min(swell.ticks, std::max(int(std::lround(*heard * 60.0f)), 1));
+		return swell;
+	}
+
+	rumble_event within_sound(rumble_event event, std::optional<float> heard)
+	{
+		if(heard) event.longest = std::max(std::uint32_t(std::lround(*heard * 1000.0f)), shortest_pulse);
+		return event;
 	}
 
 	std::optional<rumble_event> sound_rumble(std::uint32_t sound_event, float gain, float distance)

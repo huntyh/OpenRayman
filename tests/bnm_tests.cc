@@ -213,6 +213,64 @@ TEST_CASE("BNM: embedded samples come from the PCM region, external ones have no
 	CHECK(second.pcm().empty());
 }
 
+TEST_CASE("BNM: how long a sample is heard leaves out its silent tail")
+{
+	bank_builder builder;
+	builder.event(0x30000, 1, 0);
+	// A second at 1000 Hz: loud for 400 ms, then a tail at 5%.
+	std::vector<std::uint8_t> data;
+	for(int i = 0; i < 1000; i++)
+	{
+		const auto value = std::uint16_t(std::int16_t((i % 2 ? 1 : -1) * (i < 400 ? 10000 : 500)));
+		data.push_back(std::uint8_t(value & 0xFF));
+		data.push_back(std::uint8_t(value >> 8));
+	}
+	bank_builder::resource_spec spec;
+	spec.size = spec.size_again = 2000;
+	spec.rate = 1000;
+	const auto once = builder.resource(spec);
+	builder.resources[once][4] = builder.sample(data);
+	spec.flag30 = 1;
+	spec.offset = builder.resources[once][4];
+	const auto loop = builder.resource(spec);
+	bnm_bank bank(builder.build());
+	const auto heard = bank.audible_seconds(bank.resources()[once]);
+	REQUIRE(heard);
+	CHECK(*heard == doctest::Approx(0.4f));
+	CHECK_FALSE(bank.audible_seconds(bank.resources()[loop]));
+}
+
+TEST_CASE("real data: the cutscene sounds' silent tails")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto sound = find_case_insensitive(*dir, "Data/World/Sound");
+	if(!sound) sound = find_case_insensitive(*dir, "World/Sound");
+	REQUIRE(sound);
+	auto heard = [&](std::uint32_t bank, const char* name) -> std::optional<float> {
+		auto path = find_case_insensitive(*sound, std::format("Bnk_{}.bnm", bank));
+		REQUIRE(path);
+		const auto b = bnm_bank::load(*path);
+		auto found = std::ranges::find_if(b.resources(), [&](const bnm_resource& r) { return r.name == name; });
+		REQUIRE(found != b.resources().end());
+		return b.audible_seconds(*found);
+	};
+	struct tail { std::uint32_t bank; const char* name; float seconds; };
+	for(const tail& t : { tail{ 226, "elevmask.wav", 2.30f }, // the mask's rise: 3.6 s long (user, 2026-12-25)
+		tail{ 398, "flashpo4.wav", 0.95f }, tail{ 327, "loomly3.wav", 0.30f }, tail{ 332, "debloop3.wav", 3.30f }, tail{ 330, "loomglo2.wav", 2.15f } })
+	{
+		CAPTURE(t.name);
+		const auto seconds = heard(t.bank, t.name);
+		REQUIRE(seconds);
+		CHECK(*seconds == doctest::Approx(t.seconds).epsilon(0.02));
+	}
+	// The hums that loop until their scene stops them have no end of their own.
+	for(const auto& [bank, name] : { std::pair{ 328u, "grosloom.wav" }, { 64u, "FoudreXL.wav" }, { 226u, "lumiere.wav" }, { 331u, "spirale2.wav" }, { 330u, "loomsglo.wav" } })
+	{
+		CAPTURE(name);
+		CHECK_FALSE(heard(bank, name));
+	}
+}
+
 TEST_CASE("BNM: group and theme entries")
 {
 	bank_builder builder;

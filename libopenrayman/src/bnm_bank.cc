@@ -214,6 +214,36 @@ namespace openrayman
 		return area(r[region_pcm], r[region_adpcm]);
 	}
 
+	std::optional<float> bnm_bank::audible_seconds(const bnm_resource& resource) const
+	{
+		if(resource.type != bnm_resource_type::sample || resource.flag30 != 0 || is_external(resource) ||
+			resource.data_format != bnm_data_format::pcm || resource.bits() != 16 || !resource.channels() || !resource.rate)
+			return std::nullopt;
+		const auto bytes = sample(resource);
+		const std::size_t values = bytes.size() / 2, per_second = std::size_t(resource.rate) * resource.channels();
+		const std::size_t window = std::max<std::size_t>(per_second / 20, 1);
+		std::vector<double> power;
+		for(std::size_t begin = 0; begin < values; begin += window)
+		{
+			const std::size_t end = std::min(begin + window, values);
+			double sum = 0;
+			for(std::size_t i = begin; i < end; i++)
+			{
+				const auto value = std::int16_t(std::to_integer<unsigned>(bytes[2 * i]) | (std::to_integer<unsigned>(bytes[2 * i + 1]) << 8));
+				sum += double(value) * value;
+			}
+			power.push_back(sum / double(end - begin));
+		}
+		if(power.empty())
+			return std::nullopt;
+		constexpr double faint = 0.15 * 0.15;
+		const double limit = *std::ranges::max_element(power) * faint;
+		std::size_t heard = power.size();
+		while(heard && power[heard - 1] <= limit)
+			heard--;
+		return float(double(std::min(heard * window, values)) / double(per_second));
+	}
+
 	bool bnm_bank::is_external(const bnm_resource& resource)
 	{
 		return resource.type == bnm_resource_type::sample && resource.data_format == bnm_data_format::apm;
