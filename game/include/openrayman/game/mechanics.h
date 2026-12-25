@@ -119,6 +119,11 @@ namespace openrayman::game
 		std::optional<segment_hit> sphere_touch(const std::array<float, 3>& centre, float radius, std::uint16_t flags,
 			const std::function<bool(const segment_hit&)>& accept = {}, bool no_contact_too = false) const;
 
+		// The nearest marked surface (collide flags 0x8000 and one of 0x1F88) a sphere moving from
+		// `start` to `end` touches from its front. It doesn't stop the sphere: the touch is only
+		// reported (0x43EEC0). The planes under the pits, 0x8200, are deadly this way.
+		std::optional<segment_hit> mark_touched(const std::array<float, 3>& start, const std::array<float, 3>& end, float radius) const;
+
 	private:
 		// The triangles of the cell (x, y) lies in, or an empty list.
 		const std::vector<std::uint32_t>& under(float x, float y) const;

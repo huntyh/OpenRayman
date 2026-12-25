@@ -22,10 +22,12 @@ namespace openrayman
 		// becomes a contact of its own instead (contact slot 4, report bit 0x40). Actors sink
 		// into it (docs/formats/collision.md).
 		constexpr surface_flags water = 0x4000;
-		// 0x8000: segment casts skip it like water (0x43441C drops entries carrying 0xC000); whether
-		// the body resolves against it is unconfirmed (a helper read says it does), so we keep
-		// treating it as no contact. Learn_10's 0x8000 surface is an invisible quad by the waterfall.
+		// 0x8000: segment casts skip it like water (0x43441C drops entries carrying 0xC000), and the
+		// body passes through it (0x43EEC0) unless it also carries 0x40 or 0x20, which depend on the
+		// actor. With one of `marks` the touch is still reported, in slot 4 like water: the invisible
+		// planes under the pits (0x8200) kill Rayman this way.
 		constexpr surface_flags skip = 0x8000;
+		constexpr surface_flags marks = 0x1F88;
 		// Surfaces nothing stands on or bumps into: the ones the body never resolves.
 		constexpr surface_flags no_contact = water | skip;
 	}

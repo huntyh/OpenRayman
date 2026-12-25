@@ -181,7 +181,7 @@ condition 32 (bit 0x40) and condition 65(`function_197(4)`, 0x4000), and read th
 `function_192(4).z` (the water height) and `function_190(4)` (its normal, which they push splash
 particles along). OpenRayman does the body side of this (`game/src/mechanics.cc`:
 `world_collision::water_at`, slot 4 in `move_actor`). Segment casts skip both 0x4000 and 0x8000
-(0x43441C); whether the body resolves against 0x8000 is unconfirmed (we treat it as no contact).
+(0x43441C); the body goes through 0x8000 too, see below.
 
 Deep or shallow is the scripts' own call. When Rayman comes down into water, his macro 36 casts
 from just under the surface straight down for 1.1 times his body's height (zones 5 and 6 of his
@@ -191,6 +191,18 @@ first point met, 199 its normal). Ground within that reach means he stands in th
 he swims (macro 64, behaviour 9 with var8 = 8, then behaviour 5). Our cast only meets the level's
 solid triangles (water and 0x8000 let it through): the cast also tries actors, but only those with
 standard game +0x29 bit 4, which our engine never sets.
+
+## Surfaces that only report being touched
+
+A 0x8000 triangle lets the body through, but if it also carries one of 0x1F88 the touch is reported
+like water's: bit 0x40 and contact slot 4 (0x43EEC0, then 0x43F510). With 0x40 or 0x20 the actor's own
+flags decide instead. The levels put 0x8200 planes under their pits: Rayman's scripts see the 0x0200
+and start his death (behaviour 23) there. Without the report he fell on until the scripts' own limit,
+about five seconds later (Water_20's slides; user, 2026-12-25). Ours: `surface::marks`,
+`world_collision::mark_touched`.
+
+Where this came from: own analysis of Rayman2.exe; the depth checked against a recording of the real
+game (`bayou_full`: he dies 1.4 to 1.7 units past Chase_22's plane).
 
 ### Bast_20 piranhas: falling through the pond, capture and return
 

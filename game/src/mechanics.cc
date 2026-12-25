@@ -506,6 +506,31 @@ namespace openrayman::game
 		return best;
 	}
 
+	std::optional<world_collision::segment_hit> world_collision::mark_touched(const vec& start, const vec& end, float radius) const
+	{
+		std::optional<segment_hit> best;
+		float nearest = 2;
+		for(int x = int(std::floor((std::min(start[0], end[0]) - radius) / cell)); x <= int(std::floor((std::max(start[0], end[0]) + radius) / cell)); x++)
+			for(int y = int(std::floor((std::min(start[1], end[1]) - radius) / cell)); y <= int(std::floor((std::max(start[1], end[1]) + radius) / cell)); y++)
+				for(auto found = m_geometry->cells.find({ x, y }); found != m_geometry->cells.end(); found = m_geometry->cells.end())
+					for(std::uint32_t i : found->second)
+					{
+						const collision_triangle& t = m_geometry->triangles[i];
+						// 0x40 and 0x20 make it solid or not by the actor's own flags instead.
+						if(!(t.flags & surface::skip) || (t.flags & (surface::water | 0x60)) || !(t.flags & surface::marks) || !accepts(t)) continue;
+						const float before = vdot(vsub(start, t.corners[0]), t.normal), after = vdot(vsub(end, t.corners[0]), t.normal);
+						if(before < 0 || after > radius) continue; // behind it, or not there yet
+						// Where the sphere first reaches the plane (at once if it already does).
+						const float f = before <= radius ? 0.0f : (before - radius) / (before - after);
+						const vec centre = vadd(start, vmul(vsub(end, start), f));
+						const vec q = closest_on_triangle(centre, t.corners[0], t.corners[1], t.corners[2]);
+						if(f >= nearest || vlen(vsub(centre, q)) > radius + 1e-3f) continue;
+						nearest = f;
+						best = segment_hit{ q, t.normal, t.material };
+					}
+		return best;
+	}
+
 	std::optional<world_collision::segment_hit> world_collision::sphere_touch(const std::array<float, 3>& centre, float radius, std::uint16_t flags, const std::function<bool(const segment_hit&)>& accept, bool no_contact_too) const
 	{
 		std::optional<segment_hit> best;
@@ -1134,6 +1159,19 @@ namespace openrayman::game
 				word |= in_water;
 				slots[water_slot] = { true, water->normal, { target[0], target[1], water->height }, 0, water->material, 0 };
 			}
+			else // a surface that only reports being touched (0x43EEC0)
+				for(const auto& zone : zones)
+				{
+					vec offset{};
+					for(std::uint32_t axis = 0; axis < 3; axis++)
+						offset = vadd(offset, vmul(axes[axis], zone.centre[axis]));
+					if(const auto mark = world.mark_touched(vadd(start, offset), vadd(target, offset), zone.radius))
+					{
+						word |= in_water;
+						slots[water_slot] = { true, mark->normal, mark->point, zone.material, mark->material, 0 };
+						break;
+					}
+				}
 			if(end_flags & 2)
 			{
 				m.write<float>(b + 0x174, first ? first_tangent : 0.0f);
@@ -2513,6 +2551,17 @@ namespace openrayman::game
 				water = surface_at(&world_collision::water_at, target[0], target[1], target[2] + body_height, target[2]);
 			}
 
+		// A surface that only reports being touched, in the water's slot (0x43EEC0): the deadly planes
+		// under the pits. The real game kills Rayman 1.4 to 1.7 units past Chase_22's (bayou_full);
+		// without the report he fell on until the scripts' own limit, about five seconds.
+		std::optional<world_collision::segment_hit> mark;
+		if(!water && !swept && (flags & collides) && has_collision && !placed)
+		{
+			const float radius = body_radius(zones);
+			const vec offset = !zones.empty() && zones.front().radius == radius ? to_world(zones.front().centre) : vec{ 0, 0, radius };
+			mark = world.mark_touched(vadd(current, offset), vadd(target, offset), radius);
+		}
+
 		// The speed the scripts read back (0x436A30); landing drops the vertical part (0x43B337).
 		// The exe works it out before the collision step, so being pushed out of a wall isn't speed
 		// (the real game's portal release: 0.3 off the wall in one frame, sideways speed -0.07);
@@ -2671,7 +2720,7 @@ namespace openrayman::game
 			// word's 0x40 bit alongside the ground's. Out of the water both are cleared.
 			// Slot 2 is a wall (bit 0x4): the way it pushed the actor out, and where. Rayman's macro 40
 			// bounces his push (var87) off it, which ends the portal hop against the tablet's wall.
-			std::uint32_t word = (landed || probe ? on_ground : 0) | (water ? in_water : 0) |
+			std::uint32_t word = (landed || probe ? on_ground : 0) | (water || mark ? in_water : 0) |
 				(on_wall ? against_wall : 0) | (ceiling ? against_ceiling : 0);
 			// The same diagnostic at the point the contact is written, for every way of losing it:
 			// whether the floor search ran at all (collides flag, collision present, not climbing).
@@ -2700,9 +2749,9 @@ namespace openrayman::game
 				write_vec(m, b + 0x1CC, wall_contact.normal);
 			std::uint32_t entry = block + slots_at + water_slot * slot_size;
 			const vec water_point = { target[0], target[1], water ? water->height : 0.0f };
-			write_vec(m, entry + slot_normal, water ? water->normal : vec{});
-			write_vec(m, entry + slot_point, water ? water_point : vec{});
-			m.write<std::uint32_t>(entry + slot_material, water ? water->material : 0);
+			write_vec(m, entry + slot_normal, water ? water->normal : mark ? mark->normal : vec{});
+			write_vec(m, entry + slot_point, water ? water_point : mark ? mark->point : vec{});
+			m.write<std::uint32_t>(entry + slot_material, water ? water->material : mark ? mark->material : 0);
 			entry = block + slots_at + ceiling_slot * slot_size;
 			write_vec(m, entry + slot_normal, ceiling ? ceiling->normal : vec{});
 			write_vec(m, entry + slot_point, ceiling_point);
