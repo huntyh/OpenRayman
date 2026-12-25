@@ -76,7 +76,7 @@ namespace openrayman
 		return result;
 	}
 
-	void sound_player::request(std::uint32_t id, std::uint32_t source, float gain, float pan, std::int32_t selector, bool once)
+	void sound_player::request(std::uint32_t id, std::uint32_t source, float gain, float pan, std::int32_t selector, bool once, float reach)
 	{
 		// Load the bank before taking the lock the audio callback shares: reading and parsing a bank
 		// from disk under it starved feed() (a crackle on a level's first sounds). m_banks is only
@@ -126,11 +126,11 @@ namespace openrayman
 		std::uniform_real_distribution<double> random(-variation, variation);
 		double pitch = std::max(0.001, 1.0 + random(m_random));
 		resolve(event->target, id, source, std::clamp(gain, 0.0f, 1.0f),
-			std::clamp(pan, -1.0f, 1.0f), 1.0f, pitch, selector, 0);
+			std::clamp(pan, -1.0f, 1.0f), 1.0f, pitch, selector, 0, std::clamp(reach, 0.0f, 1.0f));
 	}
 
 	void sound_player::resolve(std::uint32_t id, std::uint32_t event, std::uint32_t source,
-		float gain, float pan, float volume, double pitch, std::int32_t selector, unsigned depth)
+		float gain, float pan, float volume, double pitch, std::int32_t selector, unsigned depth, float reach)
 	{
 		if(depth >= 16)
 			return;
@@ -175,7 +175,8 @@ namespace openrayman
 			v.channels = resource->channels();
 			v.step = static_cast<double>(resource->rate) / 22050.0 * pitch;
 			v.volume = volume;
-			v.gain = gain;
+			v.gain = gain * reach;
+			v.reach = reach;
 			v.pan = pan;
 			// Tentative: +0x30 correlates with ambient loops; the WAV DLL needs tracing.
 			v.loop = resource->flag30 != 0;
@@ -204,7 +205,7 @@ namespace openrayman
 			if(found == entries.end() && wanted != fallback)
 				found = match(fallback);
 			if(found != entries.end())
-				resolve((*found)[0], event, source, gain, pan, volume, pitch, selector, depth + 1);
+				resolve((*found)[0], event, source, gain, pan, volume, pitch, selector, depth + 1, reach);
 		}
 		else if(resource->type == bnm_resource_type::group10)
 		{
@@ -227,12 +228,12 @@ namespace openrayman
 				}
 				left -= entry[1];
 			}
-			resolve(chosen, event, source, gain, pan, volume, pitch, selector, depth + 1);
+			resolve(chosen, event, source, gain, pan, volume, pitch, selector, depth + 1, reach);
 		}
 		else if(resource->type == bnm_resource_type::group4)
 		{
 			// 0x45AD30 starts the first entry; subsequent sequence transitions are not implemented.
-			resolve(entries.front()[3], event, source, gain, pan, volume, pitch, selector, depth + 1);
+			resolve(entries.front()[3], event, source, gain, pan, volume, pitch, selector, depth + 1, reach);
 		}
 	}
 
@@ -467,14 +468,14 @@ namespace openrayman
 		m_music_gain = music; m_effects_gain = effects; m_source_factors = sources;
 	}
 
-	void sound_player::place(std::uint32_t source, float gain, float pan)
+	void sound_player::place(std::uint32_t source, float gain, float pan, float reach)
 	{
 		std::lock_guard lock(m_mutex);
 		for(auto& v : m_voices)
 		{
 			if(v.source == source)
 			{
-				v.gain = std::clamp(gain, 0.0f, 1.0f);
+				v.gain = std::clamp(gain, 0.0f, 1.0f) * (v.loop ? std::clamp(reach, 0.0f, 1.0f) : v.reach);
 				v.pan = std::clamp(pan, -1.0f, 1.0f);
 			}
 		}

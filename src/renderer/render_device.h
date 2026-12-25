@@ -119,6 +119,7 @@ namespace openrayman
 		virtual void set_level_swirl(const glm::vec2& value) const = 0;
 		virtual void set_level_twinkle(float value) const = 0;
 		virtual void set_level_uv_offset(const glm::vec2& value) const = 0;
+		// For positions relative to the sky eye (set_level_sky_eye): the two always change together.
 		virtual void set_level_view_projection(const glm::mat4& value) const = 0;
 		virtual void set_level_well(const glm::vec4& value) const = 0;
 		virtual void set_level_lights(const level_light_parameters& lights) const = 0;

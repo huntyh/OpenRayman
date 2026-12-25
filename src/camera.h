@@ -5,6 +5,16 @@
 
 namespace openrayman
 {
+	// The view from `eye` along `forward`. glm::lookAt takes a point to look at, and eye + forward rounds:
+	// 18000 units out (Rodeo_40) that turned the picture by up to 1.4 pixels, otherwise on every frame,
+	// so the whole level shimmered as the camera moved (user, 2026-12-26).
+	inline glm::mat4 view_from(const glm::vec3& eye, const glm::vec3& forward, const glm::vec3& up)
+	{
+		glm::mat4 view = glm::lookAt(glm::vec3(0.0f), forward, up);
+		view[3] = glm::vec4(glm::vec3(-(glm::dmat3(glm::mat3(view)) * glm::dvec3(eye))), 1.0f);
+		return view;
+	}
+
 	// A free-fly camera for looking around levels. The game's world is Z up.
 	struct fly_camera
 	{
@@ -27,7 +37,7 @@ namespace openrayman
 
 		glm::mat4 view() const
 		{
-			return glm::lookAt(position, position + forward(), glm::vec3(0, 0, 1));
+			return view_from(position, forward(), glm::vec3(0, 0, 1));
 		}
 
 		glm::mat4 projection(float aspect) const

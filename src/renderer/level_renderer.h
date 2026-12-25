@@ -137,7 +137,8 @@ namespace openrayman
 		void set_time(double seconds) { m_time = seconds; }
 
 		// Sprites turn to face the camera, so this needs the view on its own.
-		void draw(const glm::mat4& view, const glm::mat4& projection, const light* fog_override = nullptr, float fog_infinite = 0) const;
+		// `eye` is the view's place as given: taken back out of the matrix it has lost precision.
+		void draw(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye, const light* fog_override = nullptr, float fog_infinite = 0) const;
 
 		// Keep each triangle's texture lookups inside the copy of the texture it uses (on by
 		// default), or not, for comparing edge seams.

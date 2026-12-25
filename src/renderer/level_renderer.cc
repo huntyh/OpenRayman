@@ -1501,7 +1501,7 @@ namespace openrayman
 			m_drawn_sectors[s] = true;
 	}
 
-	void level_renderer::draw(const glm::mat4& view, const glm::mat4& projection, const light* fog_override, float fog_infinite) const
+	void level_renderer::draw(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye, const light* fog_override, float fog_infinite) const
 	{
 		submission::scope submissions(true);
 		m_device.use_shader(shader_id::level);
@@ -1571,7 +1571,6 @@ namespace openrayman
 		{
 			std::array<glm::vec4, 8> a{}, b{};
 			std::vector<std::pair<glm::vec3, glm::vec3>> beams = m_soft_beams && m_lighting ? m_beams : std::vector<std::pair<glm::vec3, glm::vec3>>();
-			const glm::vec3 eye = glm::vec3(glm::inverse(view)[3]);
 			std::ranges::sort(beams, {}, [&](const auto& beam) { return glm::distance(eye, (beam.first + beam.second) * 0.5f); });
 			std::size_t count = 0;
 			// A light whose whole reach lies outside the picture costs nothing.
@@ -1599,7 +1598,8 @@ namespace openrayman
 			add_points(m_lum_lights.update(m_lums, { eye.x, eye.y, eye.z }, { -view[0][2], -view[1][2], -view[2][2] }, m_lums_time));
 			m_device.set_level_beams({float(count), 0.0f, 0.0f, 2.5f}, {0.3f, 0.6f, 1.0f, 1.0f}, a, b);
 		}
-		glm::mat4 view_projection = projection * view;
+		// Without the camera's place: the shader takes positions from the eye (level.vert).
+		const glm::mat4 view_projection = projection * glm::mat4(glm::mat3(view));
 		const glm::mat4 fog_identity(1.0f);
 		m_device.set_level_fog_model(fog_identity);
 		m_device.set_level_view_projection(view_projection);
@@ -1607,8 +1607,8 @@ namespace openrayman
 		m_device.use_texture_unit_zero();
 
 		// Where everything goes this frame: cards turn towards the camera.
-		const glm::mat4 camera = glm::inverse(view);
-		const glm::vec3 eye(camera[3]);
+		glm::mat4 camera = glm::inverse(view);
+		camera[3] = glm::vec4(eye, 1.0f);
 		m_device.set_level_camera({eye.x, eye.y, eye.z});
 		m_device.set_level_sky_eye(eye);
 		const glm::vec3 forward = -glm::normalize(glm::vec3(camera[2]));
@@ -1690,6 +1690,7 @@ namespace openrayman
 			set_blend(blend::none);
 			depth_write = false;
 			m_device.set_level_view_projection(fog_identity);
+			m_device.set_level_sky_eye(glm::vec3(0.0f));
 			m_device.set_level_model(fog_identity);
 			m_device.set_level_lighting(level_lighting::vertex_colour);
 			set_fog({0, 0, 0, 0});
@@ -1701,6 +1702,7 @@ namespace openrayman
 			draw_triangles(pipeline_for(true, false), 0, int(triangles.size()));
 			depth_write = true;
 			m_device.set_level_view_projection(view_projection);
+			m_device.set_level_sky_eye(eye);
 			fogged = no_sector;
 			use_fog(m_camera_sector);
 		}
@@ -2083,8 +2085,6 @@ namespace openrayman
 			if(!m_backdrop_skies.empty() && m_sky_floor)
 				sky_anchor.z = std::min(std::max(eye.z, *m_sky_floor), m_backdrop_anchor.z);
 			const glm::vec3 sky_eye = sky_anchor + (eye - sky_anchor) * m_sky_parallax;
-			glm::mat4 sky_camera = camera;
-			sky_camera[3] = glm::vec4(sky_eye, 1);
 			// The horizontal stretch can carry the shell beyond the normal far plane.
 			// Extend only this pass's clip range, preserving the supplied near plane/FOV.
 			glm::mat4 sky_projection = projection;
@@ -2095,7 +2095,7 @@ namespace openrayman
 				sky_projection[2][2] = -(far + near) / (far - near);
 				sky_projection[3][2] = -2.0f * far * near / (far - near);
 			}
-			const glm::mat4 sky_vp = sky_projection * glm::inverse(sky_camera);
+			const glm::mat4 sky_vp = sky_projection * glm::mat4(glm::mat3(view));
 			m_device.set_level_view_projection(sky_vp);
 			m_device.set_level_camera(fog_override ? eye : sky_eye);
 			m_device.set_level_sky_eye(sky_eye);
@@ -2113,10 +2113,7 @@ namespace openrayman
 			sky_pass = false;
 			backdrop_pass = true;
 			const glm::vec3 far_eye = m_backdrop_anchor + (eye - m_backdrop_anchor) * m_backdrop_parallax;
-			glm::mat4 far_camera = camera;
-			far_camera[3] = glm::vec4(far_eye, 1);
-			const glm::mat4 far_vp = projection * glm::inverse(far_camera);
-			m_device.set_level_view_projection(far_vp);
+			m_device.set_level_view_projection(view_projection); // the same turn, from its own eye
 			// A scripted flash measures depth from the real eye. Parallax must not
 			// change its coverage on the distant scenery relative to the sky/world.
 			m_device.set_level_camera(fog_override ? eye : far_eye);

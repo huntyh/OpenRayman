@@ -33,8 +33,11 @@ namespace openrayman
 		// fire on every pass of their loop, and a one-frame loop (Ly's cage in Bast_22, gates 0/0)
 		// passes every 2 ticks: stacked, ~33 copies of cage_ly.wav took all 32 voices, drowning and
 		// cutting off every other effect (user's F10, 2026-12-01). Footsteps (0.4 s apart) still overlap.
-		void request(std::uint32_t id, std::uint32_t source, float gain, float pan, std::int32_t selector = -1, bool once = false);
-		void place(std::uint32_t source, float gain, float pan);
+		void request(std::uint32_t id, std::uint32_t source, float gain, float pan, std::int32_t selector = -1, bool once = false, float reach = 1.0f);
+		// `reach`: our fade towards the distance where an actor goes to sleep. A loop follows it; a
+		// one-shot keeps the one it started with, or a mushroom's bounce fell silent at once, as it
+		// throws Rayman past that distance (user, 2026-12-26).
+		void place(std::uint32_t source, float gain, float pan, float reach = 1.0f);
 		// How long the sample this event plays is really heard (bnm_bank::audible_seconds), so a rumble
 		// ends with it. Nothing for a loop, a set of samples or an event that plays nothing.
 		std::optional<float> audible_seconds(std::uint32_t id);
@@ -66,7 +69,8 @@ namespace openrayman
 			double position = 0;
 			double step = 1;
 			float volume = 1;
-			float gain = 1;
+			float gain = 1; // reach included
+			float reach = 1;
 			float pan = 0;
 			bool loop = false;
 			bool plays_out = false; // its event lets it finish when it is stopped (bnm_event::plays_out)
@@ -114,7 +118,7 @@ namespace openrayman
 
 		const bnm_bank* bank(std::uint32_t id);
 		void resolve(std::uint32_t id, std::uint32_t event, std::uint32_t source,
-			float gain, float pan, float volume, double pitch, std::int32_t selector, unsigned depth);
+			float gain, float pan, float volume, double pitch, std::int32_t selector, unsigned depth, float reach);
 		static void SDLCALL feed(void* self, SDL_AudioStream* stream, int additional, int total);
 
 		const game_data& m_game;

@@ -1528,7 +1528,8 @@ namespace
 	// fan (node 29: 8 and 80) is silent beyond 64 units, out of the starting cell, where the default
 	// curve held it at 77/127 (user, 2026-11-08). Panning and the camera listener remain
 	// approximations of the DLL's listener callbacks.
-	std::pair<float, float> sound_placement(const app& a, std::uint32_t source)
+	struct placed_sound { float gain, pan, reach = 1; }; // reach: sound_player::place
+	placed_sound sound_placement(const app& a, std::uint32_t source)
 	{
 		auto placed = a.live ? openrayman::game::global_placement(*a.live, source) : std::nullopt;
 		if(!placed)
@@ -1551,7 +1552,8 @@ namespace
 				saturation = float(std::int32_t(a.live->u32(own))) / 65536.0f;
 				fade = float(std::int32_t(a.live->u32(own + 4))) / 65536.0f;
 			}
-		float gain = game::sound_distance_volume(distance, saturation, fade) / 127.0f;
+		const float gain = game::sound_distance_volume(distance, saturation, fade) / 127.0f;
+		float reach = 1;
 		// Ours (docs/IMPROVEMENTS.md): the default curve never reaches silence (it holds 77/127 past
 		// 30), so an actor without its own pair is heard across a whole level. One the exe stops
 		// running when far (custom bits 0x4C0000; its Manhattan distance to Rayman at least standard
@@ -1567,11 +1569,11 @@ namespace
 					for(int axis = 0; axis < 3; axis++)
 						manhattan += std::abs(placed->m[axis][3] - main->m[axis][3]);
 					const float far = a.live->u8(standard + 0x33);
-					gain *= std::clamp((far - manhattan) / (far * 0.25f), 0.0f, 1.0f);
+					reach = std::clamp((far - manhattan) / (far * 0.25f), 0.0f, 1.0f);
 				}
 		glm::vec3 right = glm::cross(a.camera.forward(), glm::vec3(0, 0, 1));
 		float pan = straight > 1e-3f && glm::length(right) > 1e-4f ? 0.8f * glm::dot(to / straight, glm::normalize(right)) : 0.0f;
-		return { gain, pan };
+		return { gain, pan, reach };
 	}
 
 	// The sector Rayman is in, as the scripts' wake pass follows him (0x4128D0: the sector he was in
@@ -1658,7 +1660,7 @@ namespace
 		glm::mat4 projection = glm::perspective(0.9f, float(w) / float(h), 0.1f, 2000.0f);
 		a.vm->seen_from = { eye.x, eye.y, eye.z }; // Lums wake with the first look at their room
 		const glm::vec3 forward = glm::normalize(back);
-		update_visibility(a, projection * glm::lookAt(eye, eye + forward, glm::normalize(top)));
+		update_visibility(a, projection * openrayman::view_from(eye, forward, glm::normalize(top)));
 		if(a.playing && a.cutscene_skip.running())
 		{
 			a.camera.position = eye;
@@ -1959,7 +1961,7 @@ namespace
 					// (0x4691E0 passes -1; 0x4520A0 centres them).
 					if(request.procedure == 115 || request.procedure == 0)
 					{
-						auto [gain, pan] = sound_placement(a, request.source);
+						auto [gain, pan, reach] = sound_placement(a, request.source);
 						// OPENRAYMAN_SOUND_LOG=<file>: each actor sound as it starts, its node, gain and pan.
 						static std::ofstream sound_log = [] {
 							const char* p = std::getenv("OPENRAYMAN_SOUND_LOG");
@@ -1979,7 +1981,7 @@ namespace
 								a.recording.sounds << line;
 						}
 						// An animation's sound event (procedure 0) doesn't stack on its own still-playing voice.
-						a.sounds->request(request.event, request.source, gain, pan, request.selector, request.procedure == 0);
+						a.sounds->request(request.event, request.source, gain, pan, request.selector, request.procedure == 0, reach);
 						a.sound_sources.insert(request.source);
 						if(a.game && rumble_ready(a))
 						{
@@ -2080,8 +2082,8 @@ namespace
 					it = a.sound_sources.erase(it);
 					continue;
 				}
-				auto [gain, pan] = sound_placement(a, source);
-				a.sounds->place(source, gain, pan);
+				auto [gain, pan, reach] = sound_placement(a, source);
+				a.sounds->place(source, gain, pan, reach);
 				// F10 recordings: every half second, each actor still sounding, as the sound log
 				// numbers it, with its gain and distance now (loops started before the recording).
 				// OPENRAYMAN_SOUNDING_LOG=<file> writes the same lines outside a recording.
@@ -4195,7 +4197,7 @@ namespace
 			float aspect = float(w) / float(h);
 			glm::mat4 projection = a.playing && a.live && a.camera_super_object
 				? glm::perspective(0.9f, aspect, 0.1f, 2000.0f) : a.camera.projection(aspect);
-			glm::mat4 view = glm::lookAt(eye, eye + forward, up);
+			glm::mat4 view = openrayman::view_from(eye, forward, up);
 			{
 				game::profiler::scope timed(game::profiler::zone::draw);
 				if(game::profiler::enabled())
@@ -4212,7 +4214,7 @@ namespace
 					override_light.fog_far_blend = std::clamp(fog.far_blend, 0.0f, 255.0f) / 255.0f;
 					override_fog = &override_light;
 				}
-				a.level->draw(view, projection, override_fog, override_fog ? std::max(a.vm->fog_override().infinite, override_light.far) : 0.0f);
+				a.level->draw(view, projection, eye, override_fog, override_fog ? std::max(a.vm->fog_override().infinite, override_light.far) : 0.0f);
 			}
 			a.device->resolve_scene();
 			a.device->end_gpu_timer(); // after the resolve: F8's GPU time includes the MSAA resolve and HDR tone-map
@@ -4226,7 +4228,7 @@ namespace
 				// stayed asleep in their placeholder look.
 				game::profiler::scope timed(game::profiler::zone::visibility);
 				a.vm->seen_from = { tick_eye.x, tick_eye.y, tick_eye.z };
-				update_visibility(a, projection * glm::lookAt(tick_eye, tick_eye + tick_forward, tick_up));
+				update_visibility(a, projection * openrayman::view_from(tick_eye, tick_forward, tick_up));
 			}
 			// A failed save (slot write, autosave choice) is kept in the session; say it once in the
 			// log, so a missing slot or question can be traced (user, 2026-11-21).

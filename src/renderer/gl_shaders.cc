@@ -156,13 +156,13 @@ namespace openrayman
 				v_uv_bounds = a_uv_bounds;
 				vec3 fog_world = (u_fog_model * world).xyz;
 				v_distance = dot(fog_world - u_camera, u_camera_forward);
-				v_sky_direction = world.xyz - u_sky_eye;
+				v_sky_direction = mat3(u_model) * a_position + (u_model[3].xyz - u_sky_eye);
 				// 0x42AF70: with a fog on, an object whose bounding-sphere centre lies at or past the
 				// fog's infinite distance from the camera isn't drawn at all (straight-line distance).
 				v_culled = 0.0;
 				if(u_fog_infinite > 0.0 && a_cull.w > 0.5)
 					v_culled = distance((u_fog_model * u_model * vec4(a_cull.xyz, 1.0)).xyz, u_camera) >= u_fog_infinite ? 1.0 : 0.0;
-				gl_Position = u_view_projection * world;
+				gl_Position = u_view_projection * vec4(v_sky_direction, 1.0); // as in level.vert
 			}
 		)";
 
