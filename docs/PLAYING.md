@@ -17,7 +17,8 @@ files, and OpenRayman never changes your installation or its saves.
 time. Choose *More info*, then *Run anyway*, if you got the package from
 [our releases page](https://github.com/huntyh/OpenRayman/releases).
 
-**Linux:** it needs a current distribution (glibc 2.39 or newer, such as Ubuntu 24.04) and a working
+**Linux:** the `.AppImage` is everything in one file: make it executable and start it, there's nothing
+to unpack. It needs a current distribution (glibc 2.39 or newer, such as Ubuntu 24.04) and a working
 OpenGL 3.3 or Vulkan driver.
 
 ## Controls
@@ -44,12 +45,13 @@ untested: expect missing things and places where you can't go on.
 
 Your saves are OpenRayman's own (`%APPDATA%\OpenRayman\OpenRayman\SaveGame` on Windows,
 `~/.local/share/OpenRayman/OpenRayman/SaveGame` on Linux). To keep them beside the program instead,
-put an empty file named `portable.txt` next to it.
+put an empty file named `portable.txt` next to it (not with the AppImage).
 
 ## Found a problem?
 
 Press F10 just before it happens and again after: that saves a small recording, numbers only, in the
-`recordings` folder beside the program. Then tell us at [github.com/huntyh/OpenRayman/issues](https://github.com/huntyh/OpenRayman/issues)
+`recordings` folder beside the program (the AppImage uses `~/.local/share/OpenRayman/OpenRayman`).
+Then tell us at [github.com/huntyh/OpenRayman/issues](https://github.com/huntyh/OpenRayman/issues)
 which level it was, what you did and what you expected.
 Please don't upload any game files.
 

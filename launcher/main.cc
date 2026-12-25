@@ -86,6 +86,9 @@ static bool play(const fs::path& base, const fs::path& folder)
 	auto executable = utf8(base / "openrayman.exe");
 #else
 	auto executable = utf8(base / "openrayman");
+	// An AppImage is unmounted when the launcher ends, with the game still running from it. Starting
+	// the image file again gives the game a mount of its own (packaging/linux/AppRun).
+	if(const char* image = std::getenv("APPIMAGE"); image && *image) executable = image;
 #endif
 	auto game = utf8(folder);
 	const char* args[] = {executable.c_str(),"--game",game.c_str(),nullptr};

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Starts the launcher, or the game itself when given arguments (the launcher's Play does that too).
+# "--ortool" runs the command line toolbox.
+here="$(dirname "$(readlink -f "$0")")"
+case "${1:-}" in
+	"") exec "$here/openrayman-launcher" ;;
+	--ortool) shift; exec "$here/ortool" "$@" ;;
+	*) exec "$here/openrayman" "$@" ;;
+esac

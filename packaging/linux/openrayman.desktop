@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=OpenRayman
+Comment=Open source engine for Rayman 2 (needs your own copy of the game)
+Comment[fr]=Moteur libre pour Rayman 2 (nécessite votre propre copie du jeu)
+Comment[de]=Freie Engine für Rayman 2 (benötigt eine eigene Kopie des Spiels)
+Comment[es]=Motor libre para Rayman 2 (requiere tu propia copia del juego)
+Comment[it]=Motore libero per Rayman 2 (richiede la propria copia del gioco)
+Exec=openrayman-launcher
+Icon=openrayman
+Categories=Game;
+Terminal=false

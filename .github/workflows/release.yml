@@ -53,12 +53,24 @@ jobs:
       - name: Package
         run: cpack --config build/${{ matrix.preset }}/CPackConfig.cmake -B packages
 
+      - name: AppImage
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p appimage/package
+          curl -fsSL -o appimage/tool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          curl -fsSL -o appimage/runtime https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          chmod +x appimage/tool
+          tar xzf packages/OpenRayman-*.tar.gz -C appimage/package --strip-components=1
+          archive="$(basename packages/OpenRayman-*.tar.gz .tar.gz)"
+          sh packaging/linux/make_appimage.sh appimage/package "packages/$archive.AppImage" "$PWD/appimage/tool" "$PWD/appimage/runtime"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.preset }}
           path: |
             packages/*.zip
             packages/*.tar.gz
+            packages/*.AppImage
           if-no-files-found: error
 
   draft:

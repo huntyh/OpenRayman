@@ -89,6 +89,19 @@
 namespace fs = std::filesystem;
 using namespace openrayman;
 
+// Where recordings, screenshots and hangs.txt go: beside the program, except in an AppImage, which is
+// mounted read-only; there it is our folder in the user's data, which also holds SaveGame.
+static fs::path output_folder()
+{
+	if(const char* image = std::getenv("APPIMAGE"); image && *image)
+	{
+		try { return openrayman::game::save_root().parent_path(); }
+		catch(const std::exception&) {}
+	}
+	const char* program = SDL_GetBasePath();
+	return program ? program : ".";
+}
+
 // A watchdog for hangs that don't come on demand (user, 2026-11-25: F10 once froze Learn_31 for
 // good, once not). When no frame has finished for 3 s it appends to hangs.txt beside the exe where
 // the main loop is (the innermost profiler zone), the actor it was working on, the level and tick;
@@ -110,8 +123,7 @@ namespace hang_watch
 	void write(const std::string& line)
 	{
 		SDL_Log("%s", line.c_str());
-		const char* base = SDL_GetBasePath();
-		std::ofstream(fs::path(base ? base : ".") / "hangs.txt", std::ios::app) << line << std::endl;
+		std::ofstream(output_folder() / "hangs.txt", std::ios::app) << line << std::endl;
 	}
 
 	void start()
@@ -4372,9 +4384,8 @@ namespace
 			update_title(a);
 			return;
 		}
-		const char* program = SDL_GetBasePath();
 		const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-		r.folder = fs::path(program ? program : ".") / "recordings" / std::format("rec_{:%Y%m%d_%H%M%S}", now);
+		r.folder = output_folder() / "recordings" / std::format("rec_{:%Y%m%d_%H%M%S}", now);
 		std::error_code error;
 		fs::create_directories(r.folder, error);
 		r.frames.open(r.folder / "frames.txt");
@@ -5135,9 +5146,8 @@ try
 						const fly_camera& c = a.camera;
 						std::string where = std::format("--level {} --camera {:.1f},{:.1f},{:.1f},{:.1f},{:.1f}", a.game->game_dsb().levels[a.level_index],
 							c.position.x, c.position.y, c.position.z, glm::degrees(c.yaw), glm::degrees(c.pitch));
-						const char* program = SDL_GetBasePath();
 						const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-						const fs::path folder = fs::path(program ? program : ".") / "screenshots";
+						const fs::path folder = output_folder() / "screenshots";
 						std::error_code error;
 						fs::create_directories(folder, error);
 						std::string text = where;
