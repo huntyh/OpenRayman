@@ -34,6 +34,7 @@
 #include <openrayman/memory_image.h>
 #include <openrayman/pointer_stream.h>
 #include <openrayman/game/dialog.h>
+#include <openrayman/game/device_glyphs.h>
 #include <openrayman/game/dialogue_button.h>
 #include <openrayman/relocation.h>
 #include <openrayman/scene.h>
@@ -11039,4 +11040,49 @@ TEST_CASE("real data: Ly_10's finish page waits for the page button")
 	CHECK(behaviour() != 5);
 	tick(); tick();
 	CHECK_FALSE(vm.page_waits());
+}
+
+TEST_CASE("real data: Murfy's sphere hint in Water_10 names the button that throws")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	const auto files = load_level_files(*data, "Water_10");
+	const auto header = read_level_header(files);
+	const scene tree(files.memory, header);
+	const auto bank = read_animation_bank(files);
+	game::live_memory m(files.memory);
+	game::interpreter vm(m, header.main_actor->address());
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(game::world_collision(static_collision(files.memory, tree)));
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor) actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	vm.lift_view_pause = true;
+	const auto placed = read_actors(files.memory, tree, bank);
+	for(const auto& e : placed.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+	game::input keys(m, read_input_actions(files));
+	std::set<std::string> hints; // the hint pages that name a button, as an Xbox pad shows them
+	for(int tick = 0; tick < 60 * 60 && hints.size() < 2; ++tick)
+	{
+		if(tick < 60) game::write_transform(m, vm.main_actor(), { 33.2f, -93.8f, -7.8f }, { 1,0,0, 0,1,0, 0,0,1 });
+		keys.set_pad_button(0, 10, tick % 20 < 4); // B turns the pages
+		keys.step();
+		vm.update_activation(actors);
+		game::step(vm, actors);
+		vm.take_sounds();
+		for(auto text : game::visible_dialogs(vm))
+		{
+			const auto shown = game::rewrite_control_text(text.prepared, text.revealed, game::glyph_device::xbox, 0, text.text_id).prepared;
+			if(shown.find("/g") != std::string::npos) hints.insert(std::format("{} {}", text.text_id, shown));
+		}
+	}
+	for(const auto& h : hints) MESSAGE("DBG ", h);
+	CHECK(std::ranges::any_of(hints, [](const auto& h) { return h.starts_with("565 ") && (h.find("/g0:") != std::string::npos); })); // up: A
+	CHECK(std::ranges::any_of(hints, [](const auto& h) { return h.starts_with("566 ") && (h.find("/g1:") != std::string::npos) && !(h.find("/g0:") != std::string::npos); })); // forward: B
 }

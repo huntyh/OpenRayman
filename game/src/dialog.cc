@@ -399,6 +399,10 @@ namespace openrayman::game
 			// The string each screen text slot shows (procedure 505): the exe's slot keeps a pointer to
 			// it, so procedure 507's letters land in the string itself (0x465BE0).
 			std::map<std::size_t, value> slot_sources;
+			// The text a composed one was made from. Murfy's hints copy each page into the blank text 286
+			// (procedure 430, with "/e9:" after it) before showing it; which button a hint's Space means
+			// goes by the page's own id (device_glyphs.cc). -1: made from several.
+			std::map<std::int32_t, std::int32_t> origins;
 		};
 		std::map<interpreter*, std::weak_ptr<dialog_state>> systems;
 
@@ -445,13 +449,29 @@ namespace openrayman::game
 			bytes[text.size()] = std::byte{};
 		}
 
+		// The id a text's words come from: its own, or the page a script composed it from.
+		std::int32_t origin_of(const dialog_state& state, const value& v)
+		{
+			if(v.type != value_type::id) return -1;
+			const auto it = state.origins.find(v.as_int());
+			return it != state.origins.end() ? it->second : v.as_int();
+		}
+
 		// 430 (0x470560): concatenate two resolved strings into the third destination.
 		std::uint32_t concatenate(call& c, dialog_state& state)
 		{
 			value a, b, dest;
 			argument(c, a); argument(c, b); argument(c, dest);
 			auto left = resolve(c.vm, state, a), right = resolve(c.vm, state, b);
-			if(left && right) store(c.vm, state, dest, *left + *right);
+			if(left && right)
+			{
+				if(dest.type == value_type::id)
+				{
+					const bool one = (a.type == value_type::id) != (b.type == value_type::id);
+					state.origins[dest.as_int()] = !one ? -1 : origin_of(state, a.type == value_type::id ? a : b);
+				}
+				store(c.vm, state, dest, *left + *right);
+			}
 			return c.args;
 		}
 
@@ -532,7 +552,7 @@ namespace openrayman::game
 				e.visible.default_scale = state.default_scale;
 				e.visible.screen = state.screen;
 				e.visible.x = pos.component(0); e.visible.y = pos.component(1); e.visible.z = pos.component(2);
-				e.visible.text_id = source.type == value_type::id ? source.as_int() : -1;
+				e.visible.text_id = origin_of(state, source);
 				e.delay = std::max(0, timing.as_int());
 				e.last = c.vm.clock() - std::uint32_t(e.delay);
 			}
@@ -540,7 +560,7 @@ namespace openrayman::game
 			if(it == state.actors.end()) return c.args;
 			auto& e = it->second;
 			e.visible.prepared = *text;
-			e.visible.text_id = source.type == value_type::id ? source.as_int() : -1;
+			e.visible.text_id = origin_of(state, source);
 			e.visible.widths = state.widths;
 			e.visible.scales = state.scales;
 			e.visible.line_height = state.line_height;
