@@ -913,6 +913,7 @@ namespace openrayman::game
 			else if(!(flags & 0x1) && (flags & 0x2))
 			{
 				m.write<std::uint8_t>(standard + 0x29, flags & ~0x7);
+				rearm_animation_events(m, actor);
 				// 0x4061B0 leaves world membership intact (rec_jail20_3, node 14).
 				// The activity bits stop updates; spatial sleep can unlink it later.
 				// The script that switched itself off

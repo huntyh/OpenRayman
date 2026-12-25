@@ -85,6 +85,11 @@ namespace openrayman::game
 	// Forgets one 3D data's event countdowns and queued leaving sounds: a generated actor reusing a
 	// slot's memory starts with its own, not the previous actor's.
 	void forget_animation_events(std::uint32_t data);
+	// An actor falls asleep or is switched off: its current state's event countdowns start over when it
+	// wakes, as if the state began (0x40F840 sets 3D data +0xE1, which 0x40E9E0 answers with 0x41A930).
+	// So a loop the animation starts once, cut off with the actor, is heard again: the Hall of Doors
+	// bombs' propellers.
+	void rearm_animation_events(const live_memory& memory, std::uint32_t actor);
 
 	// Where a super object is in the world as the game keeps it (its global transform, +0x24), or
 	// nothing if it has none.

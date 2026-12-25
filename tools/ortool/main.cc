@@ -103,7 +103,7 @@ static void usage()
 		"  colours <game folder>              Count actors with saved vertex colours in all levels\n"
 		"  states <game folder> <level> <node>\n"
 		"                                      The states of an actor's family and their animations\n"
-		"  anim <game folder> <level> <index> <frame>\n"
+		"  anim <game folder> <level> <index> <frame>|events\n"
 		"                                      Print the objects an animation shows at a frame\n"
 		"  refs <game folder> <level> <block> <hex offset>\n"
 		"                                      List the pointers that lead to a place in memory\n"
@@ -1058,6 +1058,25 @@ static int cmd_anim(const fs::path& folder, const std::string& name, const std::
 				if(key.last() || k - ch.keyframe > 200)
 					break;
 			}
+			std::cout << "\n";
+		}
+		return EXIT_SUCCESS;
+	}
+	if(frame == "events")
+	{
+		// Its events: frame, part, descriptor id (a sound for type 0), type and the gate bytes +6/+7.
+		game::live_memory memory(files.memory);
+		game::apply_sound_slots(memory, game, name);
+		game::install_level_events(memory, bank);
+		if(!bank.events_at) return EXIT_SUCCESS;
+		const animation& an = bank.animations[a];
+		for(std::uint32_t e = 0; e < an.events; e++)
+		{
+			const std::uint32_t at = bank.events_at->address() + (std::uint32_t(an.start_events) + e) * 12;
+			const std::uint32_t descriptor = memory.u32(at);
+			std::cout << std::format("  event {}: frame {} part {} ", e, memory.read<std::uint16_t>(at + 6), memory.read<std::uint16_t>(at + 8));
+			if(descriptor)
+				std::cout << std::format("id 0x{:08X} type {} gates {} {}", memory.u32(descriptor), memory.u8(descriptor + 4), memory.u8(descriptor + 6), memory.u8(descriptor + 7));
 			std::cout << "\n";
 		}
 		return EXIT_SUCCESS;

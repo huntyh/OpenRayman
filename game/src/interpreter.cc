@@ -307,6 +307,7 @@ namespace openrayman::game
 			std::ranges::find(m_wake_sectors, actor_sector(self)) == m_wake_sectors.end())
 		{
 			m_memory.write<std::uint8_t>(standard + 0x29, m_memory.u8(standard + 0x29) & ~4);
+			rearm_animation_events(m_memory, actor);
 			std::erase(run_order, self);
 		}
 	}
@@ -527,9 +528,13 @@ namespace openrayman::game
 		for(auto self : actors)
 			if(auto s = standard_of(self); s && std::ranges::find(run_order, self) == run_order.end())
 				m.write<std::uint8_t>(s + 0x29, m.u8(s + 0x29) & ~4);
+				rearm_animation_events(m, actor_of(self));
+			}
 		for(auto self : m_generated.alive())
 			if(auto s = standard_of(self); s && std::ranges::find(run_order, self) == run_order.end())
 				m.write<std::uint8_t>(s + 0x29, m.u8(s + 0x29) & ~4);
+				rearm_animation_events(m, actor_of(self));
+			}
 		m_wake_sectors = std::move(wake_sectors);
 	}
 

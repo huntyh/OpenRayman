@@ -360,6 +360,12 @@ namespace openrayman::game
 		leaving_sounds().erase(data);
 	}
 
+	void rearm_animation_events(const live_memory& m, std::uint32_t actor)
+	{
+		if(const std::uint32_t data = actor && m.contains(actor, 4) ? m.u32(actor) : 0)
+			event_gates().erase(data);
+	}
+
 	std::size_t install_level_events(live_memory& m, const animation_bank& bank)
 	{
 		// A new level: no countdowns or leaving sounds carry over (the addresses repeat on a reload).

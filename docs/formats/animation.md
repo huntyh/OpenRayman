@@ -252,6 +252,14 @@ here). So start gate S fires first on pass S + 1, then every R + 1 passes. Rayma
 world position (posing the animation at the event's frame) and queues the sounds. The 0xFF
 transition path is left out. Traced with GPT-6.1 Terra, 2026-10-31.
 
+The countdowns are also loaded anew when an actor is switched off (procedure 85, 0x4061B0), removed
+(0x406220) or put to sleep by its region (0x40B410): these call 0x40F840, which sets 3D data +0xE1,
+and 0x40E9E0 then reloads them through 0x41A930. It matters for looping sounds with gates 0 / 0xFF,
+"once per start": the Hall of Doors bombs' propeller (animation 345, event 0x00010002 BOMVOL1.WAV)
+played once and stayed silent when a bomb was switched on again (user, 2026-12-25). Ours:
+`rearm_animation_events`. Own analysis of Rayman2.exe; `ortool anim <level> <index> events` lists an
+animation's events and gates.
+
 ## Checks
 
 - All 70 levels: Fix's and the level's descriptions agree, the level's data ends where the event
