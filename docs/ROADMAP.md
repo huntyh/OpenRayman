@@ -256,22 +256,10 @@ Dated details of everything above, and the user's look-by-look feedback, are in
 **Open.** The open items are tracked on the maintainers' own task board (Vikunja), which is the
 source of truth and has the detail; in short:
 
-- 3c leftover: the font running off the screen (#6)
 - The game's camera: Rodeo_10's camera stuck on the narrow hole (#9)
 - Sound (#7): music and effect levels (loudness by distance follows the exe already; immediate
   theme switches fade over a second, #115)
 - The cutscene black bars: an option to turn them off, with darker text behind (#5)
-- Particle effects (#17), to check in-game: the 70-level scan includes generated actor
-  scripts, and all kinds it finds have handlers. The per-particle draw value is recorded,
-  and the screen-image depth sets the overlap order. See [formats/particles.md](formats/particles.md).
-- Bast_20's pirate fight: the barrels' arc and trail are done (#121); moving objects now change
-  sector after their move, so the barrels bounce off the slope above the cave (#127, 7b60a7d,
-  huntyh to check)
-- Bast_20: the ladder's camera jumps out of bounds for 1–2 frames (#137), the timed Lum trail's
-  look and timing need a check by eye (#149, the headless test passes), and the lower spider
-  web's climb passes headless, to check in game (#156)
-- The other levels' first issues: Bast_22's barrels and its silent shots and steps (#68), Ski_10's
-  swamp creatures and missing kill zone (#69), Chase_22's exit animation and camera hunting (#70)
 - Performance measured with the profiler and tuned (#12)
 
 ## Phase 4: the whole game ⬅ in progress, alongside Phase 3
@@ -295,7 +283,7 @@ Everything the PC game has, working before we port it anywhere.
 - Saves (#24, 2026-11-15): New Game writes the slot, the Hall and level exits save, Load from the
   menu and the name check work, and autosave is a per-slot choice asked on the first save, with
   the green Lum while saving for 4.5 seconds (#40). Quitting always asks.
-- The Hall of Doors, first pass (#39, still open for #122): the star well and lake,
+- The Hall of Doors, first pass (#39): the star well and lake,
   the beams between portals and the selection sparkles (#117), red portals for completed levels
   (#119)
 - The new-game intro cutscene in front of the first-visit start, Jail_10 and Jail_20 (#23): the
@@ -390,12 +378,10 @@ Everything the PC game has, working before we port it anywhere.
    New Game -> name -> Jail_10 run from the level's scripts (user confirmed, 2026-11-03). Left: the
    menu's scenery, and the music still missing in a few places (#31).
 2. Save games: reading, writing, loading, deleting and autosave are done
-   ([formats/saves.md](formats/saves.md)); left: checking saves on the later levels as they become
-   playable (#126).
-3. The pause menu and F1 Murfy's help (#38): the pause menu itself landed 2026-11-15 (the world
-   freezes, the swirl and the selection Lum, the menu's own sounds and five-language strings);
-   left is the user's look by eye, and F1 Murfy's help in the pause menu.
-4. The Hall of Doors: the way from one level to the next (#39).
+   ([formats/saves.md](formats/saves.md)), and checked on later levels (#126, closed 2026-11-24).
+3. The pause menu and F1 Knowledge of the World (#38): both are in; left is the user's look at the
+   F1 pages, with a pad and a save that has more than one page.
+4. The Hall of Doors, the way from one level to the next, is done (#39, closed 2026-11-18).
 
 Then: cutscenes (#41), all the levels from start to end (#42), and widescreen and high
 resolutions with quality-of-life options (#43, and ultrawide later #94).
@@ -414,19 +400,18 @@ Vikunja is the source of truth for the open work; the card numbers point to the 
   keeping OpenGL (3.3 / ES 3.0) for older devices (#47); the desktop Vulkan prototype is in (#180)
 - A modern lighting mode that keeps the art direction, and HDR, designed together (#48;
   both change how the lights are used). Step 1 (Vulkan float scene, #191, #192) is in, and so is
-  HDR output on Windows (#195, awaiting the user's look); brighter light sources (#193) and modern
+  HDR output on Windows (#195); brighter light sources (#193), HDR on Linux (#196, #197) and modern
   lighting remain
 - Gamepads through SDL3 are in (`1c63fe0`, `049c9f5`, `89353b1`, `61c548b`, `5f80321`, `8b42ca1`,
   `65310f7`, `51c32cb`); the pad checks in [TESTING.md](TESTING.md) await the user's look (#101).
-  Left: the right button icons (#49)
+  The button icons are in too (#49, #224)
 - Sharper logos (#50): the Ubisoft logo and the tiled Rayman 2 logo look rough in the original;
   upscale them, or use a better texture if the data has one (optional, the user's wish)
-- Antialiasing (#51): MSAA 2x/4x/8x with alpha to coverage is in (`e966ee5`, `d2181b8`); SMAA as a
-  cheap post-process option and TAA (only if it can be done without ghosting, the user's
-  condition) remain
+- More antialiasing: MSAA is in (#51, closed); SMAA as a cheap post-process option and TAA (only if it
+  can be done without ghosting, the user's condition) stay ideas
 - Smoother cut-out textures (#52): colour-keyed and alpha-tested textures have jagged, "cut out
   with scissors" edges (Globox's eyes); smoothing their edges, as we did for the leaves in 2c.
-  The menu's foliage has the same kind of edge (#60)
+  The menu's foliage had the same kind of edge (#60, done)
 - Ultrawide (21:9 and beyond, #94)
 - An optional modern free camera for the right stick, and handling what the guided camera hides (#22)
 - On Linux with AMD Vega cards, black bars sweep over far-away textures (gone up close) (#151)

@@ -23,7 +23,7 @@ at the same time now: making it a game (Phase 3) and building the whole game aro
 | 3. Making it a game | Sounds, collision, the game's scripts, Rayman walking around | ⬅ **In progress** |
 | 4. The whole game | Saves, menus, cutscenes, every level, widescreen | ⬅ **In progress, alongside Phase 3** |
 | 5. Android | Touch controls, phone performance | Planned |
-| Later | Modern lighting, controller icons | Planned |
+| Later | Modern lighting, achievements | Planned |
 
 What works today:
 
