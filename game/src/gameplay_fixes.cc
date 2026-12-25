@@ -398,7 +398,9 @@ namespace openrayman::game
 				const bool follows = f.clock && clock >= f.clock && clock - f.clock <= 100;
 				f.at = now;
 				f.clock = clock;
-				if(!follows)
+				// Nor before it has its own spot: the level may start in the middle of a jump, which a fish
+				// ended with a splash on a lily pad or at the cage.
+				if(!follows || f.seen < settled)
 					return;
 				if((before[2] < pond) == (now[2] < pond))
 					return;

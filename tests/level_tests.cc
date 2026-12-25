@@ -10529,6 +10529,7 @@ TEST_CASE("real data: Ski_10's small fishes splash out of the water and back in"
 			if(p.flags == 0x10004100)
 			{
 				// None on a lily pad or at Rayman's cage (as circles).
+				INFO("tick ", tick);
 				CHECK(std::hypot(p.position[0] + 27.57f, p.position[1] - 16.74f) > 4.9f);
 				CHECK(std::hypot(p.position[0] + 15.88f, p.position[1] - 2.45f) > 5.27f);
 				CHECK(std::hypot(p.position[0] - 8.71f, p.position[1] + 32.06f) > 3.47f);
