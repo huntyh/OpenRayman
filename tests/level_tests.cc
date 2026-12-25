@@ -11251,6 +11251,7 @@ TEST_CASE("real data: Rodeo_10's opening takes Rayman's stand-in away; the shell
 	auto dir = real_game_dir(); if(!dir) return;
 	auto data = game_data::locate(*dir); REQUIRE(data);
 	running_level r(*data, "Rodeo_10");
+	game::install_gameplay_fixes(r.vm, r.tree, "Rodeo_10");
 	game::input keys(r.m, read_input_actions(r.files));
 	r.vm.jump_action = keys.action(10);
 	const std::uint32_t stand_in = r.node(30), standard = r.m.u32(r.vm.actor_of(stand_in) + 4), shell = r.node(9);
@@ -11313,6 +11314,20 @@ TEST_CASE("real data: Rodeo_10's opening takes Rayman's stand-in away; the shell
 	CHECK(pages == 0);
 	CHECK_FALSE(rides());
 	CHECK(r.vm.main_actor() == rayman);
+	// Ours: right on top of it in the air, well past the half second, it doesn't take him again.
+	const auto rayman_does = [&] {
+		const auto brain = r.m.u32(r.m.u32(r.vm.actor_of(rayman) + 0x0C));
+		return (r.m.u32(r.m.u32(brain + 4) + 8) - r.m.u32(r.m.u32(r.m.u32(brain)))) / 0x0C;
+	};
+	for(int i = 0; i < 60; ++i)
+	{
+		const auto at = game::global_placement(r.m, shell);
+		game::write_transform(r.m, rayman, { at->m[0][3], at->m[1][3], at->m[2][3] + 0.8f }, { 1,0,0, 0,1,0, 0,0,1 });
+		pad(true, 1);
+		CAPTURE(i);
+		CAPTURE(rayman_does());
+		REQUIRE_FALSE(rides());
+	}
 
 	// The Hall of Doors' player reads the button too, but as Rayman does: pages keep the press there.
 	running_level hall(*data, "Mapmonde");
@@ -11502,4 +11517,32 @@ TEST_CASE("real data: Rodeo_40's second exit moves Rayman on in the same level")
 	// A later return starts at the entrance.
 	r.vm.restart_level(4);
 	at(rayman, { -1641.154f, -18288.793f, -8054.773f });
+}
+
+TEST_CASE("real data: the hills' cages send their Lums to Rayman from where he breaks them")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	struct spot { const char* level; std::size_t cage; vec3 rayman; };
+	for(const spot& s : { spot{ "Rodeo_40", 34, { -2196.0f, -18016.0f, -8010.5f } }, spot{ "Rodeo_10", 7, { 104.0f, -16.0f, -12.0f } } })
+	{
+		CAPTURE(s.level);
+		running_level r(*data, s.level);
+		game::install_gameplay_fixes(r.vm, r.tree, s.level);
+		const std::uint32_t cage = r.node(s.cage);
+		for(int i = 0; i < 60; ++i) { r.put(s.rayman); r.step(); }
+		const auto mind = r.m.u32(r.m.u32(r.vm.actor_of(cage) + 0x0C)), first = r.m.u32(r.m.u32(r.m.u32(mind)));
+		std::set<std::uint32_t> before;
+		for(auto g : r.vm.generated().alive()) before.insert(g);
+		r.m.write<std::uint32_t>(r.m.u32(mind + 4) + 8, first + 2 * 0x0C); // broken
+		float nearest = 1000;
+		for(int i = 0; i < 300; ++i)
+		{
+			r.put(s.rayman); r.step();
+			for(auto g : r.vm.generated().alive())
+				if(const auto p = game::global_placement(r.m, g); p && !before.contains(g))
+					nearest = std::min(nearest, std::hypot(p->m[0][3] - s.rayman[0], p->m[1][3] - s.rayman[1], p->m[2][3] - s.rayman[2]));
+		}
+		CHECK(nearest < 3.0f); // they are taken within 2 units of him
+	}
 }

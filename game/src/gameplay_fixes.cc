@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <optional>
 #include <random>
 #include <utility>
@@ -678,8 +679,101 @@ namespace openrayman::game
 		}
 	}
 
+	// The walking shell (Rodeo_10, Rodeo_40, Rodeo_60, Ile_10) runs on after Rayman jumps off, and takes
+	// him again when he is within 1 unit of it 0.5 s after the jump. He keeps its speed, so with a held
+	// button he comes down on it. Ours: the half second starts when he lands (user, 2026-12-26).
+	static void let_rayman_off_the_shell(interpreter& vm, const scene& tree)
+	{
+		constexpr std::uint32_t timer_variable = 23, behaviour_size = 0x0C;
+		constexpr std::uint32_t running_alone = 6; // the shell's behaviour after the jump
+		static constexpr std::array<std::uint32_t, 5> airborne{ 2, 3, 4, 9, 26 }; // Rayman's: falls, jumps, the hover
+		constexpr std::uint32_t take_off = 10; // ticks he may need to get into one of them
+		const live_memory& m = vm.memory();
+		auto word = [&m](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+		auto mind_of = [&vm, word](std::uint32_t so) {
+			const std::uint32_t actor = vm.actor_of(so);
+			return word(actor ? word(actor + 0x0C) : 0);
+		};
+		auto behaviour = [word, mind_of](std::uint32_t so) {
+			const std::uint32_t mind = mind_of(so), normal = mind ? word(mind + 4) : 0, first = word(word(word(mind)));
+			return normal && first ? (word(normal + 8) - first) / behaviour_size : ~0u;
+		};
+		// By its script: 21 behaviours, 3 reflexes, 46 variables.
+		auto count = [&m](std::uint32_t list, std::uint32_t at) { return list && m.contains(list, at + 1) ? m.u8(list + at) : 0; };
+		struct ride { bool on = false; std::optional<std::uint32_t> left; };
+		std::map<std::uint32_t, ride> shells;
+		for(const scene_node& n : tree.nodes())
+			if(n.type == super_object_type::actor)
+				if(const std::uint32_t model = word(mind_of(n.at.address())); model && count(word(model), 4) == 21 &&
+					count(word(model + 4), 4) == 3 && count(word(model + 8), 0x0C) == 46)
+					shells[n.at.address()];
+		if(shells.empty())
+			return;
+		vm.on_think = [previous = std::move(vm.on_think), &vm, shells = std::move(shells), behaviour, rayman = vm.main_actor()](std::uint32_t self) mutable {
+			if(previous)
+				previous(self);
+			const auto found = shells.find(self);
+			if(found == shells.end())
+				return;
+			ride& r = found->second;
+			if(vm.main_actor() == self)
+			{
+				r = { true, std::nullopt };
+				return;
+			}
+			if(r.on)
+				r = { false, vm.frame_number() };
+			if(!r.left)
+				return;
+			const std::uint32_t doing = behaviour(rayman), since = vm.frame_number() - *r.left; // wraps after a restart: over
+			if(behaviour(self) != running_alone || (since > take_off && std::ranges::find(airborne, doing) == airborne.end()))
+				r.left.reset();
+			else
+				vm.set_variable(self, timer_variable, value::integer(std::int32_t(vm.clock())));
+		};
+	}
+
+	// The hills' cages (Rodeo_10, Rodeo_40, Rodeo_60) release Lums that circle where the cage hung until
+	// Rayman is within the cage's own range (variable 6: 10 to 35), and a shot breaks a cage from farther:
+	// they stayed out of reach (user, 2026-12-26). Ours: a cage he breaks sends them to him from anywhere
+	// he can hit it. The first behaviour, which puts back Lums left from an earlier visit, keeps the range.
+	static void widen_cage_range(interpreter& vm, const scene& tree)
+	{
+		constexpr std::uint32_t range_variable = 6;
+		constexpr float range = 100.0f;
+		const live_memory& m = vm.memory();
+		auto word = [&m](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+		auto mind_of = [&vm, word](std::uint32_t so) {
+			const std::uint32_t actor = vm.actor_of(so);
+			return word(actor ? word(actor + 0x0C) : 0);
+		};
+		// By its script: 8 behaviours, no reflexes, 9 variables.
+		auto count = [&m](std::uint32_t list, std::uint32_t at) { return list && m.contains(list, at + 1) ? m.u8(list + at) : 0; };
+		std::set<std::uint32_t> cages;
+		for(const scene_node& n : tree.nodes())
+			if(n.type == super_object_type::actor)
+				if(const std::uint32_t model = word(mind_of(n.at.address())); model && count(word(model), 4) == 8 &&
+					count(word(model + 4), 4) == 0 && count(word(model + 8), 0x0C) == 9)
+					cages.insert(n.at.address());
+		if(cages.empty())
+			return;
+		vm.on_think = [previous = std::move(vm.on_think), &vm, cages = std::move(cages), word, mind_of](std::uint32_t self) {
+			if(previous)
+				previous(self);
+			if(!cages.contains(self))
+				return;
+			const std::uint32_t mind = mind_of(self), normal = mind ? word(mind + 4) : 0;
+			if(normal && word(normal + 8) != word(word(word(mind))))
+				vm.set_variable(self, range_variable, value::real(range));
+		};
+	}
+
 	void install_gameplay_fixes(interpreter& vm, const scene& tree, std::string_view level)
 	{
+		let_rayman_off_the_shell(vm, tree);
+		if(same_level(level, "Rodeo_10") || same_level(level, "Rodeo_40") || same_level(level, "Rodeo_60"))
+			widen_cage_range(vm, tree);
+
 		// The far actors that keep the game's distance pause when Visual improvements lifts it
 		// (interpreter::keep_far_pause): they wake as the player arrives and attack. The piranhas that
 		// jump along a path (one script in all three levels) switch that pause themselves, off for a
