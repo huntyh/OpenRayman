@@ -11305,3 +11305,38 @@ TEST_CASE("real data: Ly_10's finish goes on when Rayman gets there without Ly")
 	CHECK(presses >= 2); // it did show, and wait
 	CHECK(director() != 6);
 }
+
+TEST_CASE("real data: the Hall of Doors' scenes wait for the player, and the shell goes out with a bang")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	// A save made at Rodeo_10's door starts there (user, 2026-12-25): bomb 46 is awake, its plate not.
+	for(const bool improved : { false, true })
+	{
+		CAPTURE(improved);
+		running_level r(*data, "Mapmonde");
+		game::apply_sound_slots(r.m, *data, "Mapmonde");
+		game::install_gameplay_fixes(r.vm, r.tree, "Mapmonde");
+		r.vm.run_far = improved;
+		const std::uint32_t player = r.node(90), shell = r.node(37);
+		auto on = [&](std::uint32_t so) { return (r.m.u8(r.m.u32(r.vm.actor_of(so) + 4) + 0x29) & 4) != 0; };
+		int propellers = 0, blasts = 0, shell_ticks = 0, bomb_ticks = 0;
+		for(int tick = 0; tick < 900; ++tick)
+		{
+			game::write_transform(r.m, player, { 3.32f, -84.30f, -7.86f }, { 1,0,0, 0,1,0, 0,0,1 });
+			game::step(r.vm, r.actors);
+			for(const auto& s : r.vm.take_sounds())
+			{
+				propellers += s.event == 0x00010002;
+				blasts += s.event == 0x00500000 && s.source == shell;
+			}
+			shell_ticks += on(shell);
+			if(tick) for(const std::size_t bomb : { 42u, 45u, 46u }) bomb_ticks += on(r.node(bomb));
+		}
+		CHECK(propellers == 0);
+		CHECK(bomb_ticks == 0);
+		CHECK(shell_ticks > 60); // it does run past, once
+		CHECK_FALSE(on(shell));
+		CHECK(blasts == (improved ? 1 : 0));
+	}
+}

@@ -456,6 +456,110 @@ namespace openrayman::game
 			};
 		}
 
+		// The Hall of Doors' little scenes (the bombs, the walking shell...). Each has a plate at its door
+		// (one shared script), whose first act is to switch its scene off; it switches it on while the
+		// player stands there. But the scenes are saved switched on, and one in another sector than its
+		// plate can wake without it: on loading a save at Rodeo_10's door a bomb flew off that nobody had
+		// started (user, 2026-12-25). Ours: a scene whose plate hasn't run, or sleeps, is off.
+		void hold_hall_scenes(interpreter& vm, const scene& tree)
+		{
+			constexpr std::size_t plate_node = 44; // any of them, for their script
+			const live_memory& m = vm.memory();
+			auto word = [&m](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+			auto mind_of = [&vm, word](std::uint32_t so) {
+				const std::uint32_t actor = vm.actor_of(so), brain = actor ? word(actor + 0x0C) : 0;
+				return word(brain);
+			};
+			if(tree.nodes().size() <= plate_node)
+				return;
+			const std::uint32_t script = word(mind_of(tree.node(plate_node).at.address()));
+			std::map<std::uint32_t, std::uint32_t> plates; // scene -> its plate
+			if(script)
+				for(const scene_node& n : tree.nodes())
+					if(const std::uint32_t so = n.at.address(); n.type == super_object_type::actor && word(mind_of(so)) == script)
+						if(const std::uint32_t shown = vm.super_object_of(vm.get_variable(so, 0).words[0]))
+							plates[shown] = so;
+			// As procedure 85 does.
+			auto switch_off = [&vm](std::uint32_t so) {
+				live_memory& memory = vm.memory();
+				const std::uint32_t actor = vm.actor_of(so), standard = actor && memory.contains(actor + 4, 4) ? memory.u32(actor + 4) : 0;
+				if(!standard || !(memory.u8(standard + 0x29) & 0x2))
+					return;
+				memory.write<std::uint8_t>(standard + 0x29, memory.u8(standard + 0x29) & ~0x7);
+				rearm_animation_events(memory, actor);
+			};
+			// Before the first tick, whose animations would already start the propellers' sound.
+			for(const auto& [shown, plate] : plates)
+				switch_off(shown);
+			vm.on_think = [previous = std::move(vm.on_think), &vm, plates = std::move(plates), mind_of, switch_off](std::uint32_t self) {
+				if(previous)
+					previous(self);
+				const auto found = plates.find(self);
+				if(found == plates.end())
+					return;
+				const live_memory& memory = vm.memory();
+				auto read = [&memory](std::uint32_t at) { return at && memory.contains(at, 4) ? memory.u32(at) : 0u; };
+				const std::uint32_t mind = mind_of(found->second), normal = mind ? read(mind + 4) : 0;
+				const bool started = normal && read(normal + 8) != read(read(read(mind)));
+				if(!started || !vm.active(found->second))
+					switch_off(self);
+			};
+		}
+
+		// The Hall's walking shell (node 37, Rodeo_10's door) runs past the camera and is switched off
+		// within 4 units of its goal: out of sight at 4:3, but in plain view on a wide screen. Ours, with
+		// Visual improvements: it blows up there, as shells do, with the Hall bombs' own explosion (the
+		// user's idea, 2026-12-25).
+		void add_shell_blast(interpreter& vm, const scene& tree)
+		{
+			constexpr std::size_t shell_node = 37, bomb_node = 42;
+			constexpr std::uint32_t goal_variable = 2, blast_sound = 0x00500000;
+			constexpr std::uint8_t material_type = 32;
+			constexpr float goal_reach = 4.0f, middle = 0.9f; // the shell stands on its position
+			// The bomb's five effects (procedure 503): kind and size; their materials are in its script.
+			constexpr std::array<std::pair<int, float>, 5> effects{ { { 45, 1.0f }, { 45, 1.0f }, { 46, 0.3f }, { 49, 2.0f }, { 47, 5.0f } } };
+			if(tree.nodes().size() <= bomb_node)
+				return;
+			const live_memory& m = vm.memory();
+			auto word = [&m](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+			const std::uint32_t shell = tree.node(shell_node).at.address(), bomb = tree.node(bomb_node).at.address();
+			auto behaviours_of = [&](std::uint32_t so) {
+				const std::uint32_t actor = vm.actor_of(so);
+				return actor ? word(word(word(word(word(actor + 0x0C))))) : 0u;
+			};
+			// The bomb's behaviour 1, second rule: nodes of 8 bytes, the last one at indent 0.
+			const std::uint32_t second = behaviours_of(bomb) ? word(word(behaviours_of(bomb) + 0x0C) + 4) : 0;
+			std::vector<std::uint32_t> materials;
+			for(std::uint32_t at = second; at && m.contains(at, 8) && m.u8(at + 6) != 0; at += 8)
+				if(m.u8(at + 7) == material_type)
+					materials.push_back(m.u32(at));
+			const std::uint32_t running = behaviours_of(shell);
+			if(materials.size() != effects.size() || !running)
+				return;
+			vm.on_think = [previous = std::move(vm.on_think), &vm, shell, running, materials = std::move(materials)](std::uint32_t self) {
+				if(previous)
+					previous(self);
+				if(self != shell || !vm.run_far || !vm.active(shell))
+					return;
+				live_memory& memory = vm.memory();
+				auto read = [&memory](std::uint32_t at) { return at && memory.contains(at, 4) ? memory.u32(at) : 0u; };
+				const std::uint32_t actor = vm.actor_of(shell), normal = read(read(read(actor + 0x0C)) + 4), standard = read(actor + 4);
+				const std::uint32_t goal = vm.get_variable(shell, goal_variable).words[0];
+				const auto placed = global_placement(memory, shell);
+				if(!standard || !normal || read(normal + 8) != running || !placed || !goal || !memory.contains(goal, 0x14))
+					return;
+				const vec3 at{ placed->m[0][3], placed->m[1][3], placed->m[2][3] };
+				if(std::hypot(memory.f32(goal) - at[0], memory.f32(goal + 4) - at[1], memory.f32(goal + 8) - at[2]) >= goal_reach)
+					return;
+				for(std::size_t i = 0; i < effects.size(); ++i)
+					vm.particles().start(effects[i].first, { at[0], at[1], at[2] + middle }, { 0, 0, 0 }, materials[i], effects[i].second, vm.clock() / 1000.0, shell);
+				vm.play_sound(blast_sound, shell, 115, -1);
+				// Its own script would do this up to 16 ticks later.
+				memory.write<std::uint8_t>(standard + 0x29, memory.u8(standard + 0x29) & ~0x7);
+				rearm_animation_events(memory, actor);
+			};
+		}
+
 		// Ly_10's finish. Its director (node 42, behaviour 3) switches on the "well done" page (its
 		// variable 1) only if Ly, who runs the course with him, has arrived. If she hasn't, it fetches
 		// her but forgets the page, and waits for the page's end for good in behaviour 6. Ours: the
@@ -592,6 +696,11 @@ namespace openrayman::game
 			return;
 		}
 
+		if(same_level(level, "Mapmonde"))
+		{
+			hold_hall_scenes(vm, tree);
+			add_shell_blast(vm, tree);
+		}
 		if(same_level(level, "Ly_10"))
 			add_finish_page(vm, tree);
 		if(same_level(level, "Ski_10") || same_level(level, "Ski_60"))
