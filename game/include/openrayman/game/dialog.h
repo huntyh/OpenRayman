@@ -127,7 +127,8 @@ namespace openrayman::game
 
 	// Ours: a page shows and Rayman can't move (his var16, the control flag Murfy's pages clear), or a
 	// level's own script waits on its page (interpreter::page_waits): the pad's A turns it. During a
-	// Murfy hint he plays on and A must still jump (user, 2026-11-25).
+	// Murfy hint he plays on and A must still jump (user, 2026-11-25). Never on a ride that reads the
+	// jump button itself (interpreter::jump_read_elsewhere): var16 is the ride's then, not his.
 	bool page_holds_player(interpreter& vm);
 	// Such a page also takes the pad's jump button, so the press that turns it isn't a jump.
 	bool page_takes_jump(interpreter& vm);

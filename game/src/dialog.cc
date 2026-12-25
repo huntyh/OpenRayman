@@ -1006,7 +1006,7 @@ namespace openrayman::game
 	bool page_holds_player(interpreter& vm)
 	{
 		const auto rayman = vm.main_actor();
-		return vm.page_waits() || (dialog_showing(vm) && rayman && vm.get_variable(rayman, 16).as_int() == 0);
+		return vm.page_waits() || (dialog_showing(vm) && !vm.jump_read_elsewhere() && rayman && vm.get_variable(rayman, 16).as_int() == 0);
 	}
 
 	bool page_takes_jump(interpreter& vm)

@@ -11256,15 +11256,44 @@ TEST_CASE("real data: Rodeo_10's opening takes Rayman's stand-in away; the shell
 	step(1100); // the talk ends at 1266
 	CHECK_FALSE(there());
 
-	// Riding: Rayman counts as held, but the shell itself waits for the jump button (user,
-	// 2026-12-25: A did nothing while Murfy talked), so a page may not take the press.
-	CHECK_FALSE(r.vm.jump_read_elsewhere());
+	// A real ride: the tired shell next to Rayman takes him, and becomes the main actor. Murfy's page
+	// stays up all through it. The pad's A, by the engine's own rule (feed_pad), lets Rayman off and
+	// neither turns the page nor presses the boost, B's action (user, 2026-12-25: A did nothing).
+	const std::uint32_t rayman = r.vm.main_actor();
 	const auto mind = r.m.u32(r.m.u32(r.vm.actor_of(shell) + 0x0C)), first = r.m.u32(r.m.u32(r.m.u32(mind)));
-	r.vm.set_variable(r.vm.main_actor(), 16, game::value::of(game::value_type::integer, 0));
-	r.m.write<std::uint32_t>(r.m.u32(mind + 4) + 8, first + 5 * 0x0C); // the shell's ride
-	step(3);
-	CHECK(r.vm.jump_read_elsewhere());
-	CHECK_FALSE(game::page_takes_jump(r.vm));
+	auto rides = [&] { return r.m.u32(r.m.u32(mind + 4) + 8) == first + 5 * 0x0C; };
+	keys.set_extra_button(21, 0, game::input::page_button, true);
+	game::dialogue_button page_a;
+	int pages = 0;
+	auto pad = [&](bool a, int ticks) {
+		for(int i = 0; i < ticks; ++i)
+		{
+			const bool held_page = game::page_holds_player(r.vm);
+			const auto a_does = page_a.update(held_page, held_page && game::page_takes_jump(r.vm), a);
+			pages += a_does.page;
+			keys.set_pad_button(0, game::input::page_button, a_does.page);
+			keys.set_pad_button(0, 11, a_does.jump);
+			step(1);
+		}
+	};
+	CHECK_FALSE(r.vm.jump_read_elsewhere());
+	r.put({ 49.9f, 17.0f, -13.9f });
+	pad(false, 60);
+	const auto feet = game::global_placement(r.m, rayman);
+	REQUIRE(feet);
+	game::write_transform(r.m, shell, { feet->m[0][3] + 0.3f, feet->m[1][3], feet->m[2][3] }, { 1,0,0, 0,1,0, 0,0,1 });
+	r.m.write<std::uint32_t>(r.m.u32(mind + 4) + 8, first + 10 * 0x0C); // tired
+	for(int i = 0; i < 300 && !rides(); ++i) pad(false, 1);
+	REQUIRE(rides());
+	pad(false, 60);
+	REQUIRE(rides());
+	CHECK(r.vm.main_actor() == shell);
+	CHECK(game::dialog_showing(r.vm));
+	pad(true, 6);
+	pad(false, 6);
+	CHECK(pages == 0);
+	CHECK_FALSE(rides());
+	CHECK(r.vm.main_actor() == rayman);
 
 	// The Hall of Doors' player reads the button too, but as Rayman does: pages keep the press there.
 	running_level hall(*data, "Mapmonde");

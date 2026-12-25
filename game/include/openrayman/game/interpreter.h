@@ -183,13 +183,13 @@ namespace openrayman::game
 		// The pad's A turns those too (user, 2026-12-25). Set both addresses for it to work.
 		std::uint32_t page_action = 0, enter_action = 0;
 		// The jump action (10). Something Rayman rides (the walking shell) reads it itself, to jump and to
-		// let him off, while he counts as unable to move; Murfy talks all through the ride, and his
-		// pages must not take those presses (user, 2026-12-25).
+		// let him off; Murfy talks all through the ride, and his pages must not take those presses
+		// (user, 2026-12-25). The ride is the main actor meanwhile, so compare with the level's own.
 		std::uint32_t jump_action = 0;
 		bool jump_read_elsewhere() const { return m_jump_asked && frame_number() - *m_jump_asked <= 1; }
 		void asked_just_pressed(std::uint32_t self, std::uint32_t action)
 		{
-			if(action && action == jump_action && self != main_actor()) m_jump_asked = frame_number();
+			if(action && action == jump_action && self != m_rayman) m_jump_asked = frame_number();
 			if(action && action == page_action) { m_page_asker = self; m_page_asked = frame_number(); }
 			else if(action && action == enter_action && m_page_asker == self && m_page_asked == frame_number())
 				m_page_waited = frame_number();
@@ -709,7 +709,7 @@ namespace openrayman::game
 		void note_missing(const char* kind, std::uint32_t index);
 
 		live_memory& m_memory;
-		std::uint32_t m_main_actor = 0, pending_main_actor = 0;
+		std::uint32_t m_main_actor = 0, m_rayman = 0, pending_main_actor = 0; // m_rayman: the one the level began with
 		std::map<std::uint32_t, condition_handler> m_conditions;
 		std::map<std::uint32_t, function_handler> m_functions;
 		std::map<std::uint32_t, procedure_handler> m_procedures;
