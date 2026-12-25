@@ -224,6 +224,61 @@ TEST_CASE("Loose colour key: a black key no pixel matches keys the near-black ba
 	CHECK_FALSE(apply_loose_color_key(keyed, keyed_ok));
 	CHECK(keyed_ok[3] == 0);
 	CHECK(keyed_ok[7] == 255);
+	// Knowing the picture's width, the near-black rim (r) along the background (.) goes; a pupil's
+	// dark (p) inside the picture (#) stays.
+	const auto picture = [](std::string_view pixels) {
+		std::vector<std::uint8_t> rgba;
+		for(const char c : pixels)
+		{
+			const std::uint8_t v = c == '#' ? 200 : c == 's' ? 20 : c == 'r' || c == 'p' ? 4 : 0;
+			rgba.insert(rgba.end(), { v, v, v, 255 });
+		}
+		return rgba;
+	};
+	const auto shape = [](const std::vector<std::uint8_t>& rgba) {
+		std::string out;
+		for(std::size_t i = 3; i < rgba.size(); i += 4) out += rgba[i] ? '#' : '.';
+		return out;
+	};
+	auto eye = picture(
+		".rrr..."
+		"r####r."
+		".#p##r."
+		".####.."
+		"......r");
+	CHECK(apply_loose_color_key(keyed, eye, 7));
+	CHECK(shape(eye) ==
+		"......."
+		".####.."
+		".####.."
+		".####.."
+		".......");
+	// So does the soft edge blended with the black (s), also along the texture's border.
+	auto soft = picture(
+		".rsss.."
+		".s###s."
+		".s#s#s."
+		"..sss..");
+	CHECK(apply_loose_color_key(keyed, soft, 7));
+	CHECK(shape(soft) ==
+		"......."
+		"..###.."
+		"..###.."
+		".......");
+	texture_info tiling = keyed;
+	tiling.tiling = 1;
+	auto held = picture("..r...." "..###.." "..sss..");
+	CHECK(apply_loose_color_key(tiling, held, 7));
+	CHECK(shape(held) == "......." "..###.." "...#...");
+	texture_info oil = keyed;
+	oil.name = "textures_machines\\machine_huile_nz.tga";
+	auto drop = picture("......." ".rr###." ".......");
+	CHECK_FALSE(apply_loose_color_key(oil, drop, 7));
+	CHECK(shape(drop) == "......." ".#####." ".......");
+	// A picture that is itself this dark (the line of a closed eye) stays whole.
+	auto line = picture("......." ".rrrr#." ".......");
+	CHECK_FALSE(apply_loose_color_key(keyed, line, 7));
+	CHECK(shape(line) == "......." ".#####." ".......");
 	// Not keyed, or keyed on another colour: untouched.
 	texture_info plain;
 	std::vector<std::uint8_t> dark{5, 5, 5, 255};

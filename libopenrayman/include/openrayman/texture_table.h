@@ -68,7 +68,9 @@ namespace openrayman
 	// black-keyed texture with no exactly black pixel at all, its near-black pixels (every channel at
 	// most near_black_key) as the key. True when that second step keyed anything.
 	inline constexpr std::uint8_t near_black_key = 8;
-	bool apply_loose_color_key(const texture_info& info, std::span<std::uint8_t> rgba);
+	// With the picture's width (0: unknown), a picture that does have exact black also loses the
+	// ragged near-black rim around its background (clean_key_rim in texture_table.cc).
+	bool apply_loose_color_key(const texture_info& info, std::span<std::uint8_t> rgba, std::size_t width = 0);
 
 	// Reads the texture description at a location in memory.
 	texture_info read_texture_info(const memory_image& memory, const memory_location& at);

@@ -70,7 +70,77 @@ namespace openrayman
 		}
 	}
 
-	bool apply_loose_color_key(const texture_info& info, std::span<std::uint8_t> rgba)
+	// Many black-keyed pictures have a background that is black but for a ragged rim or specks of 1..8
+	// of 255 along the picture's edge, which the exact key leaves behind as a dark border (Learn_10's
+	// mosquito, user 2026-12-25; about 70 textures have 20 such pixels or more). They go too, when they
+	// hang together with the keyed background at the texture's border: the black inside a picture (the
+	// pupils of Lum_oeil, the Teensies' eyes) isn't reached.
+	// Then the picture's soft edge, one pixel blended with the black: dark (up to 48), next to the
+	// background, with a far brighter pixel on the inside (the mosquito's eyelid drops from 220 to 8..30).
+	// `edges`: beyond the texture's border counts as background, for one that doesn't tile.
+	static bool clean_key_rim(std::span<std::uint8_t> rgba, std::size_t width, bool edges)
+	{
+		const std::size_t count = rgba.size() / 4, height = width ? count / width : 0;
+		if(height == 0 || width * height != count)
+			return false;
+		const auto brightest = [&](std::size_t i) { return std::max({ rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2] }); };
+		std::vector<std::uint8_t> reached(count);
+		std::vector<std::size_t> open, rim;
+		const auto reach = [&](std::size_t i) {
+			if(reached[i] || brightest(i) > near_black_key)
+				return;
+			reached[i] = 1;
+			open.push_back(i);
+			if(brightest(i) != 0)
+				rim.push_back(i);
+		};
+		std::size_t black = 0;
+		for(std::size_t i = 0; i < count; i++)
+		{
+			const std::size_t x = i % width, y = i / width;
+			if(brightest(i) != 0)
+				continue;
+			black++;
+			if(x == 0 || y == 0 || x == width - 1 || y == height - 1)
+				reach(i);
+		}
+		while(!open.empty())
+		{
+			const std::size_t i = open.back(), x = i % width, y = i / width;
+			open.pop_back();
+			if(x > 0) reach(i - 1);
+			if(x + 1 < width) reach(i + 1);
+			if(y > 0) reach(i - width);
+			if(y + 1 < height) reach(i + width);
+		}
+		// Hardly any black: no background was keyed (clark_dent01's gap between the teeth). Most of
+		// what shows is this dark: it is the picture (lum_blink, the line of a closed eye).
+		if(rim.empty() || black * 16 < count || rim.size() * 2 > count - black)
+			return false;
+		for(std::size_t i = 0; i < count; i++)
+		{
+			const int dark = brightest(i);
+			if(reached[i] || dark == 0 || dark > 48)
+				continue;
+			const std::size_t x = i % width, y = i / width;
+			bool beside = edges && (x == 0 || y == 0 || x == width - 1 || y == height - 1), bright = false;
+			const auto look = [&](std::size_t n) {
+				if(reached[n]) beside = true;
+				else if(brightest(n) >= dark * 2 + 40) bright = true;
+			};
+			if(x > 0) look(i - 1);
+			if(x + 1 < width) look(i + 1);
+			if(y > 0) look(i - width);
+			if(y + 1 < height) look(i + width);
+			if(beside && bright)
+				rim.push_back(i);
+		}
+		for(const std::size_t i : rim)
+			rgba[i * 4 + 3] = 0;
+		return true;
+	}
+
+	bool apply_loose_color_key(const texture_info& info, std::span<std::uint8_t> rgba, std::size_t width)
 	{
 		apply_color_key(info, rgba);
 		// Only a black key, and only when not one pixel is exactly black: then the artist's
@@ -83,15 +153,16 @@ namespace openrayman
 		// as solid black blotches under the cap (user, 2026-12-06). Named here, as a general rule would
 		// also key the black pupils of eyes (carapace_oeil1) and other deliberate dark parts.
 		static constexpr std::string_view near_black_holes[] = { "machines_cheminee_nz" };
-		const bool named = std::ranges::any_of(near_black_holes, [&](std::string_view part) {
-			std::string lower = info.name;
-			std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-			return lower.find(part) != std::string::npos;
-		});
+		// Oil is this dark up to its edge: cleaning the rim would eat holes into the drops.
+		static constexpr std::string_view dark_pictures[] = { "machine_huile" };
+		std::string lower = info.name;
+		std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+		const auto in_name = [&](std::string_view part) { return lower.find(part) != std::string::npos; };
+		const bool named = std::ranges::any_of(near_black_holes, in_name);
 		if(!named)
 			for(std::size_t i = 0; i + 3 < rgba.size(); i += 4)
 				if(rgba[i] == 0 && rgba[i + 1] == 0 && rgba[i + 2] == 0)
-					return false;
+					return !std::ranges::any_of(dark_pictures, in_name) && clean_key_rim(rgba, width, info.tiling == 0);
 		bool keyed = false;
 		for(std::size_t i = 0; i + 3 < rgba.size(); i += 4)
 			if(std::max({rgba[i], rgba[i + 1], rgba[i + 2]}) <= near_black_key)

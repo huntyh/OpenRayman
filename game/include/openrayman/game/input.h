@@ -16,14 +16,16 @@ namespace openrayman::game
 	class input
 	{
 	public:
-		// Pads and their buttons and axes, as the game numbers them: four pads, buttons 0..41, and
+		// Pads and their buttons and axes, as the game numbers them: four pads, buttons 0..42, and
 		// axes 4..9 (the first six axes of a pad, -32768..32767 raw).
 		static constexpr std::size_t pad_count = 4;
-		static constexpr std::size_t pad_button_count = 42;
+		static constexpr std::size_t pad_button_count = 43;
 		// Ours (user, 2026-12-07): unused pad button slot for SDL Back / Select -> F1 (actions 22, 23).
 		static constexpr std::size_t select_button = 40;
 		// Ours (user, 2026-12-13): unused pad button slot for SDL Right Stick click -> End (actions 19, 120: snap camera behind Rayman).
 		static constexpr std::size_t camera_reset_button = 41;
+		// A while it turns dialogue pages (action 21); jumping stays button 11.
+		static constexpr std::size_t page_button = 42;
 		// Ours (card #38): unused pad button slots to feed d-pad / left stick into keyboard-only
 		// actions 2..5 (Up/Down/Right/Left) while the F1 Knowledge of the World screen is open.
 		static constexpr std::size_t knowledge_up_button = 36;

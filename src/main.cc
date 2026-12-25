@@ -31,6 +31,7 @@
 #include <openrayman/game/options.h>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/game/cutscene_skip.h>
+#include <openrayman/game/skip_fade.h>
 #include <openrayman/game/level_fade.h>
 #include <openrayman/game/startup_splash.h>
 #include <openrayman/game/rumble.h>
@@ -38,6 +39,7 @@
 #include <openrayman/game/gameplay_fixes.h>
 #include <openrayman/game/handlers.h>
 #include <openrayman/game/dialog.h>
+#include <openrayman/game/dialogue_button.h>
 #include <openrayman/game/interpreter.h>
 #include <openrayman/game/input.h>
 #include <openrayman/game/live_memory.h>
@@ -398,7 +400,7 @@ namespace
 			std::size_t pad = 0; // the game's pad number: the first pad open is 0
 			mutable bool start = false, start_as_escape = false;
 			mutable int layout = 0; // 0 play, 1 a menu (A confirms, B goes back)
-			mutable bool page_a = false; // A also turns dialogue pages (action 21) right now
+			mutable game::dialogue_button page_a; // A also turns dialogue pages (action 21)
 			mutable std::uint32_t masked = 0; // SDL buttons held when the layout changed, ignored until let go
 		};
 		std::vector<pad_slot> pads;
@@ -520,9 +522,7 @@ namespace
 		game::cutscene_skip cutscene_skip;
 		bool music_skipping = false; // the sound player was told a skip began
 		long skip_started_tick = 0; std::uint64_t skip_started_ms = 0;
-		// Ours: a cutscene skip fades to black (1), fast-forwards behind the black (2), then fades
-		// back in (3), so its second or so of scripts doesn't look like a frozen frame (user, 2026-12-03).
-		int skip_fade = 0; float skip_fade_time = 0;
+		game::skip_fade skip_fade; // the skip's fade to black and back
 		std::string actor_note;           // the state last picked with F4/F5, shown in the title
 		// F10 (Shift+F10 with small pictures): a debug recording of what happens, for the agent to
 		// read afterwards. A folder next to the program: every drawn frame (camera, every actor's
@@ -1236,7 +1236,8 @@ namespace
 			const auto rayman = a.vm->main_actor();
 			return rayman && a.vm->get_variable(rayman, 16).as_int() == 0;
 		};
-		const bool cutscene = !menu && a.vm && (a.cutscene_skip.available(*a.vm) || (game::dialog_showing(*a.vm) && rayman_held()));
+		const bool held_page = !menu && a.vm && game::dialog_showing(*a.vm) && rayman_held();
+		const bool cutscene = held_page || (!menu && a.vm && a.cutscene_skip.available(*a.vm));
 		const int layout = menu ? 1 : 0;
 		std::uint32_t held = 0;
 		for(int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && b < 32; b++)
@@ -1264,15 +1265,12 @@ namespace
 		// cutscene can be skipped, or a dialogue page shows with Rayman held, the action that turns
 		// pages and skips (21: Space, Num1, button 10 = B in the data) also takes A, so A goes on as
 		// in modern games and B still works as in the original. Swapping A to B here before broke
-		// the Hall of Doors, where a page shows while Rayman may still jump into a door. An A held
-		// when this begins counts only after it is let go, so the jump that started a talk doesn't
-		// also turn its first page.
-		const bool a_held = pressed(SDL_GAMEPAD_BUTTON_SOUTH);
-		if(!cutscene)
-			p.page_a = false;
-		else if(!p.page_a && !a_held)
-			p.page_a = true;
-		a.input->set_extra_button(21, p.pad, 11, p.page_a);
+		// the Hall of Doors, where a page shows while Rayman may still jump into a door. Which presses
+		// are for the page and which jump: dialogue_button.h.
+		const auto a_does = p.page_a.update(cutscene, held_page, pressed(SDL_GAMEPAD_BUTTON_SOUTH));
+		down[openrayman::game::input::page_button] = a_does.page;
+		a.input->set_extra_button(21, p.pad, openrayman::game::input::page_button, true);
+		if(!menu && !a_does.jump) down[11] = false;
 		// Ours (user, 2026-12-07): Back / Select acts as F1 (actions 22 and 23, which only test
 		// keyboard F1 in the data): hold next to a stone to call Murfy back, or press/hold for
 		// the Knowledge of the World screen.
@@ -1343,8 +1341,6 @@ namespace
 	// out over the new level is twice as quick as the fade in (user and a Revolution decomp author,
 	// 2026-11-21).
 	constexpr float loading_fade = 0.5f, loading_fade_out = 0.2f, loading_hold = 2.0f;
-	// The cutscene skip's fade to black and back (user, 2026-12-03).
-	constexpr float skip_fade_in = 0.2f, skip_fade_out = 0.3f;
 
 	// The picture the level's own DSB names for its loading screen (its vignette section), one of
 	// them at random as the spec says ("Random<VigLoadLearn,1,1,VigLoadMisc,1,6>"); the Hall of
@@ -4252,12 +4248,8 @@ namespace
 			a.device->draw(0, 4);
 		}
 
-		if(a.loading && a.skip_fade)
-		{
-			const float alpha = a.skip_fade == 1 ? a.skip_fade_time / skip_fade_in
-				: a.skip_fade == 2 ? 1.0f : 1 - a.skip_fade_time / skip_fade_out;
-			a.loading->draw_black(std::clamp(alpha, 0.0f, 1.0f), w, h);
-		}
+		if(a.loading && a.skip_fade.at != game::skip_fade::phase::none)
+			a.loading->draw_black(a.skip_fade.darkness(), w, h);
 		if(a.loading)
 		{
 			// OPENRAYMAN_LOADING_PREVIEW=<picture> shows a loading screen fully (screenshots).
@@ -5403,12 +5395,10 @@ try
 		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out) && !a.level_fade.scripts_paused() && !a.splash.active())
 		{
 			game::profiler::scope timed(game::profiler::zone::scripts);
-			if(a.cutscene_skip.running() && a.skip_fade != 2 && a.skip_fade_time < skip_fade_in)
+			if(a.cutscene_skip.running() && a.skip_fade.darken(float(dt)))
 			{
 				// The scene plays on while the screen fades to black (and its sound with it).
-				if(a.skip_fade != 1) { a.skip_fade = 1; a.skip_fade_time = 0; }
-				a.skip_fade_time += float(dt);
-				const float gain = std::max(0.0f, 1 - a.skip_fade_time / skip_fade_in);
+				const float gain = 1 - a.skip_fade.darkness();
 				if(a.sounds) a.sounds->set_master_gain(gain);
 				if(a.music) a.music->set_gain(gain);
 				a.sound_gain = gain;
@@ -5416,7 +5406,6 @@ try
 			}
 			else if(a.cutscene_skip.running())
 			{
-				a.skip_fade = 2;
 				if(a.sounds) a.sounds->set_master_gain(0);
 				if(a.music) a.music->set_gain(0);
 				a.sound_gain = 0;
@@ -5427,15 +5416,12 @@ try
 				snapshot_tick_placements(a, true);
 				follow_skip_music();
 				// Into a new level the black stays until its loading picture has come in.
-				a.skip_fade = a.vm && !a.vm->level_request.empty() ? 2 : 3;
-				a.skip_fade_time = 0;
+				a.skip_fade.finish(a.vm && !a.vm->level_request.empty());
 			}
 			else
 			{
-				// A skip stopped during its fade-in fades back from where it got to.
-				if(a.skip_fade == 1) { a.skip_fade = 3; a.skip_fade_time = skip_fade_out * (1 - std::min(1.0f, a.skip_fade_time / skip_fade_in)); }
-				if(a.skip_fade == 3 && (a.skip_fade_time += float(dt)) >= skip_fade_out) a.skip_fade = 0;
-				if(a.skip_fade == 2 && a.loading_at != app::loading_phase::none && a.loading_at != app::loading_phase::in) a.skip_fade = 0;
+				a.skip_fade.lighten(float(dt));
+				if(a.skip_fade.at == game::skip_fade::phase::black && a.loading_at != app::loading_phase::none && a.loading_at != app::loading_phase::in) a.skip_fade = {};
 				a.animation_time += dt * a.fast_forward;
 				run_scripts(a, dt * a.fast_forward);
 			}
@@ -5460,8 +5446,9 @@ try
 			}
 			if(a.loading_at == app::loading_phase::none)
 			{
-				a.level_fade.begin(a.skip_fade == 2);
-				if(a.skip_fade == 2) a.skip_fade = 0;
+				const bool black = a.skip_fade.at == game::skip_fade::phase::black;
+				a.level_fade.begin(black);
+				if(black) a.skip_fade = {};
 			}
 		}
 		if(!rumble_ready(a)) stop_rumble(a);

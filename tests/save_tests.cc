@@ -6,6 +6,8 @@
 #include <openrayman/game_data.h>
 #include <openrayman/game/saves.h>
 #include <openrayman/game/level_fade.h>
+#include <openrayman/game/skip_fade.h>
+#include <openrayman/game/dialogue_button.h>
 #include <openrayman/game/startup_splash.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/animation_player.h>
@@ -1686,4 +1688,68 @@ TEST_CASE("real data: Continue appears on the very first tick the main menu entr
   std::error_code ignored;
   std::filesystem::remove_all(root, ignored);
  }
+}
+
+TEST_CASE("every cutscene skip fades to black before it runs, not only the first")
+{
+	game::skip_fade fade;
+	for(int skip = 0; skip < 3; skip++)
+	{
+		float last = 0;
+		int frames = 0;
+		while(fade.darken(1 / 60.0f))
+		{
+			CHECK(fade.darkness() > last);
+			last = fade.darkness();
+			frames++;
+		}
+		CHECK(frames >= 12); // 0.2 s
+		CHECK(frames <= 13);
+		CHECK(last == 1.0f); // a black frame was shown before the fast-forward
+		CHECK_FALSE(fade.darken(1 / 60.0f));
+		fade.finish(false);
+		CHECK(fade.darkness() == 1.0f);
+		for(int i = 0; i < 20; i++) fade.lighten(1 / 60.0f);
+		CHECK(fade.at == game::skip_fade::phase::none);
+	}
+
+	// Stopped halfway it turns back from there, and a skip during that picks up again from there.
+	for(int i = 0; i < 6; i++) fade.darken(1 / 60.0f);
+	const float half = fade.darkness();
+	fade.lighten(0);
+	CHECK(fade.darkness() == doctest::Approx(half));
+	fade.darken(0);
+	CHECK(fade.darkness() == doctest::Approx(half));
+
+	fade.finish(true); // into another level
+	fade.lighten(1);
+	CHECK(fade.darkness() == 1.0f);
+}
+
+TEST_CASE("the A press that closes the last dialogue page doesn't jump")
+{
+	game::dialogue_button a;
+	auto r = a.update(false, false, true); // playing: A jumps
+	CHECK(r.jump);
+	CHECK_FALSE(r.page);
+	r = a.update(true, true, true); // that jump starts a talk: it doesn't turn the first page
+	CHECK_FALSE(r.page);
+	a.update(true, true, false);
+
+	r = a.update(true, true, true); // turns (and closes) the page
+	CHECK(r.page);
+	CHECK_FALSE(r.jump);
+	r = a.update(false, false, true); // the talk is over, A still held
+	CHECK_FALSE(r.page);
+	CHECK_FALSE(r.jump);
+	a.update(false, false, false);
+	r = a.update(false, false, true); // a new press jumps again
+	CHECK(r.jump);
+	a.update(false, false, false);
+
+	// A letterboxed scene where Rayman can already move: A does both, as before.
+	a.update(true, false, false);
+	r = a.update(true, false, true);
+	CHECK(r.page);
+	CHECK(r.jump);
 }

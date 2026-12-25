@@ -429,7 +429,7 @@ namespace openrayman
 					// Visual improvements: a black key that no pixel matches exactly keys the near-black
 					// background it was meant for (Bast_20's pirate; the original shows black squares).
 					if(m_loose_keys)
-						apply_loose_color_key(info, gf.rgba);
+						apply_loose_color_key(info, gf.rgba, gf.width);
 					else
 						apply_color_key(info, gf.rgba);
 					// The game converts textures to 16-bit colour (5 bits a channel), which turns anything
