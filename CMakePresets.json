@@ -37,13 +37,13 @@
 			"name": "windows-package",
 			"inherits": "windows-debug",
 			"displayName": "Windows download package",
-			"cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "OPENRAYMAN_VULKAN": "ON", "OPENRAYMAN_STATIC_RUNTIME": "ON" }
+			"cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "OPENRAYMAN_VULKAN": "ON", "OPENRAYMAN_STATIC_RUNTIME": "ON", "OPENRAYMAN_DEV_TOOLS": "OFF" }
 		},
 		{
 			"name": "linux-package",
 			"inherits": "linux-debug",
 			"displayName": "Linux download package",
-			"cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "OPENRAYMAN_VULKAN": "ON", "OPENRAYMAN_STATIC_RUNTIME": "ON" }
+			"cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "OPENRAYMAN_VULKAN": "ON", "OPENRAYMAN_STATIC_RUNTIME": "ON", "OPENRAYMAN_DEV_TOOLS": "OFF" }
 		}
 	],
 	"buildPresets": [

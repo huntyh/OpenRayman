@@ -17,4 +17,9 @@ TEST_CASE("the mouse pointer hides when the mouse rests and comes back with it")
 	CHECK_FALSE(cursor.visible(4000, true, false));
 	cursor.moved(4100, 1, 0);
 	CHECK(cursor.visible(4100, true, false));
+
+	// Hidden, it is asked for again once a second, not every frame.
+	CHECK(cursor.hide_again(7000));
+	CHECK_FALSE(cursor.hide_again(7016));
+	CHECK(cursor.hide_again(8000));
 }

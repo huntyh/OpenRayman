@@ -163,6 +163,12 @@ On first start without `--game`, a folder picker asks for your Rayman 2 folder a
 It opens the main menu, as the game does, or the level given with `--level`. A `--save` without
 `--level` restores into The Woods of Light (`Learn_10`).
 
+**Testing keys.** The fly camera, the texture browser, the music player and the debug recording below
+are for testing. A build of your own has them; the downloads leave them off, so there Tab does nothing
+and a level can't be left by accident. `--dev-tools on` (or `OPENRAYMAN_DEV_TOOLS=1` in the
+environment, which also works through the launcher) turns them on, `--dev-tools off` turns them off,
+and `--camera` turns them on unless you say otherwise. Esc, O, F8, F9 and F11 work either way.
+
 In a level:
 
 | Key | Action |

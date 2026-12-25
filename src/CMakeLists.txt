@@ -30,7 +30,8 @@ if(WIN32)
 	target_sources(openrayman PRIVATE "${PROJECT_SOURCE_DIR}/win32/app.rc")
 endif()
 
-target_compile_definitions(openrayman PRIVATE OPENRAYMAN_VULKAN=$<BOOL:${OPENRAYMAN_VULKAN}>)
+target_compile_definitions(openrayman PRIVATE OPENRAYMAN_VULKAN=$<BOOL:${OPENRAYMAN_VULKAN}>
+	OPENRAYMAN_DEV_TOOLS=$<BOOL:${OPENRAYMAN_DEV_TOOLS}>)
 if(OPENRAYMAN_VULKAN)
 	set(shader_dir "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan_shaders")
 	set(shader_output "${CMAKE_CURRENT_BINARY_DIR}/vulkan_shaders")

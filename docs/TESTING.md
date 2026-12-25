@@ -63,6 +63,9 @@ another line if the game recovers. Mention or paste that file when you report a 
 
 ### F10: record just the moment something goes wrong
 
+In a download (the zip or the AppImage) the testing keys, F10 and Tab among them, are off: start it with
+`--dev-tools on`, or with `OPENRAYMAN_DEV_TOOLS=1` in the environment.
+
 While the game runs (playing or flying), press **F10** to start a debug recording and **F10** again to
 stop it; **Shift+F10** starts one that also saves a small picture every 4 ticks. A red square in the top
 right corner (and "RECORDING" in the title) shows it is on. Each recording is a folder

@@ -528,6 +528,10 @@ namespace
 		std::vector<std::pair<std::size_t, std::uint32_t>> scripted_scenery; // place in the level's geometry, super object
 		bool scripts = true;
 		double script_clock = 0;                 // seconds not yet run as ticks
+		// The keys for testing: the fly camera (Tab) with its own keys, F10's recording, F12's fast
+		// forward, the texture browser and music player. The downloads leave them out, so nobody flies
+		// off by accident (user, 2026-12-25); --dev-tools on or OPENRAYMAN_DEV_TOOLS=1 brings them back.
+		bool dev_tools = OPENRAYMAN_DEV_TOOLS != 0;
 		int fast_forward = 1;                    // F12 held: the game runs this many times faster (testing)
 		game::cutscene_skip cutscene_skip;
 		bool music_skipping = false; // the sound player was told a skip began
@@ -984,6 +988,11 @@ namespace
 		std::string title = std::format("OpenRayman {}", version);
 		if(!a.game)
 			title += " - press O to choose your Rayman 2 folder";
+		else if(!a.dev_tools)
+		{
+			if(!a.level_error.empty())
+				title += " (ERROR: " + a.level_error + ")";
+		}
 		else if(a.mode == app::view::level)
 		{
 			const auto& levels = a.game->game_dsb().levels;
@@ -3825,7 +3834,7 @@ namespace
 			else if(a.input && a.camera_super_object && !a.chose_view)
 			{
 				a.playing = true;
-				a.actor_note = "playing: keys go to the game, Tab to fly";
+				a.actor_note = (a.dev_tools ? "playing: keys go to the game, Tab to fly" : "");
 			}
 			a.chose_view = true;
 			if(a.start_place && a.vm && a.start_place_tick == 0)
@@ -4629,7 +4638,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	if(const char* splash_env = std::getenv("OPENRAYMAN_SPLASH"))
 		if(std::string_view(splash_env) == "0")
 			no_splash = true;
-	std::optional<bool> lighting, edge_clamp;
+	std::optional<bool> lighting, edge_clamp, dev_tools;
+	if(const char* dev = std::getenv("OPENRAYMAN_DEV_TOOLS"); dev && *dev)
+		dev_tools = std::string_view(dev) != "0";
 	std::optional<float> luminosity;
 	for(int n = 1; n < argc; ++n)
 		if(std::string_view(argv[n]) == "--renderer" && n + 1 == argc)
@@ -4788,6 +4799,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			luminosity = std::strtof(argv[n + 1], nullptr);
 		else if(arg == "--edge-clamp") // on (default) or off, to compare texture edges; F2 in the viewer
 			edge_clamp = std::string(argv[n + 1]) != "off";
+		else if(arg == "--dev-tools") // on or off: the testing keys (app::dev_tools)
+			dev_tools = std::string(argv[n + 1]) != "off";
 		else if(arg == "--camera")
 		{
 			// x,y,z,yaw,pitch with angles in degrees, for reproducible screenshots.
@@ -4811,6 +4824,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			}
 		}
 	}
+	// --camera starts flying, which only the testing keys can leave.
+	a->dev_tools = dev_tools.value_or(a->dev_tools || a->start_camera.has_value());
 	// A plain start boots like the game: the main menu. --level (or a --save, which restores into
 	// Learn_10 unless a level is given) picks a level directly.
 	if(!explicit_level && !a->save_slot)
@@ -5088,7 +5103,7 @@ try
 					update_profile_texture(a, { "profiling..." });
 				return SDL_APP_CONTINUE;
 			}
-			if(event->key.key == SDLK_F10 && !event->key.repeat)
+			if(a.dev_tools && event->key.key == SDLK_F10 && !event->key.repeat)
 			{
 				toggle_recording(a, (event->key.mod & SDL_KMOD_SHIFT) != 0);
 				return SDL_APP_CONTINUE;
@@ -5101,7 +5116,7 @@ try
 				a.device->set_vsync(a.vsync);
 				return SDL_APP_CONTINUE;
 			}
-			if(a.mode == app::view::level && event->key.key == SDLK_TAB && !event->key.repeat)
+			if(a.dev_tools && a.mode == app::view::level && event->key.key == SDLK_TAB && !event->key.repeat)
 			{
 				stop_looking(a);
 				a.playing = !a.playing && a.input;
@@ -5121,6 +5136,8 @@ try
 					a.input->set_key(key, true);
 				return SDL_APP_CONTINUE;
 			}
+			if(!a.dev_tools && event->key.key != SDLK_ESCAPE && event->key.key != SDLK_O && event->key.key != SDLK_F11)
+				break;
 			if(a.mode == app::view::level)
 			{
 				switch(event->key.key)
@@ -5266,7 +5283,7 @@ try
 				}
 				break;
 			}
-			if(a.mode == app::view::level && event->button.button == SDL_BUTTON_RIGHT)
+			if(a.dev_tools && a.mode == app::view::level && event->button.button == SDL_BUTTON_RIGHT)
 			{
 				a.looking = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
 				SDL_SetWindowRelativeMouseMode(a.window(), a.looking);
@@ -5342,6 +5359,7 @@ try
 
 	const bool show_cursor = a.cursor.visible(SDL_GetTicks(), (SDL_GetWindowFlags(a.window()) & SDL_WINDOW_INPUT_FOCUS) != 0, menu_open(a));
 	if(show_cursor != SDL_CursorVisible()) show_cursor ? SDL_ShowCursor() : SDL_HideCursor();
+	else if(!show_cursor && a.cursor.hide_again(SDL_GetTicks())) SDL_SetCursor(nullptr); // redraws it as it should be: hidden
 
 	std::optional<fs::path> picked;
 	{
@@ -5376,7 +5394,7 @@ try
 	{
 		// WASD to move, Space/E up, Ctrl/Q down, Shift for faster.
 		const bool* keys = SDL_GetKeyboardState(nullptr);
-		if(a.playing)
+		if(a.playing || !a.dev_tools)
 		{
 			static const bool none[SDL_SCANCODE_COUNT] = {};
 			keys = none;
@@ -5413,7 +5431,7 @@ try
 		// (user, 2026-11-16).
 		// Holding F12 fast-forwards the whole game 8x (scripts, animations, cutscenes): a testing aid
 		// for scenes that have to be replayed often (user, 2026-11-20).
-		a.fast_forward = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F12] && !menu_open(a) ? 8 : 1;
+		a.fast_forward = a.dev_tools && SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F12] && !menu_open(a) ? 8 : 1;
 		if(a.vm)
 		{
 			// Holding Enter or the pad's Y skips (few keyboards still have Pause; user 2026-11-24/25;
