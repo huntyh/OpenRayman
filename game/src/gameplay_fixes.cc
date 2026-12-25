@@ -411,6 +411,36 @@ namespace openrayman::game
 
 	namespace
 	{
+		// Falling off Ssssam (Ski_10, Ski_60). While he is towed the player is the rider actor, and
+		// Rayman himself waits as a passenger: behaviour 10, his variable 9 at 100. The rider's
+		// behaviour 10 gives him back (procedures 83 and 67: behaviour 9, variable 8 = 2, "fall"). But
+		// reflexes run before behaviours, so for one more tick the passenger's reflex answers, and a
+		// hit in that tick (a piranha biting twice) sends him back to being a passenger, of a tow
+		// that is over: he hung there for good (user, 2026-12-25). Ours: he falls after all.
+		void add_tow_fall(interpreter& vm)
+		{
+			constexpr std::uint32_t behaviour_size = 0x0C, fall = 9, passenger = 10;
+			constexpr std::uint32_t kind_variable = 8, stance_variable = 9;
+			constexpr int falling = 2, towed = 100; // Ssssam puts 9 in the kind when a ride begins
+			const std::uint32_t rayman = vm.main_actor();
+			vm.on_think = [previous = std::move(vm.on_think), &vm, rayman](std::uint32_t self) {
+				if(previous)
+					previous(self);
+				if(self != rayman || vm.main_actor() != rayman)
+					return;
+				const live_memory& m = vm.memory();
+				auto word = [&m](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+				const std::uint32_t actor = vm.actor_of(rayman), brain = actor ? word(actor + 0x0C) : 0;
+				const std::uint32_t mind = word(brain), model = word(mind), normal = mind ? word(mind + 4) : 0;
+				const std::uint32_t behaviours = word(model), array = word(behaviours);
+				if(!normal || !array || !m.contains(behaviours + 4, 1) || m.u8(behaviours + 4) <= passenger)
+					return;
+				if(word(normal + 8) == array + passenger * behaviour_size &&
+					vm.get_variable(rayman, stance_variable).as_int() == towed && vm.get_variable(rayman, kind_variable).as_int() == falling)
+					vm.change_behaviour(normal, array + fall * behaviour_size, true);
+			};
+		}
+
 		// Ski_10's swinging axe (node 29) has no script: it is scenery, and the water-ski rider (node
 		// 24) goes straight through it. Ours: the blade knocks him back. It reports a wall contact just
 		// before he thinks, so his own script answers as it does to a bump into a wall (macro 2: thrown
@@ -512,6 +542,8 @@ namespace openrayman::game
 			return;
 		}
 
+		if(same_level(level, "Ski_10") || same_level(level, "Ski_60"))
+			add_tow_fall(vm);
 		if(!same_level(level, "Ski_10"))
 			return;
 		add_fish_splashes(vm, tree);

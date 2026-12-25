@@ -2397,6 +2397,18 @@ show the rider again at 32 ms. The real-data test drives the bomb approach
 without steering and places the rider at the L4 approach for the pole check.
 It also checks steering and jumping after repeated returns.
 
+#### Falling off: the tick between rider and Rayman (2026-12-25)
+
+While towed, Rayman waits as a passenger: normal behaviour 10, reflex 1, var9 = 100. The rider's
+behaviour 10 makes him the player again and gives him behaviour 9 with var8 = 2 (fall). Reflexes
+run before behaviours, so on the next tick reflex 1 still answers. If he is hit in that tick
+(Ski_10's piranha, node 19, bites whoever is the player), macro 16 sends him to behaviour 14,
+which returns him to behaviour 10 because var9 is still 100 and the hit's kind is below 50. No
+one takes him out of it: he hangs in the air for good. `add_tow_fall` gives him behaviour 9 again.
+
+Where this came from: own analysis of both levels' scripts (`ortool brain`), two of our own F10
+recordings of the hang, and a headless replay that hits the tick (Left held 8 ticks before the fish).
+
 #### Steering, tow path and ramps (card #242 follow-up, 2026-12-14)
 
 The rider actor (`Ski_10` node 24, `Ski_60` node 23) and Ssssam (`Ski_10` node 18,

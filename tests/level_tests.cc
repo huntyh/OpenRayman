@@ -9280,8 +9280,10 @@ TEST_CASE("real data: Ski_60 returns to the tow after a bomb or pole impact")
 		game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
 	};
 
-	bool pole = false;
+	game::install_gameplay_fixes(vm, tree, "Ski_60");
+	bool pole = false, bitten = false;
 	SUBCASE("first falling bomb, then steer clear") {}
+	SUBCASE("bitten in the tick Rayman is given back") { bitten = true; }
 	SUBCASE("recorded L4 pole approach, then jump the bomb") { pole = true; }
 	for(int attempt = 0; attempt < 2; ++attempt)
 	{
@@ -9317,6 +9319,14 @@ TEST_CASE("real data: Ski_60 returns to the tow after a bomb or pole impact")
 		p = game::global_placement(m, rider);
 		REQUIRE(p);
 		CHECK(std::abs(p->m[1][3] - (pole ? -4934.906f : -4957.797f)) < 1);
+		if(bitten)
+		{
+			// What a hit in that tick leaves behind: Rayman a passenger again (behaviour 10).
+			step();
+			const auto his_mind = m.u32(m.u32(vm.actor_of(rayman) + 0xC)), his = m.u32(his_mind + 4), list = m.u32(m.u32(m.u32(his_mind)));
+			REQUIRE(m.u32(his + 8) == list + 12 * 9);
+			vm.change_behaviour(his, list + 12 * 10, true);
+		}
 		for(int i = 0; i < 150 && !vm.restart_requested; ++i) step();
 		CHECK_FALSE(towed());
 		REQUIRE(vm.main_actor() == rayman);
@@ -10565,6 +10575,105 @@ TEST_CASE("real data: Ski_10's small fishes splash out of the water and back in"
 		const auto still = game::global_placement(m, fish);
 		for(int i = 0; i < 3; ++i) CHECK(still->m[i][3] == doctest::Approx(near->m[i][3]));
 	}
+}
+
+TEST_CASE("real data: bitten off Ssssam's rope by the Ski_10 piranha, Rayman falls and rides again")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	level_files files = load_level_files(*game, "Ski_10");
+	level_header header = read_level_header(files);
+	scene tree(files.memory, header);
+	animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const auto actions = read_input_actions(files);
+	const auto initial_actors = read_actors(files.memory, tree, bank);
+
+	game::live_memory m(files.memory);
+	REQUIRE(header.main_actor);
+	const std::uint32_t rayman = header.main_actor->address();
+	game::interpreter vm(m, rayman);
+	{
+		std::vector<std::uint32_t> always_wake;
+		always_wake.reserve(header.always_wake.size());
+		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
+		vm.set_always_wake(std::move(always_wake));
+	}
+	game::register_handlers(vm);
+	game::register_dialog_handlers(vm);
+	game::set_dialog_resolver(vm, files);
+	vm.set_world(world);
+	vm.set_animations(&bank);
+	game::install_level_events(m, bank);
+	std::vector<std::uint32_t> actors;
+	for(const scene_node& n : tree.nodes())
+		if(n.type == super_object_type::actor)
+			actors.push_back(n.at.address());
+	vm.set_actors(actors);
+	for(const actor_set::entry& e : initial_actors.actors)
+		game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+
+	// Story bit 852 marks Sam freed from the dock cage (node 50 removes itself and leaves node 18 active).
+	REQUIRE(vm.set_story_bit(actors, 852));
+
+	game::input keys(m, actions);
+	const std::uint32_t cage_so = tree.node(6).at.address();
+	const std::uint32_t ski_so = tree.node(24).at.address();
+	const std::uint32_t rayman_actor = vm.actor_of(rayman);
+	const std::uint32_t rayman_std = m.u32(rayman_actor + 4);
+	constexpr float yaw = -79.0f * 3.14159265f / 180.0f;
+	const float c = std::cos(yaw), s = std::sin(yaw);
+
+	game::install_gameplay_fixes(vm, tree, "Ski_10");
+
+	auto step = [&] {
+		keys.step();
+		game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
+		for(std::uint32_t so : actors)
+			if(vm.active(so))
+				if(auto a = vm.actor_of(so); a && m.contains(a + 4, 4))
+					if(auto st = m.u32(a + 4); st && m.contains(st + 0x24, 4))
+						m.write<std::uint32_t>(st + 0x24, m.u32(st + 0x24) & ~0x800u);
+	};
+	const auto normal = m.u32(m.u32(m.u32(vm.actor_of(ski_so) + 0xC)) + 4);
+	const auto behaviours = m.u32(m.u32(m.u32(m.u32(m.u32(vm.actor_of(ski_so) + 0xC)))));
+	auto behaviour = [&] { return int(m.u32(normal + 8) - behaviours) / 12; };
+	int tick = 0;
+	for(; tick < 900 && !(vm.main_actor() == ski_so && behaviour() == 3); ++tick)
+	{
+		if(tick == 240) vm.remove(cage_so);
+		if(tick == 250)
+			game::write_transform(m, rayman, { 7.51f, -20.90f, -27.75f }, { -s, c, 0, -c, -s, 0, 0, 0, 1 });
+		keys.set_key(0x39, tick >= 260 && tick < 275);
+		step();
+	}
+	REQUIRE(vm.main_actor() == ski_so);
+	REQUIRE(behaviour() == 3);
+
+	const std::uint32_t ray_mind = m.u32(m.u32(rayman_actor + 0xC)), ray_normal = m.u32(ray_mind + 4), ray_behaviours = m.u32(m.u32(m.u32(ray_mind)));
+	auto rayman_behaviour = [&] { return int(m.u32(ray_normal + 8) - ray_behaviours) / 12; };
+	// How long Left is held just before the fish decides whether its second bite falls in the tick
+	// Rayman is given back, still a passenger (behaviour 10): he then hung there for good (user, 2026-12-25).
+	int left = 0;
+	SUBCASE("one bite") {}
+	SUBCASE("bitten again in the tick he is given back") { left = 8; }
+	const int health = m.u8(rayman_std + 0x21);
+	int as_passenger = 0;
+	for(int i = 0; i < 1000 && vm.restart_count == 0; ++i)
+	{
+		keys.set_key(0xCB, i >= 420 && i < 420 + left);
+		step();
+		if(vm.main_actor() == rayman && rayman_behaviour() == 10 && vm.get_variable(rayman, 9).as_int() == 100) ++as_passenger;
+	}
+	INFO("behaviour ", rayman_behaviour(), " passenger ticks ", as_passenger);
+	CHECK(vm.restart_count == 1);
+	CHECK(as_passenger < 10); // the fall into the water passes through it for a moment too
+	CHECK(m.u8(rayman_std + 0x21) < health);
+	const auto back = game::global_placement(m, rayman);
+	REQUIRE(back);
+	CHECK(std::hypot(back->m[0][3] - 4.13f, back->m[1][3] + 21.88f) < 2.0f); // at the dock again
 }
 
 TEST_CASE("real data: Ski_10's swinging axe knocks the water-ski rider back, no more")
