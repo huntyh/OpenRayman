@@ -59,12 +59,23 @@ namespace openrayman::game
 			std::size_t node;
 			std::array<float, 3> start;
 			float fallback_rise; // matches floor + 2.5 when vm.world() has no collision loaded
+			float rest_depth; // how much deeper than the level's own spot it waits: wholly in the ground
+			float wake_depth; // and from where it rises at its own speed: its head just under the floor
 		};
 
 		constexpr rising_chicken_spec ski_10_rising_chickens[] = {
-			{ 33, { 57.54f, 108.87f, -7.63f }, 4.5f }, // floor at start: -5.56 -> -3.06
-			{ 34, { 81.96f, 108.56f,  0.52f }, 2.0f }, // floor at start: -0.02 -> +2.48
+			{ 33, { 57.54f, 108.87f, -7.63f }, 4.5f, 2.6f, 1.1f }, // floor at start: -5.56 -> -3.06
+			{ 34, { 81.96f, 108.56f,  0.52f }, 2.0f, 5.5f, 4.0f }, // floor at start: -0.02 -> +2.48
 		};
+
+		// They wait in the ground (user, 2026-12-25). The game hides them until the camera is 26 units
+		// away, where they fade in and start; drawn from afar (Visual improvements, card 245) they stood
+		// there switched off, 33 half out of the floor and 34 on it. So they wait `rest_depth` deeper,
+		// out of sight and out of the shots' way, and a shot that reaches one all the same is forgotten:
+		// it used to wait in the collision event and kill the chicken the moment it woke. Awake, one
+		// comes up quickly to `wake_depth` and from there at its own speed, and the distance pause no
+		// longer applies: backing off while it rose made it vanish.
+		constexpr float chicken_hurry = 0.15f; // extra units per tick below wake_depth
 
 		constexpr float chicken_start_tolerance = 1.0f;
 		constexpr float chicken_ground_clearance = 2.5f;
@@ -88,6 +99,7 @@ namespace openrayman::game
 		{
 			std::uint32_t super_object = 0;
 			std::uint32_t normal = 0;
+			std::uint32_t resting_behaviour = 0;
 			std::uint32_t launch_behaviour = 0;
 			std::uint32_t chase_behaviour = 0;
 			std::uint32_t resting_state = 0; // the stiff pose the level saved it in (the family's state 11)
@@ -95,6 +107,7 @@ namespace openrayman::game
 			std::uint32_t attack_state = 0; // the family's state 1, what they attack in (through state 2)
 			float start_z = 0;
 			float fallback_rise = 0;
+			float wake_z = 0;
 		};
 
 		float distance_sq(const affine& placed, const std::array<float, 3>& expected)
@@ -618,6 +631,7 @@ namespace openrayman::game
 			targets.push_back({
 				so,
 				normal,
+				behaviour_array,
 				behaviour_array + 1 * behaviour_size,
 				behaviour_array + 2 * behaviour_size,
 				resting_state,
@@ -625,11 +639,35 @@ namespace openrayman::game
 				attack_state,
 				placed->m[2][3],
 				spec.fallback_rise,
+				placed->m[2][3] - spec.wake_depth,
 			});
+			affine buried = *placed;
+			buried.m[2][3] -= spec.rest_depth;
+			set_global_placement(vm.memory(), so, buried);
 		}
 
 		if(targets.empty())
 			return;
+
+		// Runs even while the chicken is paused, so also right after a restart put it back.
+		vm.before_think = [prev = std::move(vm.before_think), &vm, targets](std::uint32_t self) {
+			for(const rising_chicken_target& c : targets)
+			{
+				if(c.super_object != self)
+					continue;
+				live_memory& mem = vm.memory();
+				if(!mem.contains(c.normal + 0x08, 4) || mem.u32(c.normal + 0x08) != c.resting_behaviour)
+				{
+					vm.keep_far_pause.erase(self);
+					break;
+				}
+				vm.keep_far_pause.insert(self);
+				if(has_collision_event(mem, vm, self))
+					mem.write<std::uint8_t>(mem.u32(vm.actor_of(self) + actor_collision_offset) + collision_event_priority_offset, 0);
+				break;
+			}
+			return prev && prev(self);
+		};
 
 		vm.on_think = [prev = std::move(vm.on_think), &vm, targets = std::move(targets)](std::uint32_t self) {
 			if(prev)
@@ -665,9 +703,15 @@ namespace openrayman::game
 						vm.memory().write<std::uint32_t>(standard + 0x24, mem.u32(standard + 0x24) & ~animation_frozen);
 					change_state(vm.memory(), data, c.rising_state, false, vm.clock(), false, actor);
 				}
-				const auto placed = global_placement(mem, self);
+				auto placed = global_placement(mem, self);
 				if(!placed)
 					return;
+				if(placed->m[2][3] < c.wake_z)
+				{
+					placed->m[2][3] = std::min(placed->m[2][3] + chicken_hurry, c.wake_z);
+					set_global_placement(vm.memory(), self, *placed);
+					return;
+				}
 				const float x = placed->m[0][3];
 				const float y = placed->m[1][3];
 				const float z = placed->m[2][3];

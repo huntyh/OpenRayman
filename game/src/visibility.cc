@@ -75,7 +75,8 @@ namespace openrayman::game
 			if(bits & 0x200000)
 				if(auto placement = global_placement(memory, so))
 					vm.follow_motion(vm.limit_motions, vm.frozen_by_limit, so,
-						{ placement->m[0][3], placement->m[1][3], placement->m[2][3] }, outside, (bits & 0x800u) != 0);
+						{ placement->m[0][3], placement->m[1][3], placement->m[2][3] },
+						outside && !vm.far_only_lifted(so), (bits & 0x800u) != 0); // a lifted one runs on: not frozen
 			if(fade < 1) vm.distance_alpha[so] = std::max(fade, 0.0f);
 			else vm.distance_alpha.erase(so);
 		};

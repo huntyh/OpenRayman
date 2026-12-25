@@ -8673,7 +8673,7 @@ TEST_CASE("real data: Ski_10 side-tunnel chickens rise clear of the ground and s
 		int switch_tick = -1;
 		float z_at_switch = 0;
 		float dist_at_switch = 0;
-		for(int tick = 2; tick <= 260; ++tick)
+		for(int tick = 2; tick <= 340; ++tick)
 		{
 			game::update_camera_visibility(vm, camera, 4.f / 3.f);
 			game::step(vm, actors);
@@ -8798,6 +8798,8 @@ TEST_CASE("real data: shots kill chasing Ski_10 side-tunnel chickens")
 		const std::uint32_t chicken_standard = m.u32(chicken + 4);
 		const std::uint32_t chicken_set = m.u32(chicken + 0x14);
 
+		// Its part of the level wakes when Rayman comes (tick 280), and 34 has further to rise.
+		const int shot = t.node == 33 ? 340 : 490;
 		bool chased = false;
 		int hit_tick = -1;
 		int die_tick = -1;
@@ -8807,11 +8809,11 @@ TEST_CASE("real data: shots kill chasing Ski_10 side-tunnel chickens")
 		vec3 death_pos{};
 		std::size_t errors = 0;
 
-		for(int tick = 0; tick < 420; ++tick)
+		for(int tick = 0; tick < shot + 160; ++tick)
 		{
-			if(tick == 200)
+			if(tick == 280)
 				game::write_transform(m, rayman, { t.rayman_pos[0], t.rayman_pos[1], t.rayman_pos[2] }, { 0, 1, 0, -1, 0, 0, 0, 0, 1 });
-			keys.set_key(0x39, tick >= 260 && tick < 265); // Space shot
+			keys.set_key(0x39, tick >= shot && tick < shot + 5); // Space shot
 			keys.step();
 			vm.update_activation(actors);
 			game::step(vm, actors, [&](std::uint32_t, const std::exception& e) {
@@ -8820,7 +8822,7 @@ TEST_CASE("real data: shots kill chasing Ski_10 side-tunnel chickens")
 			// Headless test: keep chicken in view (clear out-of-view bit 0x800).
 			m.write<std::uint32_t>(chicken_standard + 0x24, m.u32(chicken_standard + 0x24) & ~0x800u);
 
-			if(tick <= 265 && behaviour_index(m, vm, chicken_so) == 2)
+			if(tick <= shot + 5 && behaviour_index(m, vm, chicken_so) == 2)
 				chased = true;
 			// Rears up (animation 325) while rising, then spreads its wings (324) into the glide
 			// (323), from the tick after its first script pass, with the animation not frozen.
@@ -8832,7 +8834,7 @@ TEST_CASE("real data: shots kill chasing Ski_10 side-tunnel chickens")
 				saw_wings |= anim == 324;
 				saw_glide |= anim == 323; // state 2 only gets here by playing out
 			}
-			if(hit_tick < 0 && tick >= 260 && m.u8(chicken_set + 0x65) != 0)
+			if(hit_tick < 0 && tick >= shot && m.u8(chicken_set + 0x65) != 0)
 			{
 				hit_tick = tick;
 				CHECK(behaviour_index(m, vm, chicken_so) == 2);
@@ -8852,7 +8854,7 @@ TEST_CASE("real data: shots kill chasing Ski_10 side-tunnel chickens")
 		CHECK(stiff_ticks <= 1);
 		CHECK(saw_wings);
 		if(t.node == 33) CHECK(saw_glide); // 34 is shot soon after its chase starts
-		REQUIRE(hit_tick > 260);
+		REQUIRE(hit_tick > shot);
 		REQUIRE(die_tick == hit_tick + 1);
 		CHECK(saw_particle);
 		CHECK(m.u8(chicken_set + 0x65) == 0);
@@ -10810,4 +10812,92 @@ TEST_CASE("real data: Ski_10's swinging axe knocks the water-ski rider back, no 
 	CHECK(m.u8(m.u32(vm.actor_of(rayman) + 4) + 0x21) == health);
 	CHECK(vm.main_actor() == ski_so);
 	CHECK(behaviour() == 3); // skiing on
+}
+
+TEST_CASE("real data: Ski_10's tunnel chickens wait in the ground, forget early shots and keep coming")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	auto files = load_level_files(*data, "Ski_10");
+	auto header = read_level_header(files);
+	scene tree(files.memory, header);
+	const animation_bank bank = read_animation_bank(files);
+	const auto world = game::world_collision(static_collision(files.memory, tree));
+	const actor_set set = read_actors(files.memory, tree, bank);
+	for(const std::size_t node : { 33u, 34u })
+	{
+		CAPTURE(node);
+		const auto found = std::ranges::find_if(set.actors, [&](const auto& e) { return e.node == node; });
+		REQUIRE(found != set.actors.end());
+		game::live_memory m(files.memory);
+		const auto rayman = header.placements.at(0).super_object.address();
+		const auto chicken = tree.node(node).at.address();
+		const auto camera = m.allocate(0x40);
+		m.write(camera + 0x24, m.allocate(0x58));
+		game::interpreter vm(m, rayman);
+		game::register_handlers(vm);
+		vm.set_world(world);
+		vm.set_animations(&bank);
+		vm.run_far = true; // Visual improvements
+		const std::array actors{ chicken };
+		vm.set_actors({ chicken });
+		vm.set_always_wake({ chicken });
+		game::set_global_placement(m, chicken, found->world);
+		game::install_gameplay_fixes(vm, tree, "Ski_10");
+		vm.update_activation(actors);
+		const vec3 start{ found->world.m[0][3], found->world.m[1][3], found->world.m[2][3] };
+		game::write_transform(m, rayman, { start[0] - 20, start[1], start[2] + 2 }, { 1,0,0, 0,1,0, 0,0,1 });
+		auto z = [&] { return game::global_placement(m, chicken)->m[2][3]; };
+		// The camera looks along +X from this far before the chicken's place.
+		auto tick = [&](float back) {
+			game::write_transform(m, camera, { start[0] - back, start[1], start[2] + 3 }, { 0,1,0, -1,0,0, 0,0,1 });
+			game::update_camera_visibility(vm, camera, 4.f / 3.f);
+			game::step(vm, actors);
+		};
+		// How far its highest point is above the floor there, in the poses it has while it can be seen.
+		auto above_floor = [&](std::uint16_t animation) {
+			auto e = *found;
+			e.animation = animation;
+			e.world = *game::global_placement(m, chicken);
+			float most = -100;
+			for(int frame = 0; frame < 20; ++frame)
+			{
+				std::vector<posed_part> parts;
+				pose_actor(e, bank, frame, parts);
+				for(const posed_part& p : parts)
+					for(const vec3& v : set.meshes.at(p.mesh).vertices)
+					{
+						const vec3 w = p.world.apply(v);
+						if(const auto floor = world.floor_at(w[0], w[1], start[2] + 6, start[2] - 6))
+							most = std::max(most, w[2] - floor->height);
+					}
+			}
+			return most;
+		};
+		const std::uint32_t event = m.u32(vm.actor_of(chicken) + 0x14) + 0x65;
+		for(int round = 0; round < 2; ++round) // the second after a restart
+		{
+			CAPTURE(round);
+			for(int i = 0; i < 60; ++i) tick(60);
+			const float rest = z();
+			CHECK(above_floor(332) < 0);
+			CHECK_FALSE(vm.far_pause_lifted(chicken));
+			// A shot at it now does nothing, also not later.
+			m.write<std::uint8_t>(event, 10);
+			for(int i = 0; i < 10; ++i) tick(60);
+			CHECK(z() == rest);
+			CHECK(m.u8(event) == 0);
+			// Awake it comes up, and backing off neither stops nor hides it.
+			for(int i = 0; i < 30; ++i) tick(20);
+			CHECK(above_floor(325) < 1.5f);
+			const float risen = z();
+			CHECK(risen > rest + 1);
+			for(int i = 0; i < 60; ++i) tick(60);
+			CHECK(z() > risen + 1);
+			CHECK_FALSE(vm.frozen_in_motion(chicken));
+			CHECK(vm.brain_runs(chicken));
+			vm.restart_level(4u);
+			vm.update_activation(actors);
+		}
+	}
 }

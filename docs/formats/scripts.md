@@ -1467,7 +1467,14 @@ effect kind 1, `procedure_175(237568, 229376)`), so while node 33 or 34 is in
 behaviour 2 a pending collision event (`+0x14` -> `+0x65 != 0`) switches it back
 to behaviour 1 before normal rules run so the original hit rule handles the shot
 (card #246). River nodes 25–27 (where Rayman rides behind Ssssam without a
-shooting action) and the camera distance limit are untouched.
+shooting action) are untouched.
+
+While they are paused the shot's event (+0x14 -> +0x65) stays pending, since only a thinking actor
+consumes it, and behaviour 1's hit rule then killed them on their first tick awake. With Visual
+improvements they were also drawn from afar in their resting place: 34's origin is above the floor and
+its resting pose 4.1 units tall. So the fix also buries them (`rest_depth`), clears that event while
+they are in behaviour 0, and takes them out of `keep_far_pause` once they leave it (own analysis of an
+F10 recording, 2026-12-25).
 
 Where this came from: own analysis of the GOG executable in Ghidra, actor
 visibility 0x45C450, getters 0x413750 and 0x413770, sphere test 0x41F3C0 →

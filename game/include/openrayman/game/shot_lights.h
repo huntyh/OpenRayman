@@ -56,6 +56,8 @@ namespace openrayman::game
 	public:
 		// However fast Rayman shoots, no more lights than this, so their cost has a ceiling.
 		static constexpr std::size_t capacity = 6;
+		// At full strength they were a little too much (user, 2026-12-25).
+		static constexpr float strength = 0.75f;
 		// A shot that ends at full size (it hit something) flashes out this long; one that faded away
 		// has nothing left to flash.
 		static constexpr double flash_seconds = 0.18;
@@ -87,14 +89,14 @@ namespace openrayman::game
 
 			std::vector<shot_light> lights;
 			lights.reserve(shots.size() + m_flashes.size());
-			auto add = [&](const shot& s, float strength) {
-				if(strength <= 0.02f)
+			auto add = [&](const shot& s, float size) {
+				if(size <= 0.02f)
 					return;
 				shot_light l = light_of(s.kind);
 				l.at = s.at;
 				const float more = s.charged ? 1.3f : 1.0f;
 				for(float& c : l.color)
-					c *= strength * more;
+					c *= size * strength * more;
 				l.radius *= more;
 				l.reach *= more;
 				lights.push_back(l);
