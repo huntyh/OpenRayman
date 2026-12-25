@@ -1,0 +1,2 @@
+# These run on or are packed for Linux: never with Windows line endings.
+packaging/linux/* text eol=lf

@@ -1,5 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <rect x="8" y="8" width="240" height="240" rx="52" fill="#1d2b53"/>
-  <circle cx="128" cy="128" r="72" fill="none" stroke="#ffc83d" stroke-width="28"/>
-  <path d="M112 92 L168 128 L112 164 Z" fill="#8fd3ff"/>
+  <!-- Our own drawing: a glowing yellow light with two small wings over a night sky. -->
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="55%" r="75%">
+      <stop offset="0" stop-color="#27407a"/>
+      <stop offset="1" stop-color="#0d1733"/>
+    </radialGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#ffd84a" stop-opacity="0.9"/>
+      <stop offset="0.5" stop-color="#ffb81f" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#ffb81f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="body" cx="42%" cy="38%" r="65%">
+      <stop offset="0" stop-color="#fffdf0"/>
+      <stop offset="0.35" stop-color="#ffec80"/>
+      <stop offset="1" stop-color="#ffb000"/>
+    </radialGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#sky)"/>
+  <circle cx="128" cy="138" r="104" fill="url(#glow)"/>
+  <g fill="#e6f4ff" fill-opacity="0.88">
+    <path d="M100 118 C70 62 34 60 30 82 C27 104 62 128 100 130 Z"/>
+    <path d="M156 118 C186 62 222 60 226 82 C229 104 194 128 156 130 Z"/>
+  </g>
+  <circle cx="128" cy="138" r="44" fill="url(#body)"/>
+  <g fill="#fff6c9">
+    <path d="M62 178 l4 10 l10 4 l-10 4 l-4 10 l-4 -10 l-10 -4 l10 -4 Z"/>
+    <path d="M196 186 l3 8 l8 3 l-8 3 l-3 8 l-3 -8 l-8 -3 l8 -3 Z"/>
+    <path d="M128 36 l3 8 l8 3 l-8 3 l-3 8 l-3 -8 l-8 -3 l8 -3 Z"/>
+  </g>
 </svg>
