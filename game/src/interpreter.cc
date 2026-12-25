@@ -1754,6 +1754,13 @@ namespace openrayman::game
 		return material && m_memory.contains(material + 8, 4) ? std::int32_t(m_memory.u32(material + 8)) : 0;
 	}
 
+	bool interpreter::shows_something(std::uint32_t self) const
+	{
+		const auto at = [this](std::uint32_t p) { return p && m_memory.contains(p, 4) ? m_memory.u32(p) : 0; };
+		const auto actor = actor_of(self), look = actor ? at(actor) : 0, state = look ? at(look + 4) : 0;
+		return state && at(state + 4);
+	}
+
 	bool interpreter::brain_runs(std::uint32_t self) const
 	{
 		auto [bits, flags] = custom_bits(m_memory, actor_of(self));

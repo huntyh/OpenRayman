@@ -187,6 +187,12 @@ namespace openrayman::game
 		bool run_far = false;
 		std::set<std::uint32_t> far_only, keep_far_pause;
 		bool far_pause_lifted(std::uint32_t so) const { return run_far && !keep_far_pause.contains(so); }
+		// The far gate is only lifted (and the first look only taken) for actors with something to see:
+		// an invisible one's is the level's logic, not a speed trick. Ly_10's pool has a trap (node 37)
+		// that kills Rayman below its height, wherever he is, but only thinks within 40 units; lifted,
+		// it killed him on the way on, 92 units off (user, 2026-12-25). The view limit above stays
+		// lifted for them: many are emitters of sparkles.
+		bool shows_something(std::uint32_t so) const; // its state has an animation
 		bool far_only_lifted(std::uint32_t so) const { return far_only.contains(so) && far_pause_lifted(so); }
 		std::set<std::uint32_t> first_look_done;
 

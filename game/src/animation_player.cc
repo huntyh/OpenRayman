@@ -706,7 +706,8 @@ namespace openrayman::game
 						distance += std::abs(here->m[axis][3] - main->m[axis][3]);
 					std::uint8_t flags = m.u8(standard + 0x29);
 					// Ours: lifted far actors keep running (interpreter::run_far); the bit is only the engine's.
-					const bool far = float(m.u8(standard + 0x33)) <= distance && !vm.far_pause_lifted(self);
+					const bool far = float(m.u8(standard + 0x33)) <= distance &&
+						!(vm.far_pause_lifted(self) && vm.shows_something(self));
 					m.write<std::uint8_t>(standard + 0x29, far ? flags | 0x80 : flags & 0x7F);
 					vm.follow_motion(vm.gate_motions, vm.frozen_by_gate, self,
 						{ here->m[0][3], here->m[1][3], here->m[2][3] }, far, (flags & 0x80) != 0);
@@ -717,7 +718,8 @@ namespace openrayman::game
 			// "thinks only in view" bits on the wake frame, before the renderer has looked).
 			const std::uint8_t gated = m.u8(standard + 0x29);
 			bool first = false;
-			if(vm.first_look && (gated & 0x80) && (m.u32(standard + 0x24) & 0x80000) && !vm.first_look_done.contains(self))
+			if(vm.first_look && (gated & 0x80) && (m.u32(standard + 0x24) & 0x80000) && !vm.first_look_done.contains(self) &&
+				vm.shows_something(self))
 			{
 				m.write<std::uint8_t>(standard + 0x29, gated & 0x7F);
 				first = vm.brain_runs(self);

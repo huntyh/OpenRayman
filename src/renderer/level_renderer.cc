@@ -63,6 +63,11 @@ namespace openrayman
 				float lo = std::min({ uv[0][axis], uv[1][axis], uv[2][axis] });
 				float hi = std::max({ uv[0][axis], uv[1][axis], uv[2][axis] });
 				float tile = std::floor(lo + 1e-4f);
+				// A triangle whose corners all lie on the picture's end (v 0 in the data, 1 here) wants
+				// that end's row, not the first row of the next copy: Ly_10's pool floors are the white
+				// mist at the foot of foret_rivefondu, and came out striped with its top's leaves.
+				if(tile == 1 && hi <= 1 + 1e-4f)
+					tile = 0;
 				if(hi <= tile + 1 + 1e-4f)
 				{
 					bounds[axis] = tile;

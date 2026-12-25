@@ -10939,3 +10939,39 @@ TEST_CASE("real data: the pirate ship's one brighter panel takes the colours of 
 		CHECK(changed == 0);
 	}
 }
+
+TEST_CASE("real data: Ly_10's pool trap doesn't kill Rayman below the next ledge")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	const auto files = load_level_files(*data, "Ly_10");
+	const auto header = read_level_header(files);
+	const scene tree(files.memory, header);
+	const auto rayman = header.placements.at(0).super_object.address(), trap = tree.node(37).at.address();
+	// Behaviours 0 to 2 wait; 3 and on are the kill (0xC bytes each from the model's list).
+	const auto trap_behaviour = [](const game::live_memory& m, const game::interpreter& vm, std::uint32_t so) {
+		const auto mind = m.u32(m.u32(vm.actor_of(so) + 0xC));
+		return int((m.u32(m.u32(mind + 4) + 8) - m.u32(m.u32(m.u32(mind)))) / 0xC);
+	};
+	// The trap kills below its height, z -8271.63, wherever he is, but only within 40 units
+	// (standard +0x33). The user's fall was 92 units away (2026-12-25).
+	struct fall { float at[3]; bool deadly; };
+	for(const bool improvements : { false, true })
+		for(const fall& f : { fall{ { -5010.4f, -8628.3f, -8272.0f }, false }, fall{ { -4945.0f, -8595.0f, -8272.0f }, true } })
+		{
+			CAPTURE(improvements); CAPTURE(f.deadly);
+			game::live_memory m(files.memory);
+			game::interpreter vm(m, rayman);
+			game::register_handlers(vm);
+			vm.run_far = improvements;
+			const std::array actors{ trap };
+			vm.set_actors({ trap });
+			vm.set_always_wake({ trap });
+			game::install_gameplay_fixes(vm, tree, "Ly_10");
+			vm.update_activation(actors);
+			game::write_transform(m, rayman, f.at, { 1,0,0, 0,1,0, 0,0,1 });
+			for(int tick = 0; tick < 5; ++tick) game::step(vm, actors);
+			const int behaviour = trap_behaviour(m, vm, trap);
+			CHECK((behaviour > 2) == f.deadly);
+		}
+}
