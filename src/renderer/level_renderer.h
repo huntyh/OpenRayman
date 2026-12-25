@@ -158,6 +158,8 @@ namespace openrayman
 		// Before load: key the near-black background of black-keyed textures no pixel of which is
 		// exactly black (Visual improvements; takes effect at the next load).
 		void set_loose_color_keys(bool enabled) { m_loose_keys = enabled; }
+		// Before load: the pirate ship's one brighter panel like the rest (game/ship_panel.h).
+		void set_even_ship(bool enabled) { m_even_ship = enabled; }
 		// Before load: give the marsh levels' flat forest backdrops (fd_marais01..03) depth, as leaves,
 		// far trees and a glow that slide behind each other (marsh_layers.h), and run their water on into the fog (Visual
 		// improvements; takes effect at the next load).
@@ -282,6 +284,7 @@ namespace openrayman
 		float m_star_floor = 1e30f; // the star field's lowest height, measured at load
 		float m_star_texels = 0;    // its texture tiles per world unit, measured at load
 		bool m_liquid = false;     // the morbid green liquid sloshes and drifts (OPENRAYMAN_LIQUID=0 off)
+		bool m_even_ship = false; // set_even_ship
 		bool m_loose_keys = false; // near-black key backgrounds keyed (set_loose_color_keys)
 		bool m_layered_backdrops = false; // the marsh forest backdrops in depth layers (set_layered_backdrops)
 		std::vector<std::pair<glm::vec3, glm::vec3>> m_beams; // set_beam_lights

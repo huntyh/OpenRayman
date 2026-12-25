@@ -22,6 +22,7 @@
 #include <openrayman/game/saves.h>
 #include <openrayman/game/first_visit.h>
 #include <openrayman/game/gameplay_fixes.h>
+#include <openrayman/game/ship_panel.h>
 #include <openrayman/cnt_archive.h>
 #include <openrayman/error.h>
 #include <openrayman/game_data.h>
@@ -10899,5 +10900,42 @@ TEST_CASE("real data: Ski_10's tunnel chickens wait in the ground, forget early 
 			vm.restart_level(4u);
 			vm.update_activation(actors);
 		}
+	}
+}
+
+TEST_CASE("real data: the pirate ship's one brighter panel takes the colours of the rest")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	for(const char* name : { "Batam_10", "Batam_20", "Jail_10", "Rhop_10" })
+	{
+		CAPTURE(name);
+		const auto files = load_level_files(*data, name);
+		const auto header = read_level_header(files);
+		const scene tree(files.memory, header);
+		const animation_bank bank = read_animation_bank(files);
+		const actor_set set = read_actors(files.memory, tree, bank);
+		const auto still = static_geometry(files.memory, tree);
+		std::vector<const geometric_object*> objects;
+		for(const auto& o : set.meshes) objects.push_back(&o);
+		for(const auto& placed : still) objects.push_back(&placed.object);
+		int ships = 0, changed = 0;
+		for(const geometric_object* o : objects)
+			for(const triangle_element& e : o->elements)
+			{
+				if(!e.material) continue;
+				const visual_material* c = game::evened_ship_material(*o, e);
+				if(e.material->texture && e.material->texture->name.ends_with("bat_amiral_cok03txy.tga"))
+				{
+					++ships;
+
+					CHECK(c->ambient[0] == 0.0f);
+					CHECK(c->diffuse[0] == doctest::Approx(0.5f).epsilon(0.01)); // or 128 of 255
+				}
+				else if(c != &*e.material)
+					++changed;
+			}
+		CHECK(ships >= 1);
+		CHECK(changed == 0);
 	}
 }

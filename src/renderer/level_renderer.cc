@@ -8,6 +8,7 @@
 #include <renderer/marsh_paths.h>
 #include <renderer/render_device.h>
 #include <renderer/transparent_order.h>
+#include <openrayman/game/ship_panel.h>
 #include <openrayman/game/profiler.h>
 
 #include <openrayman/gf_texture.h>
@@ -760,7 +761,8 @@ namespace openrayman
 				if(element.material)
 				{
 					const visual_material& m = *element.material;
-					colors = { m.ambient[0], m.ambient[1], m.ambient[2], m.ambient[3], m.diffuse[0], m.diffuse[1], m.diffuse[2], m.diffuse[3] };
+					const visual_material& c = m_even_ship ? *game::evened_ship_material(object, element) : m;
+					colors = { c.ambient[0], c.ambient[1], c.ambient[2], c.ambient[3], c.diffuse[0], c.diffuse[1], c.diffuse[2], c.diffuse[3] };
 					if(m.additive_fullbright()) colors = { 1, 1, 1, 1, 0, 0, 0, 0 };
 					const auto flags = m.texture_draw_flags();
 					faces = cull_for(flags);
