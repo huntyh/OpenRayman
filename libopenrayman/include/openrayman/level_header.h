@@ -34,6 +34,13 @@ namespace openrayman
 		std::optional<memory_location> next, previous, parent;
 	};
 
+	// A place inside a level that a level name can ask for ("rodeo_40$02": number 2, part 0).
+	struct level_entrance
+	{
+		std::uint16_t number = 0, part = 0;
+		transform matrix;
+	};
+
 	// The start of a level's GPT file: how Fix's actors join the level, and the roots of the
 	// level's super object tree. See docs/formats/gpt.md.
 	struct level_header
@@ -47,6 +54,9 @@ namespace openrayman
 		memory_location inactive_dynamic_world;
 		memory_location father_sector;          // the level geometry, as a tree of sectors
 		std::optional<memory_location> main_actor; // level-selected player super object (0x500578)
+
+		// The level's named entrances (0x4FF760, searched by 0x412BA0).
+		std::vector<level_entrance> entrances;
 
 		// The level's "always" actors (Rayman2.exe keeps the list at 0x4A6B1C): a placed actor
 		// with one of their ids (standard game +8) stays out of the world when scripts remove it

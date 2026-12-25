@@ -7254,13 +7254,16 @@ namespace openrayman::game
 			return c.args;
 		}
 
-		// 86, 87 (0x467970 -> 0x4054D0): go to the named level. The engine loads it after the tick;
+		// 86, 87 (0x467970 -> 0x4054D0): go to the named level. Another entrance of this one happens at
+		// once (enter_same_level); otherwise the engine loads it after the tick;
 		// the menu's New Game ends in procedure_87("jail_10").
 		std::uint32_t change_level(call& c)
 		{
 			value name;
 			next_arg(c, name);
-			c.vm.level_request = text_of(c.vm, name);
+			const std::string level = text_of(c.vm, name);
+			if(c.vm.enter_same_level(level)) return c.args;
+			c.vm.level_request = level;
 			c.vm.level_request_flag = c.index == 86;
 			return c.args;
 		}
@@ -7600,6 +7603,7 @@ namespace openrayman::game
 		// 366 has no other effect.
 		vm.on_procedure(366, [](call& c) { value v; next_arg(c, v); return c.args; });
 		// 68 (0x47CC30 case 0x44): level request mailbox byte.
+		vm.on_function(69, [](call& c, value& out) { out = value::integer(int(c.vm.entrance >> 16)); return c.args; }); // 0x47CC30 case 0x45
 		vm.on_function(68, [](call& c, value& out) { out = value::integer(c.vm.menu_request[2]); return c.args; });
 		for(auto i : {284, 285, 286, 287, 292, 303}) vm.on_function(i, camera_parameter_303);
 		vm.on_condition(146, camera_fixed_condition);

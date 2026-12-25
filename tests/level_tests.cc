@@ -3,6 +3,8 @@
 #include "../src/renderer/transparent_order.h"
 
 #include <bit>
+#include <cctype>
+#include <set>
 
 #include <openrayman/bnm_bank.h>
 #include <openrayman/actor.h>
@@ -16,6 +18,7 @@
 #include <openrayman/game/handlers.h>
 #include <openrayman/game/interpreter.h>
 #include <openrayman/game/input.h>
+#include <openrayman/game/level_name.h>
 #include <openrayman/game/live_memory.h>
 #include <openrayman/game/sound_slots.h>
 #include <openrayman/game/visibility.h>
@@ -11112,6 +11115,8 @@ namespace
 				if(n.type == super_object_type::actor) actors.push_back(n.at.address());
 			vm.set_actors(actors);
 			vm.lift_view_pause = true;
+			vm.level_name = level;
+			vm.entrances = header.entrances;
 			for(const auto& e : read_actors(files.memory, tree, bank).actors)
 				game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
 		}
@@ -11401,4 +11406,100 @@ TEST_CASE("real data: the Hall of Doors' scenes wait for the player, and the she
 			if(improved) CHECK(blown_after > 60);
 		}
 	}
+}
+
+TEST_CASE("a script's level name may carry an entrance (0x4054D0)")
+{
+	const std::vector<std::string> levels{ "Rodeo_10", "Rodeo_40", "Plum_00" };
+	CHECK(game::requested_level(levels, "rodeo_40$01") == 1u);
+	CHECK(game::requested_level(levels, "Plum_00$01$00") == 2u);
+	CHECK(game::requested_level(levels, "RODEO_10") == 0u);
+	CHECK_FALSE(game::requested_level(levels, "rodeo_4"));
+	CHECK_FALSE(game::requested_level(levels, "$01"));
+	CHECK(game::named_entrance("rodeo_40$02") == 0x20000);
+	CHECK(game::named_entrance("plum_10$02$01") == 0x20001);
+	CHECK(game::named_entrance("Rodeo_10") == 0);
+	// The first number only counts when the word wasn't zero (0x404D00).
+	CHECK(game::remembered_entrance(0, "rodeo_40$01") == 0);
+	CHECK(game::remembered_entrance(0, "plum_10$02$01") == 1);
+	CHECK(game::remembered_entrance(1, "plum_10$02$02") == 0x20002);
+	CHECK(game::remembered_entrance(0x20002, "whale_10") == 0);
+}
+
+TEST_CASE("real data: every level name with an entrance leads to a level (#273)")
+{
+	auto dir = real_game_dir();
+	if(!dir) return;
+	auto game = game_data::locate(*dir);
+	REQUIRE(game);
+	const auto& levels = game->game_dsb().levels;
+	std::map<std::string, std::set<std::string>> asked;
+	std::map<std::string, std::set<std::uint32_t>> entrances;
+	for(std::size_t index = 0; index < levels.size(); ++index)
+	{
+		const level_files files = load_level_files(*game, levels[index]);
+		for(const level_entrance& e : read_level_header(files).entrances)
+			entrances[levels[index]].insert(std::uint32_t(e.number) << 16 | e.part);
+		for(const sna_block* block : files.memory.blocks())
+		{
+			const std::string_view text(reinterpret_cast<const char*>(block->data.data()), block->data.size());
+			for(auto at = text.find("$0"); at != text.npos; at = text.find("$0", at + 1))
+			{
+				const auto part = [&](std::size_t i) { return std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_' || text[i] == '$'; };
+				std::size_t from = at, to = at;
+				while(from && part(from - 1)) --from;
+				while(to < text.size() && part(to)) ++to;
+				if(at - from < 4 || to >= text.size() || text[to] != 0) continue;
+				asked[std::string(text.substr(from, to - from))].insert(levels[index]);
+			}
+		}
+	}
+	for(const auto& [name, from] : asked)
+	{
+		CAPTURE(name);
+		const auto target = game::requested_level(levels, name);
+		REQUIRE(target);
+		// The original has no such entrance either; asking for it does nothing.
+		if(name != "morb_10$02$01") CHECK(entrances[levels[*target]].contains(game::named_entrance(name)));
+	}
+	CHECK(asked.size() == 18);
+	CHECK(entrances.size() == 4); // Rodeo_40, Plum_00, Plum_10, Morb_10
+	CHECK(asked["rodeo_40$01"].contains("Rodeo_10"));
+}
+
+TEST_CASE("real data: Rodeo_40's second exit moves Rayman on in the same level")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	running_level r(*data, "Rodeo_40");
+	for(int tick = 0; tick < 200; ++tick) r.step();
+	const auto rayman = r.vm.main_actor();
+	const auto standard = r.m.u32(r.vm.actor_of(rayman) + 4);
+	const auto where = [&](std::uint32_t so) { const auto p = game::global_placement(r.m, so); return vec3{ p->m[0][3], p->m[1][3], p->m[2][3] }; };
+	std::uint32_t camera = 0;
+	for(auto so : r.actors) if(auto a = r.vm.actor_of(so); !camera && a && r.m.u32(a + 0x10)) camera = so;
+	// Where the real game's exit took him (recording hills_full, user, 2026-12-26).
+	r.put({ -1632.824f, -18218.748f, -8041.438f });
+	r.m.write<std::uint8_t>(standard + 0x21, 7);
+	int moved = -1;
+	for(int tick = 0; tick < 400 && moved < 0; ++tick)
+	{
+		r.step();
+		if(where(rayman)[1] < -18280) moved = tick;
+	}
+	REQUIRE(moved >= 0);
+	const auto at = [&](std::uint32_t so, const vec3& expected) {
+		const auto p = where(so);
+		for(int i = 0; i < 3; ++i) CHECK(std::abs(p[i] - expected[i]) < 0.01f);
+	};
+	at(rayman, { -1641.154f, -18288.793f, -8054.773f });
+	at(camera, { -1641.154f, -18281.277f, -8050.630f });
+	CHECK(r.vm.level_request.empty()); // nothing to load
+	CHECK(r.m.u8(standard + 0x21) == 7); // his health stays
+	// Then the scene there puts him in his place.
+	for(int tick = 0; tick < 12; ++tick) r.step();
+	at(rayman, { -1639.837f, -18311.613f, -8055.506f });
+	// A later return starts at the entrance.
+	r.vm.restart_level(4);
+	at(rayman, { -1641.154f, -18288.793f, -8054.773f });
 }

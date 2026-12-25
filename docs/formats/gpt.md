@@ -30,7 +30,14 @@ reader that gets out of step with the real layout fails immediately instead of r
 | pointer | dynamic world: parent of the level's actors |
 | pointer | inactive dynamic world |
 | pointer | father sector: root of the level geometry, a tree of sectors |
+| pointer | first of the level's entrances (below), or none |
 | ... | not decoded yet (more pointers, then the 70 level names, 0x1E bytes each) |
+
+An **entrance** is a place inside the level that a script can name: `rodeo_40$02` is number 2, part 0.
+Each is u32 (number << 16 | part), a pointer to a transform and a pointer to the next one. Only Rodeo_40
+(2), Plum_00 (4), Plum_10 (7) and Morb_10 (5) have any. How they are used is in
+[scripts.md](scripts.md#level-names-with-an-entrance). Own analysis: the loader 0x403730 keeps the
+list at 0x4FF760, 0x412BA0 searches it; checked on all 70 levels (2026-12-26).
 
 A **placement** follows an actor if the next pointer is a super object whose data pointer leads back
 to that actor. It holds: the super object, a transform (0x58 bytes: u32 type, 3 floats position, two

@@ -2687,3 +2687,20 @@ uses four parts, including the wing mesh. The second screenshot
 `Bast_20_20261119_210510.bmp` therefore establishes the reported appearance
 but does not identify which state is playing. Source: the GOG data inspected
 with `ortool anim`, `ortool peek` and `ortool mesh`.
+
+## Level names with an entrance
+
+Procedures 86 and 87 (0x467970 -> 0x4054D0) take a level name that may carry an entrance: `rodeo_40$01`,
+`Plum_00$01$00`. The name ends at the first `$`; then come a number and an optional part (0 without one).
+
+- **Another level** is loaded by its plain name, and Rayman starts at that level's ordinary start. The
+  numbers are remembered at 0x50063C (0x404D00: the first one only if the word wasn't 0 before) and
+  function 69 returns the first (0x47CC30, case 0x45).
+- **The running level** isn't loaded again. If the number differs from the remembered one, the entrance is
+  looked up in the level's list ([gpt.md](gpt.md#level-gpt-header)) and the main actor moves there at once.
+  It also becomes his start (3D data +0x18), so a death brings him back there. He is reset with mode 3,
+  which leaves his health and custom bits alone, and the camera starts over 2 units behind him and 2 up. An
+  entrance the level doesn't have does nothing (`morb_10$02$01`).
+
+Own analysis of the executable. Checked against a recording of the real game (Rodeo_40's exit to `$02`,
+2026-12-26): Rayman and the camera land on the same coordinates, and the level's clock runs on.

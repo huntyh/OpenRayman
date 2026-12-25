@@ -35,6 +35,7 @@
 #include <openrayman/game/shot_lights.h>
 #include <openrayman/game/skip_fade.h>
 #include <openrayman/game/level_fade.h>
+#include <openrayman/game/level_name.h>
 #include <openrayman/game/startup_splash.h>
 #include <openrayman/game/rumble.h>
 #include <openrayman/game/first_visit.h>
@@ -1404,15 +1405,14 @@ namespace
 		std::string name = a.vm->level_request;
 		a.vm->level_request.clear();
 		const auto& levels = a.game->game_dsb().levels;
-		auto same = [&](const std::string& level) {
-			return std::ranges::equal(level, name, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
-		};
-		auto found = std::ranges::find_if(levels, same);
-		if(found == levels.end())
+		const auto requested = openrayman::game::requested_level(levels, name);
+		if(!requested)
 		{
 			SDL_Log("The scripts asked for level %s, which Game.dsb doesn't list", name.c_str());
 			return;
 		}
+		const auto found = levels.begin() + std::ptrdiff_t(*requested);
+		const std::uint32_t entrance = openrayman::game::remembered_entrance(a.vm->entrance, name);
 		// New Game: the slot writer's flag, or simply the Menu sending the game to the pirate ship (the
 		// only way the menu reaches it). The flag alone missed the second New Game after Abandon, which
 		// kept Rayman's health from the last run (#161).
@@ -1475,6 +1475,7 @@ namespace
 		a.new_game = true;
 		a.from_hub = std::ranges::equal(levels[a.level_index], std::string_view("Mapmonde"), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
 		load_level(a, std::size_t(found - levels.begin()));
+		if(a.vm) a.vm->entrance = entrance;
 	}
 
 	void run_scripts(app& a, double seconds)
@@ -3434,6 +3435,8 @@ namespace
 			a.live = std::make_unique<openrayman::game::live_memory>(files.memory);
 			std::uint32_t main_actor = header.main_actor ? header.main_actor->address() : 0;
 			a.vm = std::make_unique<openrayman::game::interpreter>(*a.live, main_actor);
+			a.vm->level_name = a.game->game_dsb().levels[index];
+			a.vm->entrances = header.entrances;
 			{
 				std::vector<std::uint32_t> always_wake;
 				always_wake.reserve(header.always_wake.size());
@@ -5557,7 +5560,7 @@ try
 		{
 			if(a.loading_screens && !loading_a_save)
 			{
-				a.loading_picture = loading_picture_for(a, a.vm->level_request);
+				a.loading_picture = loading_picture_for(a, std::string(openrayman::game::plain_level_name(a.vm->level_request)));
 				SDL_Log("Loading screen for %s: %s", a.vm->level_request.c_str(), a.loading_picture.empty() ? "none" : a.loading_picture.c_str());
 				if(!a.loading_picture.empty())
 				{

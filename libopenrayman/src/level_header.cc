@@ -2,6 +2,7 @@
 // See LICENSE_libopenrayman in the repository root.
 
 #include <openrayman/level_header.h>
+#include <openrayman/geometry.h>
 #include <openrayman/error.h>
 #include <openrayman/pointer_stream.h>
 
@@ -78,11 +79,19 @@ namespace openrayman
 		header.inactive_dynamic_world = stream.required_pointer();
 		header.father_sector = stream.required_pointer();
 
-		// Then (0x403730) one more pointer, 0x1C bytes, and the always list's first and last
+		// Then (0x403730) the entrance list, 0x1C bytes, and the always list's first and last
 		// element. Elements link back through +4; each holds its actor at +0x10.
 		try
 		{
-			stream.pointer();
+			// An entrance: number << 16 | part, its transform, the next one.
+			auto entrance = stream.pointer();
+			for(int guard = 0; entrance && guard < 1000; guard++)
+			{
+				const std::uint32_t id = memory.read_u32(*entrance);
+				if(auto matrix = memory.follow(*entrance + 4))
+					header.entrances.push_back({ std::uint16_t(id >> 16), std::uint16_t(id), read_transform(memory, *matrix) });
+				entrance = memory.follow(*entrance + 8);
+			}
 			stream.skip_to(stream.position() + 0x1C);
 			stream.pointer();
 			auto element = stream.pointer();

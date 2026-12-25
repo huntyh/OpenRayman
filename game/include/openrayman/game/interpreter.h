@@ -1,6 +1,7 @@
 #pragma once
 
 #include <openrayman/actor.h>
+#include <openrayman/level_header.h>
 #include <openrayman/light.h>
 #include <openrayman/game/camera.h>
 #include <openrayman/game/generated.h>
@@ -18,6 +19,7 @@
 #include <span>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -543,6 +545,13 @@ namespace openrayman::game
 		// Consume the return request between frames (0x403150: mode 2 at 0 HP, else mode 4).
 		void restart_level(std::optional<unsigned> forced_mode = std::nullopt);
 		std::string level_request;
+		// The running level's name and entrances, and the entrance the game remembers (0x50063C), set
+		// by the host. A request for another entrance of the same level moves the main actor there at
+		// once instead (0x4054D0); true when the request was for this level.
+		std::string level_name;
+		std::vector<level_entrance> entrances;
+		std::uint32_t entrance = 0;
+		bool enter_same_level(std::string_view request);
 		bool level_request_flag = false;
 		// Function 252: the language index (the low byte of 0x500FA8, from ubi.ini at start-up).
 		std::uint8_t language = 0;

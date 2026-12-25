@@ -1,4 +1,5 @@
 #include <openrayman/game/interpreter.h>
+#include <openrayman/game/level_name.h>
 #include <openrayman/game/animation_player.h>
 #include <openrayman/brain.h>
 #include <openrayman/error.h>
@@ -1976,6 +1977,56 @@ namespace openrayman::game
 		m_channel_edits.clear();
 	}
 
+	// 0x413E30 (and 0x413DB0): the camera forgets what it followed and which way it looked.
+	static void clear_camera_scratch(live_memory& m, std::uint32_t camera)
+	{
+		std::ranges::fill(m.span(camera + 0x78, 0xE0), std::byte{});
+		const std::array<float, 9> axes{ 0, -1, 0, -1, 0, 0, 0, 0, -1 };
+		for(std::uint32_t i = 0; i < axes.size(); ++i)
+			m.write<float>(camera + 0x158 + i * 4, axes[i]);
+	}
+
+	bool interpreter::enter_same_level(std::string_view request)
+	{
+		// 0x4054D0. Only a name with an entrance, and only for the running level.
+		const auto name = plain_level_name(request);
+		if(name.size() == request.size() || !requested_level({ level_name }, name)) return false;
+		const std::uint32_t asked = named_entrance(request);
+		if(asked >> 16 == entrance >> 16) return true;
+		const auto found = std::ranges::find_if(entrances, [&](const level_entrance& e) { return (std::uint32_t(e.number) << 16 | e.part) == asked; });
+		if(found == entrances.end()) return true;
+		entrance = remembered_entrance(entrance, request);
+
+		// The entrance becomes his start (3D data +0x18), so a later death brings him back here too.
+		// Reset mode 3 leaves his custom bits and health alone (0x4132A0).
+		const affine at = affine::from(found->matrix);
+		m_start_placements[m_main_actor] = at;
+		m_supports.erase(m_main_actor);
+		m_attachments.erase(m_main_actor);
+		reset_actor(m_main_actor, 3);
+		if(auto actor = actor_of(m_main_actor))
+		{
+			reset_dynamics(m_memory, actor);
+			reinstall_state_mechanics(m_memory, actor);
+		}
+
+		// The camera starts over, two units behind him and two up.
+		for(auto self : m_actors)
+			if(auto actor = actor_of(self); actor && m_memory.contains(actor + 0x10, 4))
+				if(auto camera = m_memory.u32(actor + 0x10); camera && m_memory.contains(camera, 0x180))
+				{
+					clear_camera_scratch(m_memory, camera);
+					if(auto placed = global_placement(m_memory, self))
+					{
+						for(int i = 0; i < 3; ++i) placed->m[i][3] = at.m[i][3] + 2 * at.m[i][1] + 2 * at.m[i][2];
+						set_global_placement(m_memory, self, *placed);
+					}
+					break;
+				}
+		m_camera_motion = {};
+		return true;
+	}
+
 	void interpreter::reset_actor(std::uint32_t self, unsigned reset_level)
 	{
 		clear_channel_overrides(self);
@@ -1989,7 +2040,8 @@ namespace openrayman::game
 		// 0x4132A0, the standard game's part: the custom bits come back from their initial copy
 		// (+0x2C into +0x24), and, unless custom bit 31 is set, byte +0x21 from +0x30. Murfy's
 		// scene changes his custom bits, so without this he stayed out waving after an F1 replay.
-		if(std::uint32_t standard = m_memory.u32(actor + 4); standard && m_memory.contains(standard, 0x34))
+		// Mode 3 (another entrance of the same level) keeps both.
+		if(std::uint32_t standard = m_memory.u32(actor + 4); reset_level != 3 && standard && m_memory.contains(standard, 0x34))
 		{
 			m_memory.write<std::uint32_t>(standard + 0x24, m_memory.u32(standard + 0x2C));
 			if(!(m_memory.u32(standard + 0x24) & 0x80000000))
@@ -2020,10 +2072,7 @@ namespace openrayman::game
 			{
 				m_memory.write<std::uint32_t>(defaults + 0x68, m_main_actor);
 				std::ranges::fill(m_memory.span(camera + 0x10, 0x67), std::byte{});
-				std::ranges::fill(m_memory.span(camera + 0x78, 0xE0), std::byte{});
-				const std::array<float, 9> axes{ 0, -1, 0, -1, 0, 0, 0, 0, -1 };
-				for(std::uint32_t i = 0; i < axes.size(); ++i)
-					m_memory.write<float>(camera + 0x158 + i * 4, axes[i]);
+				clear_camera_scratch(m_memory, camera);
 				m_memory.write<std::uint8_t>(camera + 0x17C, 1);
 				if(defaults != current)
 					std::memcpy(m_memory.span(current, 0x7C).data(), m_memory.span(defaults, 0x7C).data(), 0x7C);
