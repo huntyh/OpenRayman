@@ -10975,3 +10975,56 @@ TEST_CASE("real data: Ly_10's pool trap doesn't kill Rayman below the next ledge
 			CHECK((behaviour > 2) == f.deadly);
 		}
 }
+
+TEST_CASE("real data: Ly_10's far valley holds scenery only")
+{
+	const auto recipe = std::ranges::find(backdrop_recipes, std::string_view("Ly_10"), &backdrop_recipe::level);
+	REQUIRE(recipe != std::end(backdrop_recipes));
+	REQUIRE(recipe->sectors.size() == 1);
+	CHECK(recipe->skies.empty());
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	const auto files = load_level_files(*data, "Ly_10");
+	const scene tree(files.memory, read_level_header(files));
+	const auto lights = read_lights(files.memory, tree);
+	std::size_t valley = 0;
+	for(const auto& placed : static_geometry(files.memory, tree))
+		if(lights.sector_of(tree, placed.node) == recipe->sectors[0]) ++valley;
+	CHECK(valley == 1); // the bowl, alone in its sector
+}
+
+TEST_CASE("real data: Ly_10's finish page waits for the page button")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	const auto files = load_level_files(*data, "Ly_10");
+	const auto header = read_level_header(files);
+	const scene tree(files.memory, header);
+	const auto page = tree.node(113).at.address();
+	game::live_memory m(files.memory);
+	game::interpreter vm(m, header.placements.at(0).super_object.address());
+	game::register_handlers(vm);
+	game::input keys(m, read_input_actions(files));
+	vm.page_action = keys.action(21);
+	vm.enter_action = keys.action(20);
+	keys.set_extra_button(21, 0, game::input::page_button, true);
+	const std::array actors{ page };
+	vm.set_actors({ page });
+	vm.set_always_wake({ page });
+	vm.update_activation(actors);
+	const auto mind = m.u32(m.u32(vm.actor_of(page) + 0xC));
+	const auto normal = m.u32(mind + 4), first = m.u32(m.u32(m.u32(mind)));
+	const auto behaviour = [&] { return int((m.u32(normal + 8) - first) / 0xC); };
+	const auto tick = [&] { keys.step(); game::step(vm, actors); };
+	tick();
+	CHECK_FALSE(vm.page_waits()); // the finish isn't reached
+	m.write<std::uint32_t>(normal + 8, first + 5 * 0xC); // the page is up
+	tick(); tick();
+	CHECK(behaviour() == 5);
+	CHECK(vm.page_waits());
+	keys.set_pad_button(0, game::input::page_button, true); // the pad's A, as feed_pad gives it
+	tick();
+	CHECK(behaviour() != 5);
+	tick(); tick();
+	CHECK_FALSE(vm.page_waits());
+}

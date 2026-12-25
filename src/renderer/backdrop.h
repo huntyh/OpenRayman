@@ -28,12 +28,18 @@ namespace openrayman
 	// Sector 2 is the cloud shell, 17 to 80 units above that camera: it came closer as the camera moved
 	// and, drawn with the world, covered the mountains' tops (user, 2026-12-24).
 	inline constexpr std::size_t batam_10_backdrop[] = { 3 }, batam_10_skies[] = { 2 };
+	// Sector 21 is one bowl of mountain and valley pictures (mount1/2/4_nz, vallee_*; 20 triangles)
+	// round the finish, its rim 45 units from it: flat pictures sliding past (user, 2026-12-25). It is
+	// seen from sectors 10 and 11 only. Anchor: the finish
+	// itself; any further back, the bowl's rim no longer reaches behind the leaves.
+	inline constexpr std::size_t ly_10_backdrop[] = { 21 };
 	inline constexpr backdrop_recipe backdrop_recipes[] = {
 		{ "Jail_10", jail_10_backdrop, jail_10_skies, { -101.584f, 139.372f, 541.117f }, 0.1f, 0.07f, 0.3f, 350.0f }, // the sea shell lies below 383, the ship's above 483
 		// Sector 0 contains only the sky shell and distant valley cards. The chute,
 		// its exit and all actors remain in the normal pass.
 		{ "Jail_20", jail_20_backdrop, {}, { 393.22f, 321.303f, 275.931f }, 0.1f },
 		{ "Batam_10", batam_10_backdrop, batam_10_skies, { -13.236f, -73.517f, 136.352f }, 0.02f, 1.0f, 0.0f },
+		{ "Ly_10", ly_10_backdrop, {}, { -5264.5f, -8558.2f, -8288.6f }, 0.02f },
 	};
 
 	enum class sky_mapping { mesh_uv, spherical };

@@ -367,6 +367,7 @@ namespace openrayman::game
 		{
 			value a;
 			next_arg(c, a);
+			if(c.index == 45) c.vm.asked_just_pressed(c.self, a.word());
 			if(c.vm.on_input_condition)
 				if(auto override = c.vm.on_input_condition(c.self, c.index, a.word())) { result = *override; return c.args; }
 			std::int32_t held = a.word() ? c.vm.memory().read<std::int32_t>(a.word() + 0x0C) : 0;

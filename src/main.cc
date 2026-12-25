@@ -1255,7 +1255,8 @@ namespace
 			const auto rayman = a.vm->main_actor();
 			return rayman && a.vm->get_variable(rayman, 16).as_int() == 0;
 		};
-		const bool held_page = !menu && a.vm && game::dialog_showing(*a.vm) && rayman_held();
+		// Pages a level's own script draws (Ly_10's finish) wait for the press themselves.
+		const bool held_page = !menu && a.vm && (a.vm->page_waits() || (game::dialog_showing(*a.vm) && rayman_held()));
 		const bool cutscene = held_page || (!menu && a.vm && a.cutscene_skip.available(*a.vm));
 		const int layout = menu ? 1 : 0;
 		std::uint32_t held = 0;
@@ -3497,6 +3498,8 @@ namespace
 			try
 			{
 				a.input = std::make_unique<openrayman::game::input>(*a.live, read_input_actions(files));
+				a.vm->page_action = a.input->action(21);
+				a.vm->enter_action = a.input->action(20);
 				// Ours (user, 2026-12-13): E (DirectInput 0x12) acts as End (actions 19, 120: snap camera
 				// behind Rayman) for keyboards without a dedicated End key (Num1 shoots even with Num Lock off).
 				a.input->set_extra_key(19, 0x12, true);

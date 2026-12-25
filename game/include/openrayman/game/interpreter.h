@@ -169,6 +169,20 @@ namespace openrayman::game
 		// that only picks its look there (the Bast_20 tunnel Lums: behaviour 0 sets state 2) shows
 		// that look from afar instead of the saved placeholder. Later steps keep the gate.
 		bool first_look = true;
+
+		// Ours: a page that a level's own script draws, outside the dialogue system (Ly_10's finish),
+		// waits by asking for action 21 (Space, B) or else 20 (Enter), both just pressed, in one rule.
+		// Seven scripts do, one per level: Bast_10, Bast_20, GLob_20, Ly_10, Ly_20, Rodeo_10, Rodeo_40.
+		// The pad's A turns those too (user, 2026-12-25). Set both addresses for it to work.
+		std::uint32_t page_action = 0, enter_action = 0;
+		void asked_just_pressed(std::uint32_t self, std::uint32_t action)
+		{
+			if(action && action == page_action) { m_page_asker = self; m_page_asked = frame_number(); }
+			else if(action && action == enter_action && m_page_asker == self && m_page_asked == frame_number())
+				m_page_waited = frame_number();
+		}
+		// A script waited for its page to be turned this tick or the last one.
+		bool page_waits() const { return m_page_waited && frame_number() - *m_page_waited <= 1; }
 		// Survey only (ortool, ORTOOL_LIFT=1): nothing is paused for being out of view (custom 0x800
 		// with 0x1000, which an actor's own distance limit also sets) or by the far gate (0x80000 /
 		// 0x400000 with +0x29 bit 0x80), to find the actors whose waking up does something.
@@ -706,6 +720,8 @@ namespace openrayman::game
 		std::vector<sound_request> m_sounds;
 		std::uint32_t m_oxygen_pickup_material = 0, m_oxygen_refill_source = 0;
 		std::uint64_t m_ticks = 0;
+		std::uint32_t m_page_asker = 0, m_page_asked = 0; // asked_just_pressed
+		std::optional<std::uint32_t> m_page_waited;
 		std::uint64_t m_clock_skipped = 0;
 		std::uint32_t m_paused_clock = 0;
 		bool m_paused = false;
