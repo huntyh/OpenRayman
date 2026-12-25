@@ -60,7 +60,7 @@ function(ortool_check name expected)
 endfunction()
 
 ortool_check(help
-	66ff3a867fdd7c20cf5d6fd1abcff24f1da0a34ca373076fd8f23e5e02231435
+	3c6b4c2cabd72a5f1321d2369b2e6cef95e3c88817999038ae5c8f11edd969b4
 	help)
 ortool_check(level_learn_10
 	489746cf2620b2de2776894f6ba725e6d3edce4258767693b1a9a0b64ec9539d
