@@ -14,6 +14,15 @@ option(OPENRAYMAN_VULKAN "Build the experimental Vulkan renderer (card 180); GL 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
+option(OPENRAYMAN_STATIC_RUNTIME "Build the C++ runtime into the programs, so they start on a PC without it" OFF)
+if(OPENRAYMAN_STATIC_RUNTIME)
+	if(MSVC)
+		set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+	else()
+		add_link_options(-static-libstdc++ -static-libgcc)
+	endif()
+endif()
+
 if(MSVC)
 	add_compile_options(/utf-8 /permissive- /MP)
 endif()
@@ -48,3 +57,5 @@ if(OPENRAYMAN_BUILD_TESTS)
 	enable_testing()
 	add_subdirectory(tests)
 endif()
+
+include(cmake/Package.cmake)

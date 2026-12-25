@@ -12,7 +12,7 @@ This continues [imaginaryPineapple's OpenRayman](https://github.com/imaginaryPin
 
 ## Where it stands
 
-OpenRayman opens every level of the original game and lets you play the first ones. Two phases run
+OpenRayman opens every level of the original game and lets you play the first worlds, up to and including the Bayou. Two phases run
 at the same time now: making it a game (Phase 3) and building the whole game around it (Phase 4).
 
 | Phase | What it's about | Status |
@@ -30,14 +30,16 @@ What works today:
 - All 70 levels load with their scenery, characters, animation, lighting, fog and sky, worked out
   from the original program.
 - The game's own scripts run: Rayman walks, runs, jumps, swims, climbs and shoots, with the game's
-  camera, sounds and music. The Woods of Light, the Fairy Glade and the pirate levels around them
-  play through.
+  camera, sounds and music. The Woods of Light, the Fairy Glade, the Marshes of Awakening and the
+  Bayou play through.
 - Dialogs, the HUD, the main and pause menus in the game's own look, with mouse, touch and gamepad.
 - Saves in the game's own format, in OpenRayman's own folder (up to 999 slots, optional autosave).
 - Tools for looking inside the game's files (`ortool`) and for recording the real game to compare
   (`tools/r2record.py`).
+- A launcher that finds your game and has all the settings in one place.
 
-Not yet: most levels past the Fairy Glade, many cutscenes, and F1 (Murfy's help) in the pause menu.
+Not yet: the levels past the Bayou load, but are mostly untested and may not be finishable, and many
+cutscenes are missing.
 Details are in [docs/ROADMAP.md](docs/ROADMAP.md); the open work is on the project's task board.
 
 Some media from OpenRayman:
@@ -73,6 +75,13 @@ with **Options → Graphics → Visual improvements**. A few highlights:
 The full list, with what the game does and what we do instead, is in
 [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
 
+## Playing the preview
+
+Downloads for Windows and Linux will be on the
+[releases page](https://github.com/huntyh/OpenRayman/releases). Unpack one, start
+`openrayman-launcher` and point it at your copy of the game. [docs/PLAYING.md](docs/PLAYING.md) has
+the controls, how far it plays, where the saves are and how to report a problem.
+
 ## You need the game
 
 OpenRayman ships no game data. It reads the files of your own copy of Rayman 2 (PC), for example the
@@ -94,6 +103,7 @@ Then, in PowerShell from the repository folder:
 ```powershell
 .\build.ps1             # debug build, then runs the tests
 .\build.ps1 -Release    # optimized build
+.\build.ps1 -Package    # the download package: a zip in build\windows-package
 ```
 
 Programs end up in `build\windows-debug\bin` (or `windows-release`).

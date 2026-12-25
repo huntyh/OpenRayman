@@ -1,0 +1,78 @@
+# Builds the download packages. A version tag (v0.1.0) also puts them on a draft release, which only
+# becomes public when someone publishes it by hand. Can be started by hand to try the packages.
+name: Release packages
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            preset: linux-package
+          - os: windows-2022
+            preset: windows-package
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag names this version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: grep -q "project(OpenRayman VERSION ${GITHUB_REF_NAME#v} " CMakeLists.txt
+
+      # The same list as build.yml: SDL builds its platform backends from source.
+      - name: Install Linux development packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libasound2-dev libpulse-dev libxtst-dev libxinerama-dev libdrm-dev libgbm-dev libudev-dev libdbus-1-dev libpipewire-0.3-dev libdecor-0-dev
+
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        env:
+          OPENRAYMAN_GAME_DIR: ''
+          OPENRAYMAN_SAVE_DIR: ${{ runner.temp }}/openrayman-saves
+          APPDATA: ${{ runner.temp }}/openrayman-appdata
+          XDG_DATA_HOME: ${{ runner.temp }}/openrayman-data
+        run: ctest --preset ${{ matrix.preset }}
+      - name: Package
+        run: cpack --config build/${{ matrix.preset }}/CPackConfig.cmake -B packages
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.preset }}
+          path: |
+            packages/*.zip
+            packages/*.tar.gz
+          if-no-files-found: error
+
+  draft:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --draft --title "OpenRayman ${GITHUB_REF_NAME#v}" --generate-notes

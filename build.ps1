@@ -6,14 +6,16 @@
   .\build.ps1                 # Debug build + tests
   .\build.ps1 -Release        # Optimized build + tests
   .\build.ps1 -NoTests        # Skip running the tests
+  .\build.ps1 -Package        # Download package (a zip in build\windows-package) + tests
 #>
 param(
 	[switch]$Release,
-	[switch]$NoTests
+	[switch]$NoTests,
+	[switch]$Package
 )
 
 $ErrorActionPreference = "Stop"
-$preset = if ($Release) { "windows-release" } else { "windows-debug" }
+$preset = if ($Package) { "windows-package" } elseif ($Release) { "windows-release" } else { "windows-debug" }
 
 # Enter the MSVC developer environment once per shell.
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
@@ -36,6 +38,10 @@ try {
 	if (-not $NoTests) {
 		ctest --preset $preset -j $env:NUMBER_OF_PROCESSORS
 		if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
+	}
+	if ($Package) {
+		cpack --config "build\$preset\CPackConfig.cmake" -B "build\$preset"
+		if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
 	}
 	Write-Host "`nBuilt into build\$preset\bin" -ForegroundColor Green
 }

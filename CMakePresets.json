@@ -32,18 +32,34 @@
 			"inherits": "linux-debug",
 			"displayName": "Linux Release",
 			"cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+		},
+		{
+			"name": "windows-package",
+			"inherits": "windows-debug",
+			"displayName": "Windows download package",
+			"cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "OPENRAYMAN_VULKAN": "ON", "OPENRAYMAN_STATIC_RUNTIME": "ON" }
+		},
+		{
+			"name": "linux-package",
+			"inherits": "linux-debug",
+			"displayName": "Linux download package",
+			"cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "OPENRAYMAN_VULKAN": "ON", "OPENRAYMAN_STATIC_RUNTIME": "ON" }
 		}
 	],
 	"buildPresets": [
 		{ "name": "windows-debug", "configurePreset": "windows-debug" },
 		{ "name": "windows-release", "configurePreset": "windows-release" },
 		{ "name": "linux-debug", "configurePreset": "linux-debug" },
-		{ "name": "linux-release", "configurePreset": "linux-release" }
+		{ "name": "linux-release", "configurePreset": "linux-release" },
+		{ "name": "windows-package", "configurePreset": "windows-package" },
+		{ "name": "linux-package", "configurePreset": "linux-package" }
 	],
 	"testPresets": [
 		{ "name": "windows-debug", "configurePreset": "windows-debug", "output": { "outputOnFailure": true } },
 		{ "name": "windows-release", "configurePreset": "windows-release", "output": { "outputOnFailure": true } },
 		{ "name": "linux-debug", "configurePreset": "linux-debug", "output": { "outputOnFailure": true } },
-		{ "name": "linux-release", "configurePreset": "linux-release", "output": { "outputOnFailure": true } }
+		{ "name": "linux-release", "configurePreset": "linux-release", "output": { "outputOnFailure": true } },
+		{ "name": "windows-package", "configurePreset": "windows-package", "output": { "outputOnFailure": true } },
+		{ "name": "linux-package", "configurePreset": "linux-package", "output": { "outputOnFailure": true } }
 	]
 }

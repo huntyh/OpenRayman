@@ -13,6 +13,7 @@ project's own license file.
 | [GLM](https://github.com/g-truc/glm) | Math | Downloaded at build time | MIT (or Happy Bunny) |
 | [doctest](https://github.com/doctest/doctest) | Unit tests only | Downloaded at build time | MIT |
 | [glad 2](https://github.com/Dav1dde/glad) | OpenGL loader | Generated code in `lib/glad/` | (WTFPL or CC0-1.0) and Apache-2.0 |
+| [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | Vulkan renderer | Downloaded at build time, in Vulkan builds | Apache-2.0 |
 | Khronos `khrplatform.h` | OpenGL types | `lib/glad/include/KHR/` | Khronos (MIT style) |
 | [stb_image_write](https://github.com/nothings/stb) | PNG export in ortool | `lib/stb/` | MIT or public domain |
 | [Kenney Input Prompts](https://kenney.nl/assets/input-prompts) (1.5A) | Gamepad and keyboard keycap glyphs | Selected PNGs in `data/glyphs/` | CC0-1.0 (public domain) |
@@ -172,6 +173,11 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 MATERIALS OR THE USE OR OTHER DEALINGS IN THE MATERIALS.
 ```
+
+## Vulkan-Headers
+
+Copyright 2015-2024 The Khronos Group Inc., `SPDX-License-Identifier: Apache-2.0`. The full text is in
+[`lib/glad/LICENSE-Apache-2.0.txt`](lib/glad/LICENSE-Apache-2.0.txt).
 
 ## stb_image_write
 
