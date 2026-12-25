@@ -11289,8 +11289,22 @@ TEST_CASE("real data: Rodeo_10's opening takes Rayman's stand-in away; the shell
 	REQUIRE(rides());
 	CHECK(r.vm.main_actor() == shell);
 	CHECK(game::dialog_showing(r.vm));
-	pad(true, 6);
-	pad(false, 6);
+	// The jump keeps the shell's speed (1.2 times it, 16.8), as in the original: his speed on each tick
+	// from the take-off on, and its upward part, from a recording of the real game with the button
+	// held (user, 2026-12-25).
+	constexpr std::array<std::pair<float, float>, 8> real{ { { 4.10f, 11.5f }, { 5.74f, 11 }, { 7.18f, 10.5f }, { 8.42f, 10 },
+		{ 9.50f, 9.5f }, { 10.45f, 9 }, { 11.27f, 8.5f }, { 11.98f, 8 } } };
+	const std::uint32_t moves = r.m.u32(r.m.u32(r.vm.actor_of(rayman) + 8));
+	for(int i = 0; i < 6 && r.vm.main_actor() != rayman; ++i) pad(true, 1);
+	REQUIRE(r.vm.main_actor() == rayman);
+	for(int i = 0; i < 3 && r.m.f32(moves + 0x44) != doctest::Approx(real[0].second).epsilon(0.01); ++i) pad(true, 1);
+	for(const auto& [along, up] : real)
+	{
+		CAPTURE(up);
+		CHECK(std::hypot(r.m.f32(moves + 0x3C), r.m.f32(moves + 0x40)) == doctest::Approx(along).epsilon(0.01));
+		CHECK(r.m.f32(moves + 0x44) == doctest::Approx(up).epsilon(0.01));
+		pad(true, 1);
+	}
 	CHECK(pages == 0);
 	CHECK_FALSE(rides());
 	CHECK(r.vm.main_actor() == rayman);
