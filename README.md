@@ -38,8 +38,8 @@ What works today:
   (`tools/r2record.py`).
 - A launcher that finds your game and has all the settings in one place.
 
-Not yet: the levels past the Sanctuary of Water and Ice load, but are mostly untested and may not be finishable, and many
-cutscenes are missing.
+Not yet: the levels past the Menhir Hills load, but are mostly untested and may not be finishable,
+and many cutscenes are missing.
 Details are in [docs/ROADMAP.md](docs/ROADMAP.md); the open work is on the project's task board.
 
 Some media from OpenRayman:
@@ -77,7 +77,7 @@ The full list, with what the game does and what we do instead, is in
 
 ## Playing the preview
 
-Downloads for Windows and Linux will be on the
+Downloads for Windows and Linux are on the
 [releases page](https://github.com/huntyh/OpenRayman/releases). Unpack one, start
 `openrayman-launcher` and point it at your copy of the game. [docs/PLAYING.md](docs/PLAYING.md) has
 the controls, how far it plays, where the saves are and how to report a problem.

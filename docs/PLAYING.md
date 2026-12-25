@@ -40,8 +40,9 @@ Gamepads work too, with rumble.
 ## How far it plays
 
 This is a preview, not the finished game. It has been played from the start through the Woods of
-Light, the Fairy Glade, the Marshes of Awakening, the Bayou and the Sanctuary of Water and Ice. Later levels load, but are mostly
-untested: expect missing things and places where you can't go on.
+Light, the Fairy Glade, the Marshes of Awakening, the Bayou, the Sanctuary of Water and Ice and the
+Menhir Hills. Later levels load, but are mostly untested: expect missing things and places where you
+can't go on.
 
 Your saves are OpenRayman's own (`%APPDATA%\OpenRayman\OpenRayman\SaveGame` on Windows,
 `~/.local/share/OpenRayman/OpenRayman/SaveGame` on Linux). To keep them beside the program instead,
