@@ -1250,8 +1250,8 @@ namespace openrayman
 				b.first = first, b.count = int(vertices.size()) - first;
 		}
 
-		// Water_20's star walls leave holes in the void (past the first slides half the sky was black):
-		// a box round the camera, drawn with them, shows the same far stars there.
+		// Water_20's stars are drawn on a box round the camera, not on the game's star walls: those leave
+		// holes in the void (past the first slides half the sky was black).
 		{
 			m_star_box = int(vertices.size());
 			for(int axis = 0; axis < 3; axis++)
@@ -1822,6 +1822,11 @@ namespace openrayman
 			{
 				if(b.mode != mode || !visible(b.sector) || m_hidden_scenery.contains(b.object))
 					continue;
+				// Water_20's star walls: any of them in view shows the star box, once, in their place. Drawn
+				// together at the farthest depth they flickered (user, 2026-12-25): neither was in front.
+				const bool stars = m_star_sky && b.well == 2;
+				if(stars && star_box_drawn)
+					continue;
 				if(b.sector != no_sector)
 					use_fog(b.sector);
 				const light* sky_fog = sky_pass && m_lighting && b.sector < m_lights.sectors.size() ? m_lights.fog(b.sector) : nullptr;
@@ -1932,8 +1937,7 @@ namespace openrayman
 				if(thick)
 					m_device.set_level_fog({ std::min(water_fog.x, 40.0f), std::min(water_fog.y, 130.0f), water_fog.z, 1.0f });
 				// The far stars lie behind everything, whatever wall they are seen through, and take no
-				// fog. Writing that depth draws each spot once where two walls overlap.
-				const bool stars = m_star_sky && b.well == 2;
+				// fog.
 				if(stars)
 				{
 					glm::mat4 farthest = view_projection;
@@ -1944,15 +1948,7 @@ namespace openrayman
 				}
 				covered = cutout_coverage(mode, texture);
 				const auto pipeline = pipeline_for(false, !flash_near, covered, lightning);
-				if(indexed_deferred)
-				{
-					m_device.bind_pipeline(pipeline);
-					m_device.draw_indexed_triangles(std::size_t(b.first), b.count);
-					game::profiler::add(game::profiler::counter::triangles, std::uint64_t(b.count / 3));
-				}
-				else
-					draw_triangles(pipeline, b.first, b.count);
-				if(stars && !star_box_drawn && m_star_box >= 0)
+				if(stars)
 				{
 					star_box_drawn = true;
 					set_model(glm::translate(glm::mat4(1.0f), eye) * glm::scale(glm::mat4(1.0f), glm::vec3(50.0f)));
@@ -1961,6 +1957,14 @@ namespace openrayman
 					set_model(glm::mat4(1.0f));
 					use_cull(b.faces);
 				}
+				else if(indexed_deferred)
+				{
+					m_device.bind_pipeline(pipeline);
+					m_device.draw_indexed_triangles(std::size_t(b.first), b.count);
+					game::profiler::add(game::profiler::counter::triangles, std::uint64_t(b.count / 3));
+				}
+				else
+					draw_triangles(pipeline, b.first, b.count);
 				if(angular_sky) m_device.set_level_angular_sky(0.0f);
 				m_device.set_level_swirl({0, 0});
 				depth_write = mode == blend::none || cores;
