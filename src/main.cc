@@ -414,6 +414,9 @@ namespace
 		long slide_pulse_tick = -1000; // the slide's last light pulse (rumble.h, slide_pulse_ticks)
 		game::swing_track swing; // the purple Lum swing's rhythm (rumble.h, swing_pulse)
 		unsigned tow_step = 0; // makes each renewal of the tow's drone a new strength (play_rumble)
+		std::optional<game::rumble_swell> swell; // a cutscene sound's growing rumble (rumble.h)
+		long swell_tick = 0; // when it began
+		std::vector<long> clicks; // the ticks a cutscene sound's knocks come at (rumble.h)
 		bool towing = false; // Ssssam pulled the rider last tick (rumble.h, on_tow)
 		int hall_behaviour = -1; // the Hall of Doors player's behaviour last tick (rumble.h, hall_rumble)
 		// --keys Up:60-200,A:100-110: keys held over script ticks, to replay input for screenshots.
@@ -675,7 +678,7 @@ namespace
 		// SDL sends a pad only a changed strength (an unchanged one every 2 s), and some pads stop on
 		// their own before that: the ride's drone fell silent after a while (user, 2026-12-24). One
 		// step up or down, too little to feel, sends every renewal.
-		if(event.moment == game::rumble_moment::tow && effect.low)
+		if((event.moment == game::rumble_moment::tow || event.moment == game::rumble_moment::swell) && effect.low)
 			effect.low ^= Uint16(a.tow_step ^= 1);
 		if(!effect.low && !effect.high) return;
 		bool started = false;
@@ -1849,6 +1852,29 @@ namespace
 					stop_rumble(a);
 				a.towing = towing;
 			}
+			// A cutscene's growing rumble: the strength of the moment, renewed before the last pulse ends
+			// and after any stronger one.
+			if(a.swell)
+			{
+				const float strength = rumble_ready(a) ? game::swell_intensity(*a.swell, int(a.tick - a.swell_tick)) : 0.0f;
+				if(strength <= 0)
+				{
+					if(a.rumble_priority == game::rumble_priority(game::rumble_moment::swell)) stop_rumble(a);
+					a.swell.reset();
+				}
+				else if(SDL_GetTicks() + 200 >= a.rumble_until)
+					play_rumble(a, {game::rumble_moment::swell, strength});
+			}
+			// A row of knocks: each its own short pulse, gone after a skip or a level change.
+			if(!a.clicks.empty())
+			{
+				if(!rumble_ready(a) || a.clicks.front() > a.tick + 120) a.clicks.clear();
+				else if(a.clicks.front() <= a.tick)
+				{
+					play_rumble(a, {game::rumble_moment::click});
+					std::erase_if(a.clicks, [&](long at) { return at <= a.tick; });
+				}
+			}
 			// The Hall of Doors' player (not Fix Rayman, so the samples above don't run there): its
 			// jump into a door's swirl and its way out of one.
 			// Its node is the scene tree's (ortool brain's numbering), not the actor list's.
@@ -1955,6 +1981,19 @@ namespace
 						if(a.game && rumble_ready(a))
 						{
 							auto node = std::ranges::find(a.super_object_at, request.source);
+							// The sound can start again before it ends; knocks too close to feel apart count once.
+							for(const int after : game::cutscene_clicks(a.game->game_dsb().levels[a.level_index], request.event))
+								if(std::ranges::none_of(a.clicks, [&](long at) { return std::abs(at - (a.tick + after)) < 4; }))
+									a.clicks.push_back(a.tick + after);
+							std::ranges::sort(a.clicks);
+							if(a.swell && a.swell->stop == request.event)
+								a.swell.reset();
+							if(node != a.super_object_at.end())
+								if(auto grows = game::cutscene_swell(a.game->game_dsb().levels[a.level_index], int(node - a.super_object_at.begin()), request.event))
+								{
+									a.swell = grows;
+									a.swell_tick = a.tick;
+								}
 							if(node != a.super_object_at.end())
 								if(auto event = game::cutscene_rumble(a.game->game_dsb().levels[a.level_index], int(node - a.super_object_at.begin()), request.event))
 									play_rumble(a, *event);

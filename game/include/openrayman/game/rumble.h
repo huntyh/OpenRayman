@@ -8,7 +8,7 @@ namespace openrayman::game
 {
 	class interpreter;
 
-	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, bounce, thud, explosion, grab, swing, barrel_catch, tow };
+	enum class rumble_moment { hit, death, landing, cage, imbue, impact, slide, portal, swirl, bounce, thud, explosion, grab, swing, barrel_catch, tow, swell, click };
 	struct rumble_effect { std::uint16_t low, high; std::uint32_t milliseconds; };
 	rumble_effect scaled_rumble(rumble_moment moment, int strength, float intensity = 1.0f);
 	int rumble_priority(rumble_moment moment);
@@ -52,6 +52,17 @@ namespace openrayman::game
 	// actor (its node, as recordings number it) and the sound it starts. The node keeps a sound the
 	// map also plays elsewhere (Jail_20's BOING25 from node 5) quiet.
 	std::optional<rumble_event> cutscene_rumble(std::string_view level, int node, std::uint32_t sound_event);
+
+	// A rumble that grows (or stays) over a cutscene's longer sound, from one strength to another, until
+	// its time is up or the sound that ends it plays (user, 2026-12-25: an intensifying rumble as the
+	// pillar's energy flows into Rayman). The engine renews the `swell` pulse with the strength of the moment.
+	struct rumble_swell { std::uint32_t stop; int ticks; float from, to; };
+	std::optional<rumble_swell> cutscene_swell(std::string_view level, int node, std::uint32_t sound_event);
+	float swell_intensity(const rumble_swell& swell, int elapsed); // 0 once it is over
+
+	// A sound that is a row of knocks: when each comes, in ticks from its start (user, 2026-12-25: clicks
+	// as Polokus sets the mask in place). Empty for any other sound.
+	std::span<const int> cutscene_clicks(std::string_view level, std::uint32_t sound_event);
 
 	// Gameplay sounds that rumble wherever they play (card 102: sound-driven rumble, added level by
 	// level as the user plays). Keyed by the event alone; the intensity falls with the distance.

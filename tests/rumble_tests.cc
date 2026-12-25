@@ -265,3 +265,36 @@ TEST_CASE("Ssssam's tow drones softly while he pulls the rider")
 	CHECK(tow.high == 0);
 	CHECK(rumble_priority(rumble_moment::tow) <= rumble_priority(rumble_moment::landing));
 }
+
+TEST_CASE("A cutscene's growing rumble: the pillar's energy and Polokus (user, 2026-12-25)")
+{
+	const auto gathering = cutscene_swell("Water_20", 27, 0x01480001), flowing = cutscene_swell("water_20", 27, 0x00400001);
+	REQUIRE(gathering);
+	REQUIRE(flowing);
+	CHECK(swell_intensity(*gathering, 0) < swell_intensity(*gathering, 250));
+	CHECK(swell_intensity(*gathering, 250) < swell_intensity(*gathering, 509));
+	CHECK(swell_intensity(*gathering, 509) < swell_intensity(*flowing, 0)); // and on from there
+	CHECK(swell_intensity(*flowing, 129) == doctest::Approx(1.0f).epsilon(0.01));
+	CHECK(swell_intensity(*flowing, 130) == 0);
+	CHECK(gathering->stop == 0x01480000);
+	CHECK(cutscene_rumble("Water_20", 27, 0x01510000)->moment == rumble_moment::imbue); // the burst
+	CHECK_FALSE(cutscene_swell("Water_20", 28, 0x01480001)); // someone else's
+	CHECK_FALSE(cutscene_swell("Bast_22", 33, 0x01480001)); // Ly's gift keeps its own hum
+	CHECK(cutscene_swell("poloc_10", 7, 0x00910008));
+	CHECK(cutscene_swell("Poloc_30", 12, 0x014B0001));
+	// The weakest is still felt at the default strength (50%), and a flash or an impact wins over it.
+	CHECK(scaled_rumble(rumble_moment::swell, 10, swell_intensity(*gathering, 509)).low > 25000);
+	CHECK(rumble_priority(rumble_moment::swell) < rumble_priority(rumble_moment::imbue));
+}
+
+TEST_CASE("Polokus winds the mask into place with a row of clicks (user, 2026-12-25)")
+{
+	const auto clicks = cutscene_clicks("poloc_10", 0x00910000); // remonte.wav
+	REQUIRE(clicks.size() == 8);
+	const int length = int(scaled_rumble(rumble_moment::click, 10).milliseconds);
+	for(std::size_t i = 1; i < clicks.size(); ++i)
+		CHECK((clicks[i] - clicks[i - 1]) * 1000 / 60 > length); // a gap between any two
+	CHECK(cutscene_clicks("Poloc_40", 0x00910000).size() == 8);
+	CHECK(cutscene_clicks("Poloc_10", 0x00910007).empty()); // another of his sounds
+	CHECK(cutscene_clicks("Water_20", 0x00910000).empty());
+}

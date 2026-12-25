@@ -36,8 +36,13 @@ namespace openrayman::game
 			// tow: the low motor alone, gentle, renewed before it runs out so it never stops in between;
 			// anything else wins.
 			preset{{14000, 0, 500}, 0},
+			preset{{60000, 34000, 400}, 1}, // swell: full strength, scaled by the swell's own; renewed before it ends
+			// click: a medium knock, short enough that a row of them (65 to 95 ms apart) stays separate;
+			// mostly the quick small motor.
+			preset{{36000, 56000, 50}, 2},
 		};
 
+		constexpr int any_node = -1; // whoever plays it in that level
 		struct cue { std::string_view level; int node; std::uint32_t event; rumble_moment moment; };
 		constexpr std::array cues{
 			// Jail_20: Globox hands Rayman the silver Lum; loomglo2.wav plays as it enters him.
@@ -53,6 +58,36 @@ namespace openrayman::game
 			// hum, then loomly3.wav as it enters him (24241, his gasp follows): the long pulse.
 			cue{"Bast_22", 33, 0x01480001, rumble_moment::swirl},
 			cue{"Bast_22", 33, 0x01470000, rumble_moment::imbue},
+			// Water_20's end (user, 2026-12-25): the flash as the pillar's energy bursts (flashpo4.wav),
+			// and the one that takes Rayman away with the mask (flashcut.wav). The build-up is a swell.
+			cue{"Water_20", 27, 0x01510000, rumble_moment::imbue},
+			cue{"Water_20", 27, 0x014D0000, rumble_moment::thud},
+			// Polokus takes the mask: Rayman goes into the spiral he opened (debloop2.wav).
+			cue{"Poloc_10", any_node, 0x014F0000, rumble_moment::thud},
+			cue{"Poloc_20", any_node, 0x014F0000, rumble_moment::thud},
+			cue{"Poloc_30", any_node, 0x014F0000, rumble_moment::thud},
+			cue{"Poloc_40", any_node, 0x014F0000, rumble_moment::thud},
+		};
+
+		// Lengths are those of the user's recordings (rec_20261225_202751 and _202849), 60 a second.
+		struct swell_cue { std::string_view level; int node; std::uint32_t event; rumble_swell swell; };
+		constexpr std::array swells{
+			// Water_20's end: energy gathers round the pillar (grosloom.wav), flows between it and Rayman
+			// (FoudreXL.wav, lightning) and bursts; the pillar moves (deter.WAV), light, the mask rises (elevmask.wav).
+			swell_cue{"Water_20", 27, 0x01480001, {0x01480000, 510, 0.22f, 0.6f}},
+			swell_cue{"Water_20", 27, 0x00400001, {0x00400000, 130, 0.65f, 1.0f}},
+			swell_cue{"Water_20", 27, 0x00720000, {0x00730000, 119, 0.4f, 0.4f}},
+			swell_cue{"Water_20", 27, 0x00E20004, {0x003E0000, 200, 0.2f, 0.4f}},
+			swell_cue{"Water_20", 27, 0x00E20002, {0x00E20003, 180, 0.25f, 0.5f}},
+			// Polokus: his magic lights up (lighpol4.wav), then the spiral opens (spirale2.wav).
+			swell_cue{"Poloc_10", any_node, 0x00910008, {0, 205, 0.2f, 0.8f}},
+			swell_cue{"Poloc_20", any_node, 0x00910008, {0, 205, 0.2f, 0.8f}},
+			swell_cue{"Poloc_30", any_node, 0x00910008, {0, 205, 0.2f, 0.8f}},
+			swell_cue{"Poloc_40", any_node, 0x00910008, {0, 205, 0.2f, 0.8f}},
+			swell_cue{"Poloc_10", any_node, 0x014B0001, {0x014B0000, 260, 0.2f, 0.5f}},
+			swell_cue{"Poloc_20", any_node, 0x014B0001, {0x014B0000, 260, 0.2f, 0.5f}},
+			swell_cue{"Poloc_30", any_node, 0x014B0001, {0x014B0000, 260, 0.2f, 0.5f}},
+			swell_cue{"Poloc_40", any_node, 0x014B0001, {0x014B0000, 260, 0.2f, 0.5f}},
 		};
 
 		struct sound_cue { std::uint32_t event; rumble_moment moment; };
@@ -94,9 +129,33 @@ namespace openrayman::game
 	std::optional<rumble_event> cutscene_rumble(std::string_view level, int node, std::uint32_t sound_event)
 	{
 		for(const auto& c : cues)
-			if(c.node == node && c.event == sound_event && same_name(c.level, level))
+			if((c.node == node || c.node == any_node) && c.event == sound_event && same_name(c.level, level))
 				return rumble_event{c.moment};
 		return std::nullopt;
+	}
+
+	std::optional<rumble_swell> cutscene_swell(std::string_view level, int node, std::uint32_t sound_event)
+	{
+		for(const auto& c : swells)
+			if((c.node == node || c.node == any_node) && c.event == sound_event && same_name(c.level, level))
+				return c.swell;
+		return std::nullopt;
+	}
+
+	std::span<const int> cutscene_clicks(std::string_view level, std::uint32_t sound_event)
+	{
+		// remonte.wav: eight knocks, measured in the sample at 175, 250, 315, 380, 455, 545, 635 and 730 ms.
+		static constexpr std::array winding{ 10, 15, 19, 23, 27, 33, 38, 44 };
+		for(const std::string_view polokus : { "Poloc_10", "Poloc_20", "Poloc_30", "Poloc_40" })
+			if(sound_event == 0x00910000 && same_name(polokus, level))
+				return winding;
+		return {};
+	}
+
+	float swell_intensity(const rumble_swell& swell, int elapsed)
+	{
+		if(elapsed < 0 || elapsed >= swell.ticks) return 0;
+		return swell.from + (swell.to - swell.from) * float(elapsed) / float(swell.ticks);
 	}
 
 	std::optional<rumble_event> sound_rumble(std::uint32_t sound_event, float gain, float distance)
