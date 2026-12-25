@@ -351,6 +351,13 @@ texture channels below 8 to 0 and leave the rest exact. Own analysis (texture da
 with textures hidden one by one); the 16-bit conversion is the 1999 hardware path, not traced in
 the driver DLL.
 
+Alpha can carry the same kind of leftover. `stars_txy_aaa` (Water_20, Poloc_10..40, the Hall of
+Doors) is white throughout, with alpha 5 of 255 on 86% of its texels where the sky should be empty:
+its cards showed as faint rectangles in Polokus' sky (2026-12-25). A 16-bit format with 4 bits of
+alpha would drop it, but which format the game uses there wasn't traced. We take such a film off
+(`clear_faint_film`: over half the texels at one lowest alpha of at most 8); of the 1671 textures
+only this one qualifies.
+
 ## Checks
 
 - Every index of every element in all 70 levels is in range, and each array's size matches its

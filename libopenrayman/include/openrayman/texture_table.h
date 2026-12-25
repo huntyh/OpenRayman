@@ -72,6 +72,12 @@ namespace openrayman
 	// ragged near-black rim around its background (clean_key_rim in texture_table.cc).
 	bool apply_loose_color_key(const texture_info& info, std::span<std::uint8_t> rgba, std::size_t width = 0);
 
+	// Clears a faint film: when more than half of an alpha picture sits at one lowest alpha of at most
+	// faint_film, that much is taken off everywhere (the rest stretched back to 255). Only
+	// stars_txy_aaa has one, white at alpha 5 between its stars (docs/formats/geometry.md). True if it did.
+	inline constexpr std::uint8_t faint_film = 8;
+	bool clear_faint_film(std::span<std::uint8_t> rgba);
+
 	// Reads the texture description at a location in memory.
 	texture_info read_texture_info(const memory_image& memory, const memory_location& at);
 }

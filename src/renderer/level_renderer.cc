@@ -448,6 +448,10 @@ namespace openrayman
 							for(std::size_t c = 0; c < 3; c++)
 								if(gf.rgba[i + c] < 8)
 									gf.rgba[i + c] = 0;
+					// The star picture is white at alpha 5 of 255 between its stars: a film that showed its
+					// cards as faint rectangles in Polokus' sky (user, 2026-12-25).
+					if(info.flags & texture_flag::alpha)
+						clear_faint_film(gf.rgba);
 					bleed_edges(gf.width, gf.height, gf.rgba);
 					// A texture not set to repeat that is one picture fading out towards its border
 					// (the Lums' wing frames: lum_aile01_aaa's top row has alpha 45 of 255, the Fix

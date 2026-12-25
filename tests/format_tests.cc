@@ -291,3 +291,21 @@ TEST_CASE("Loose colour key: a black key no pixel matches keys the near-black ba
 	CHECK_FALSE(apply_loose_color_key(grey, dark));
 	CHECK(dark[3] == 255);
 }
+
+TEST_CASE("a faint film over most of an alpha picture is cleared, a haze is not")
+{
+	auto picture = [](std::initializer_list<int> alphas) {
+		std::vector<std::uint8_t> rgba;
+		for(const int a : alphas) rgba.insert(rgba.end(), { 255, 255, 255, std::uint8_t(a) });
+		return rgba;
+	};
+	auto stars = picture({ 5, 5, 5, 5, 130, 255 });
+	CHECK(clear_faint_film(stars));
+	CHECK(stars == picture({ 0, 0, 0, 0, 128, 255 }));
+	for(auto kept : { picture({ 5, 5, 90, 120, 130, 255 }), picture({ 20, 20, 20, 20, 130, 255 }), picture({ 0, 5, 5, 5, 5, 255 }), picture({ 255, 255, 255 }) })
+	{
+		const auto before = kept;
+		CHECK_FALSE(clear_faint_film(kept));
+		CHECK(kept == before);
+	}
+}

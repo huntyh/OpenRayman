@@ -6,6 +6,7 @@
 #include <openrayman/pointer_stream.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstring>
 #include <format>
@@ -137,6 +138,21 @@ namespace openrayman
 		}
 		for(const std::size_t i : rim)
 			rgba[i * 4 + 3] = 0;
+		return true;
+	}
+
+	bool clear_faint_film(std::span<std::uint8_t> rgba)
+	{
+		std::array<std::size_t, 256> count{};
+		for(std::size_t i = 3; i < rgba.size(); i += 4)
+			count[rgba[i]]++;
+		std::size_t film = 0;
+		while(film < count.size() && !count[film])
+			film++;
+		if(film == 0 || film > faint_film || count[film] * 2 <= rgba.size() / 4)
+			return false;
+		for(std::size_t i = 3; i < rgba.size(); i += 4)
+			rgba[i] = std::uint8_t(((rgba[i] - film) * 255 + (255 - film) / 2) / (255 - film));
 		return true;
 	}
 
