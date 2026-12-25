@@ -18,6 +18,11 @@ TEST_CASE("the mouse pointer hides when the mouse rests and comes back with it")
 	cursor.moved(4100, 1, 0);
 	CHECK(cursor.visible(4100, true, false));
 
+	// Not over a loading screen, whether the mouse just moved or a menu started it.
+	CHECK_FALSE(cursor.visible(4100, true, false, true));
+	CHECK_FALSE(cursor.visible(4100, true, true, true));
+	CHECK(cursor.visible(4100, false, true, true)); // another window has the focus
+
 	// Hidden, it is asked for again once a second, not every frame.
 	CHECK(cursor.hide_again(7000));
 	CHECK_FALSE(cursor.hide_again(7016));

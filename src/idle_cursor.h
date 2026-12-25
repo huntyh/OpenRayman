@@ -4,7 +4,7 @@
 #include <cstdint>
 
 // While playing, the mouse pointer goes away when the mouse hasn't been used for a while, and comes
-// back with it. Menus take the mouse, so there it stays.
+// back with it. Menus take the mouse, so there it stays. Over a loading screen it never shows.
 struct idle_cursor
 {
 	static constexpr std::uint64_t wait_ms = 2500;
@@ -21,7 +21,11 @@ struct idle_cursor
 	void used(std::uint64_t now) { last_use = now; }
 
 	// Without the focus the pointer is on its way to another window, so it stays.
-	bool visible(std::uint64_t now, bool focused, bool menu) const { return menu || !focused || now - last_use < wait_ms; }
+	bool visible(std::uint64_t now, bool focused, bool menu, bool loading = false) const
+	{
+		if(!focused) return true;
+		return !loading && (menu || now - last_use < wait_ms);
+	}
 
 	// Whether to ask the desktop once more to hide the pointer. SDL asks once, and on Hyprland the
 	// pointer once stayed until the mouse moved (user, 2026-12-25).

@@ -5357,7 +5357,9 @@ try
 	hang_watch::tick.store(a.tick);
 	hang_watch::recording.store(a.recording.active());
 
-	const bool show_cursor = a.cursor.visible(SDL_GetTicks(), (SDL_GetWindowFlags(a.window()) & SDL_WINDOW_INPUT_FOCUS) != 0, menu_open(a));
+	// The splash and the black fade between levels count as loading screens too.
+	const bool loading = a.loading_at != app::loading_phase::none || a.level_fade.active() || a.splash.active();
+	const bool show_cursor = a.cursor.visible(SDL_GetTicks(), (SDL_GetWindowFlags(a.window()) & SDL_WINDOW_INPUT_FOCUS) != 0, menu_open(a), loading);
 	if(show_cursor != SDL_CursorVisible()) show_cursor ? SDL_ShowCursor() : SDL_HideCursor();
 	else if(!show_cursor && a.cursor.hide_again(SDL_GetTicks())) SDL_SetCursor(nullptr); // redraws it as it should be: hidden
 
