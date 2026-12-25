@@ -12,7 +12,7 @@ This continues [imaginaryPineapple's OpenRayman](https://github.com/imaginaryPin
 
 ## Where it stands
 
-OpenRayman opens every level of the original game and lets you play the first worlds, up to and including the Sanctuary of Water and Ice. Two phases run
+OpenRayman opens every level of the original game and lets you play the first worlds, up to and including the Menhir Hills. Two phases run
 at the same time now: making it a game (Phase 3) and building the whole game around it (Phase 4).
 
 | Phase | What it's about | Status |
@@ -31,7 +31,7 @@ What works today:
   from the original program.
 - The game's own scripts run: Rayman walks, runs, jumps, swims, climbs and shoots, with the game's
   camera, sounds and music. The Woods of Light, the Fairy Glade, the Marshes of Awakening, the
-  Bayou and the Sanctuary of Water and Ice play through.
+  Bayou, the Sanctuary of Water and Ice and the Menhir Hills play through.
 - Dialogs, the HUD, the main and pause menus in the game's own look, with mouse, touch and gamepad.
 - Saves in the game's own format, in OpenRayman's own folder (up to 999 slots, optional autosave).
 - Tools for looking inside the game's files (`ortool`) and for recording the real game to compare
