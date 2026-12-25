@@ -258,10 +258,12 @@ TEST_CASE("Loose colour key: a black key no pixel matches keys the near-black ba
 		".rsss.."
 		".s###s."
 		".s#s#s."
+		".s###s."
 		"..sss..");
 	CHECK(apply_loose_color_key(keyed, soft, 7));
 	CHECK(shape(soft) ==
 		"......."
+		"..###.."
 		"..###.."
 		"..###.."
 		".......");
