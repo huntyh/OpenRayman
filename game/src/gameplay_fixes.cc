@@ -200,6 +200,8 @@ namespace openrayman::game
 			if(mind.behaviour_count != bonus_leader_behaviours || !mind.normal || !mind.behaviours
 				|| !m.contains(mind.behaviours, bonus_leader_behaviours * behaviour_stride))
 				return;
+			// Its instructions are dialogue pages, but turned by action 27, which has the pad's A as jump.
+			vm.pages_take_jump = false;
 			// The title tests action 11 (Space, the pad's B) first; the actions lie in one array.
 			const std::uint32_t title_rules = m.u32(mind.behaviours + 1 * behaviour_stride);
 			const std::uint32_t tested = find_script_node(m, title_rules, node_type::input, [](std::uint32_t) { return true; });

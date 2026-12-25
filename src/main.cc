@@ -1248,15 +1248,8 @@ namespace
 			return;
 		const bool menu = menu_open(a);
 		// A dialogue page on screen (typing or at its blue arrow) counts too, the Hall of Doors' and
-		// other talks outside letterboxed scenes, but only while Rayman can't move (his var16, the
-		// control flag Murfy's pages clear): during a Murfy hint he plays on and A must still jump
-		// (user, 2026-11-25).
-		const auto rayman_held = [&] {
-			const auto rayman = a.vm->main_actor();
-			return rayman && a.vm->get_variable(rayman, 16).as_int() == 0;
-		};
-		// Pages a level's own script draws (Ly_10's finish) wait for the press themselves.
-		const bool held_page = !menu && a.vm && (a.vm->page_waits() || (game::dialog_showing(*a.vm) && rayman_held()));
+		// other talks outside letterboxed scenes, but only while Rayman can't move.
+		const bool held_page = !menu && a.vm && game::page_holds_player(*a.vm);
 		const bool cutscene = held_page || (!menu && a.vm && a.cutscene_skip.available(*a.vm));
 		const int layout = menu ? 1 : 0;
 		std::uint32_t held = 0;
@@ -1287,7 +1280,7 @@ namespace
 		// in modern games and B still works as in the original. Swapping A to B here before broke
 		// the Hall of Doors, where a page shows while Rayman may still jump into a door. Which presses
 		// are for the page and which jump: dialogue_button.h.
-		const auto a_does = p.page_a.update(cutscene, held_page, pressed(SDL_GAMEPAD_BUTTON_SOUTH));
+		const auto a_does = p.page_a.update(cutscene, held_page && a.vm->pages_take_jump, pressed(SDL_GAMEPAD_BUTTON_SOUTH));
 		down[openrayman::game::input::page_button] = a_does.page;
 		a.input->set_extra_button(21, p.pad, openrayman::game::input::page_button, true);
 		if(!menu && !a_does.jump) down[11] = false;

@@ -181,6 +181,9 @@ namespace openrayman::game
 			else if(action && action == enter_action && m_page_asker == self && m_page_asked == frame_number())
 				m_page_waited = frame_number();
 		}
+		// Ours: an A press on a page isn't a jump (dialogue_button.h). Off in the bonus race, whose
+		// script reads the jump button itself to turn its instructions (install_gameplay_fixes).
+		bool pages_take_jump = true;
 		// A script waited for its page to be turned this tick or the last one.
 		bool page_waits() const { return m_page_waited && frame_number() - *m_page_waited <= 1; }
 		// Survey only (ortool, ORTOOL_LIFT=1): nothing is paused for being out of view (custom 0x800

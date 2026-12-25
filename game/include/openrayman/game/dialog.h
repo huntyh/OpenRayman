@@ -124,4 +124,9 @@ namespace openrayman::game
 	dialog_page dialog_page_state(interpreter& vm, std::uint32_t creator);
 	// Any speech page on screen, still typing out or waiting at its blue arrow (event 9).
 	bool dialog_showing(interpreter& vm);
+
+	// Ours: a page shows and Rayman can't move (his var16, the control flag Murfy's pages clear), or a
+	// level's own script waits on its page (interpreter::page_waits): the pad's A turns it. During a
+	// Murfy hint he plays on and A must still jump (user, 2026-11-25).
+	bool page_holds_player(interpreter& vm);
 }

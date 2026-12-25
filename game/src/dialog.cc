@@ -983,6 +983,12 @@ namespace openrayman::game
 		return false;
 	}
 
+	bool page_holds_player(interpreter& vm)
+	{
+		const auto rayman = vm.main_actor();
+		return vm.page_waits() || (dialog_showing(vm) && rayman && vm.get_variable(rayman, 16).as_int() == 0);
+	}
+
 	std::vector<dialog_text> visible_dialogs(interpreter& vm)
 	{
 		std::vector<dialog_text> result;

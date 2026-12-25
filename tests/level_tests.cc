@@ -34,6 +34,7 @@
 #include <openrayman/memory_image.h>
 #include <openrayman/pointer_stream.h>
 #include <openrayman/game/dialog.h>
+#include <openrayman/game/dialogue_button.h>
 #include <openrayman/relocation.h>
 #include <openrayman/scene.h>
 #include <openrayman/sna_file.h>
@@ -8909,9 +8910,19 @@ TEST_CASE("real data: the bonus race shows its instructions, takes fewer presses
 		const std::uint32_t mind = m.u32(m.u32(vm.actor_of(leader) + 0x0C));
 		return int((m.u32(m.u32(mind + 4) + 8) - m.u32(m.u32(m.u32(mind)))) / 0x0C);
 	};
+	// The pad's A goes through the same rule as in the engine (feed_pad): a press on a page may not
+	// jump, and once that took the button these instructions wait for (user, 2026-12-25).
+	constexpr std::size_t pad_b = 10, pad_a = 11;
+	game::dialogue_button page_a;
+	bool a_down = false;
+	keys.set_extra_button(21, 0, game::input::page_button, true);
 	auto step = [&](int ticks) {
 		for(int i = 0; i < ticks; ++i)
 		{
+			const bool held_page = game::page_holds_player(vm);
+			const auto a_does = page_a.update(held_page, held_page && vm.pages_take_jump, a_down);
+			keys.set_pad_button(0, game::input::page_button, a_does.page);
+			keys.set_pad_button(0, pad_a, a_does.jump);
 			keys.step();
 			vm.update_activation(actors);
 			game::step(vm, actors, [](std::uint32_t, const std::exception& e) { FAIL(e.what()); });
@@ -8919,12 +8930,13 @@ TEST_CASE("real data: the bonus race shows its instructions, takes fewer presses
 		}
 	};
 	auto press = [&](std::size_t button, int ticks) {
-		keys.set_pad_button(0, button, true);
+		if(button == pad_a) a_down = true;
+		else keys.set_pad_button(0, button, true);
 		step(ticks);
-		keys.set_pad_button(0, button, false);
+		if(button == pad_a) a_down = false;
+		else keys.set_pad_button(0, button, false);
 		step(3);
 	};
-	constexpr std::size_t pad_b = 10, pad_a = 11;
 	auto page = [&] { return vm.get_variable(leader, 10).as_int(); };
 
 	step(30);
