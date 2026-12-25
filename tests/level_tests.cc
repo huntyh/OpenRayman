@@ -11276,3 +11276,32 @@ TEST_CASE("real data: Rodeo_10's opening takes Rayman's stand-in away; the shell
 	CHECK(hall.vm.main_actor() != hall.node(28));
 	CHECK_FALSE(read);
 }
+
+TEST_CASE("real data: Ly_10's finish goes on when Rayman gets there without Ly")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	running_level r(*data, "Ly_10");
+	game::install_gameplay_fixes(r.vm, r.tree, "Ly_10");
+	game::input keys(r.m, read_input_actions(r.files));
+	auto step = [&](int ticks) { for(int i = 0; i < ticks; ++i) { keys.step(); r.step(); } };
+	step(360); // "Run!" has gone
+	r.put({ -5269.3f, -8559.9f, -8293.0f }); // Ly is still at the start
+	const auto director = [&] {
+		const auto mind = r.m.u32(r.m.u32(r.vm.actor_of(r.node(42)) + 0x0C)), normal = r.m.u32(mind + 4);
+		return (r.m.u32(normal + 8) - r.m.u32(r.m.u32(r.m.u32(mind)))) / 0x0C;
+	};
+	for(int i = 0; i < 1200 && director() != 6; ++i) step(1);
+	REQUIRE(director() == 6); // waiting for the page
+	int presses = 0;
+	for(; presses < 8 && director() == 6; ++presses) // Space turns its pages
+	{
+		step(260);
+		keys.set_key(0x39, true);
+		step(5);
+		keys.set_key(0x39, false);
+		step(5);
+	}
+	CHECK(presses >= 2); // it did show, and wait
+	CHECK(director() != 6);
+}

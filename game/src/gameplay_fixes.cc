@@ -456,6 +456,41 @@ namespace openrayman::game
 			};
 		}
 
+		// Ly_10's finish. Its director (node 42, behaviour 3) switches on the "well done" page (its
+		// variable 1) only if Ly, who runs the course with him, has arrived. If she hasn't, it fetches
+		// her but forgets the page, and waits for the page's end for good in behaviour 6. Ours: the
+		// page comes either way (user, 2026-12-25, put next to the finish without her).
+		void add_finish_page(interpreter& vm, const scene& tree)
+		{
+			constexpr std::size_t director_node = 42;
+			constexpr std::uint32_t behaviour_size = 0x0C, waiting = 6, page_variable = 1;
+			if(tree.nodes().size() <= director_node)
+				return;
+			const std::uint32_t director = tree.node(director_node).at.address();
+			vm.on_think = [previous = std::move(vm.on_think), &vm, director](std::uint32_t self) {
+				if(previous)
+					previous(self);
+				if(self != director)
+					return;
+				live_memory& m = vm.memory();
+				auto word = [&m](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+				const std::uint32_t actor = vm.actor_of(director), brain = actor ? word(actor + 0x0C) : 0;
+				const std::uint32_t mind = word(brain), normal = mind ? word(mind + 4) : 0;
+				const std::uint32_t array = word(word(word(mind)));
+				if(!normal || !array || word(normal + 8) != array + waiting * behaviour_size)
+					return;
+				const std::uint32_t page = vm.super_object_of(vm.get_variable(director, page_variable).words[0]);
+				const std::uint32_t standard = page ? word(vm.actor_of(page) + 4) : 0;
+				if(!standard || vm.active(page) || vm.removed(page))
+					return;
+				// As procedure 84 does.
+				m.write<std::uint8_t>(standard + 0x29, m.u8(standard + 0x29) | 0x6);
+				vm.restore(page);
+				if(std::ranges::find(vm.run_order, page) == vm.run_order.end())
+					vm.run_order.push_back(page);
+			};
+		}
+
 		// Ski_10's swinging axe (node 29) has no script: it is scenery, and the water-ski rider (node
 		// 24) goes straight through it. Ours: the blade knocks him back. It reports a wall contact just
 		// before he thinks, so his own script answers as it does to a bump into a wall (macro 2: thrown
@@ -557,6 +592,8 @@ namespace openrayman::game
 			return;
 		}
 
+		if(same_level(level, "Ly_10"))
+			add_finish_page(vm, tree);
 		if(same_level(level, "Ski_10") || same_level(level, "Ski_60"))
 			add_tow_fall(vm);
 		if(!same_level(level, "Ski_10"))
