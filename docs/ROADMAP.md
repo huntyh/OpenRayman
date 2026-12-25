@@ -376,7 +376,7 @@ Everything the PC game has, working before we port it anywhere.
 
 1. The main menu ([formats/menu.md](formats/menu.md)): the language prompt, the main menu and
    New Game -> name -> Jail_10 run from the level's scripts (user confirmed, 2026-11-03). Left: the
-   menu's scenery, and the music still missing in a few places (#31).
+   menu's scenery.
 2. Save games: reading, writing, loading, deleting and autosave are done
    ([formats/saves.md](formats/saves.md)), and checked on later levels (#126, closed 2026-11-24).
 3. The pause menu and F1 Knowledge of the World (#38): both are in; left is the user's look at the
