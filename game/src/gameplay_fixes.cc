@@ -536,7 +536,7 @@ namespace openrayman::game
 			const std::uint32_t running = behaviours_of(shell);
 			if(materials.size() != effects.size() || !running)
 				return;
-			vm.on_think = [previous = std::move(vm.on_think), &vm, shell, running, materials = std::move(materials)](std::uint32_t self) {
+			vm.on_think = [previous = std::move(vm.on_think), &vm, shell, running, materials = std::move(materials), ran = false](std::uint32_t self) mutable {
 				if(previous)
 					previous(self);
 				if(self != shell || !vm.run_far || !vm.active(shell))
@@ -550,6 +550,12 @@ namespace openrayman::game
 					return;
 				const vec3 at{ placed->m[0][3], placed->m[1][3], placed->m[2][3] };
 				if(std::hypot(memory.f32(goal) - at[0], memory.f32(goal + 4) - at[1], memory.f32(goal + 8) - at[2]) >= goal_reach)
+				{
+					ran = true;
+					return;
+				}
+				// On the next visit it is switched on at its goal, before its script takes it back to the start.
+				if(!std::exchange(ran, false))
 					return;
 				for(std::size_t i = 0; i < effects.size(); ++i)
 					vm.particles().start(effects[i].first, { at[0], at[1], at[2] + middle }, { 0, 0, 0 }, materials[i], effects[i].second, vm.clock() / 1000.0, shell);

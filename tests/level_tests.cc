@@ -11338,5 +11338,24 @@ TEST_CASE("real data: the Hall of Doors' scenes wait for the player, and the she
 		CHECK(shell_ticks > 60); // it does run past, once
 		CHECK_FALSE(on(shell));
 		CHECK(blasts == (improved ? 1 : 0));
+		// Coming back: it is switched on where it ended, then runs again. It blew up at once there
+		// (user, 2026-12-25).
+		for(int visit = 0; visit < 2; ++visit)
+		{
+			CAPTURE(visit);
+			int ran = 0, blew = 0, blown_after = 0;
+			for(int tick = 0; tick < 1000; ++tick)
+			{
+				game::write_transform(r.m, player, { 3.32f, tick < 200 ? -70.0f : -84.30f, -7.86f }, { 1,0,0, 0,1,0, 0,0,1 });
+				game::step(r.vm, r.actors);
+				ran += on(shell);
+				for(const auto& s : r.vm.take_sounds())
+					if(s.event == 0x00500000 && s.source == shell) { ++blew; blown_after = ran; }
+			}
+			CHECK(ran > 60);
+			CHECK_FALSE(on(shell));
+			CHECK(blew == (improved ? 1 : 0));
+			if(improved) CHECK(blown_after > 60);
+		}
 	}
 }
