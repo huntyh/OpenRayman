@@ -1283,7 +1283,7 @@ namespace
 		// in modern games and B still works as in the original. Swapping A to B here before broke
 		// the Hall of Doors, where a page shows while Rayman may still jump into a door. Which presses
 		// are for the page and which jump: dialogue_button.h.
-		const auto a_does = p.page_a.update(cutscene, held_page && a.vm->pages_take_jump, pressed(SDL_GAMEPAD_BUTTON_SOUTH));
+		const auto a_does = p.page_a.update(cutscene, held_page && game::page_takes_jump(*a.vm), pressed(SDL_GAMEPAD_BUTTON_SOUTH));
 		down[openrayman::game::input::page_button] = a_does.page;
 		a.input->set_extra_button(21, p.pad, openrayman::game::input::page_button, true);
 		if(!menu && !a_does.jump) down[11] = false;
@@ -3533,6 +3533,7 @@ namespace
 				a.input = std::make_unique<openrayman::game::input>(*a.live, read_input_actions(files));
 				a.vm->page_action = a.input->action(21);
 				a.vm->enter_action = a.input->action(20);
+				a.vm->jump_action = game::ridden_jump_action(a.game->game_dsb().levels[a.level_index], a.input->action(10));
 				// Ours (user, 2026-12-13): E (DirectInput 0x12) acts as End (actions 19, 120: snap camera
 				// behind Rayman) for keyboards without a dedicated End key (Num1 shoots even with Num Lock off).
 				a.input->set_extra_key(19, 0x12, true);

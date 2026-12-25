@@ -129,4 +129,9 @@ namespace openrayman::game
 	// level's own script waits on its page (interpreter::page_waits): the pad's A turns it. During a
 	// Murfy hint he plays on and A must still jump (user, 2026-11-25).
 	bool page_holds_player(interpreter& vm);
+	// Such a page also takes the pad's jump button, so the press that turns it isn't a jump.
+	bool page_takes_jump(interpreter& vm);
+	// What to set interpreter::jump_action to: the jump action, or none in the Hall of Doors. Its player
+	// isn't the main actor but reads the button as Rayman does, so there the pages do take the press.
+	std::uint32_t ridden_jump_action(std::string_view level, std::uint32_t jump);
 }

@@ -182,8 +182,14 @@ namespace openrayman::game
 		// Seven scripts do, one per level: Bast_10, Bast_20, GLob_20, Ly_10, Ly_20, Rodeo_10, Rodeo_40.
 		// The pad's A turns those too (user, 2026-12-25). Set both addresses for it to work.
 		std::uint32_t page_action = 0, enter_action = 0;
+		// The jump action (10). Something Rayman rides (the walking shell) reads it itself, to jump and to
+		// let him off, while he counts as unable to move; Murfy talks all through the ride, and his
+		// pages must not take those presses (user, 2026-12-25).
+		std::uint32_t jump_action = 0;
+		bool jump_read_elsewhere() const { return m_jump_asked && frame_number() - *m_jump_asked <= 1; }
 		void asked_just_pressed(std::uint32_t self, std::uint32_t action)
 		{
+			if(action && action == jump_action && self != main_actor()) m_jump_asked = frame_number();
 			if(action && action == page_action) { m_page_asker = self; m_page_asked = frame_number(); }
 			else if(action && action == enter_action && m_page_asker == self && m_page_asked == frame_number())
 				m_page_waited = frame_number();

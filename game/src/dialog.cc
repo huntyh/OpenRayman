@@ -1009,6 +1009,17 @@ namespace openrayman::game
 		return vm.page_waits() || (dialog_showing(vm) && rayman && vm.get_variable(rayman, 16).as_int() == 0);
 	}
 
+	bool page_takes_jump(interpreter& vm)
+	{
+		return vm.pages_take_jump && !vm.jump_read_elsewhere() && page_holds_player(vm);
+	}
+
+	std::uint32_t ridden_jump_action(std::string_view level, std::uint32_t jump)
+	{
+		constexpr std::string_view hall = "mapmonde";
+		return std::ranges::equal(level, hall, [](char x, char y) { return std::tolower(static_cast<unsigned char>(x)) == y; }) ? 0 : jump;
+	}
+
 	std::vector<dialog_text> visible_dialogs(interpreter& vm)
 	{
 		std::vector<dialog_text> result;

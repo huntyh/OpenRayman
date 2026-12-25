@@ -8921,7 +8921,7 @@ TEST_CASE("real data: the bonus race shows its instructions, takes fewer presses
 		for(int i = 0; i < ticks; ++i)
 		{
 			const bool held_page = game::page_holds_player(vm);
-			const auto a_does = page_a.update(held_page, held_page && vm.pages_take_jump, a_down);
+			const auto a_does = page_a.update(held_page, game::page_takes_jump(vm), a_down);
 			keys.set_pad_button(0, game::input::page_button, a_does.page);
 			keys.set_pad_button(0, pad_a, a_does.jump);
 			keys.step();
@@ -11020,6 +11020,7 @@ TEST_CASE("real data: Ly_10's finish page waits for the page button")
 	game::input keys(m, read_input_actions(files));
 	vm.page_action = keys.action(21);
 	vm.enter_action = keys.action(20);
+	vm.jump_action = keys.action(10);
 	keys.set_extra_button(21, 0, game::input::page_button, true);
 	const std::array actors{ page };
 	vm.set_actors({ page });
@@ -11082,7 +11083,196 @@ TEST_CASE("real data: Murfy's sphere hint in Water_10 names the button that thro
 			if(shown.find("/g") != std::string::npos) hints.insert(std::format("{} {}", text.text_id, shown));
 		}
 	}
-	for(const auto& h : hints) MESSAGE("DBG ", h);
 	CHECK(std::ranges::any_of(hints, [](const auto& h) { return h.starts_with("565 ") && (h.find("/g0:") != std::string::npos); })); // up: A
 	CHECK(std::ranges::any_of(hints, [](const auto& h) { return h.starts_with("566 ") && (h.find("/g1:") != std::string::npos) && !(h.find("/g0:") != std::string::npos); })); // forward: B
+}
+
+namespace
+{
+	// A level with its scripts and collision, ready to step.
+	struct running_level
+	{
+		level_files files;
+		level_header header;
+		scene tree;
+		animation_bank bank;
+		game::live_memory m;
+		game::interpreter vm;
+		std::vector<std::uint32_t> actors;
+		running_level(const game_data& data, const char* level) : files(load_level_files(data, level)), header(read_level_header(files)),
+			tree(files.memory, header), bank(read_animation_bank(files)), m(files.memory), vm(m, header.main_actor->address())
+		{
+			game::register_handlers(vm);
+			game::register_dialog_handlers(vm);
+			game::set_dialog_resolver(vm, files);
+			vm.set_world(game::world_collision(static_collision(files.memory, tree)));
+			vm.set_animations(&bank);
+			game::install_level_events(m, bank);
+			for(const scene_node& n : tree.nodes())
+				if(n.type == super_object_type::actor) actors.push_back(n.at.address());
+			vm.set_actors(actors);
+			vm.lift_view_pause = true;
+			for(const auto& e : read_actors(files.memory, tree, bank).actors)
+				game::set_global_placement(m, tree.node(e.node).at.address(), e.world);
+		}
+		void put(const vec3& at) { game::write_transform(m, vm.main_actor(), { at[0], at[1], at[2] }, { 1,0,0, 0,1,0, 0,0,1 }); }
+		void step()
+		{
+			game::step(vm, actors);
+			vm.take_sounds();
+		}
+		std::uint32_t node(std::size_t n) const { return tree.node(n).at.address(); }
+		// The behaviour the main actor is in.
+		std::size_t behaviour() const
+		{
+			const auto mind = m.u32(m.u32(vm.actor_of(vm.main_actor()) + 0x0C)), normal = m.u32(mind + 4);
+			return (m.u32(normal + 8) - m.u32(m.u32(m.u32(mind)))) / 0x0C;
+		}
+	};
+}
+
+TEST_CASE("real data: the planes under the pits kill Rayman as he passes them")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	// Collide flags 0x8200. Chase_22's: the real game starts the death (behaviour 23) at -36.7 and
+	// -37.0, just past the plane (recording bayou_full). Water_20's lies under its slides, where he
+	// used to fall on for five seconds (user, 2026-12-25).
+	struct pit { const char* level; vec3 from; float plane; };
+	for(const pit& p : { pit{ "Chase_22", { 3.7f, 197.5f, -21.4f }, -35.304f }, pit{ "Water_20", { -41.7f, -352.6f, -112 }, -126.103f } })
+	{
+		CAPTURE(p.level);
+		running_level r(*data, p.level);
+		for(int tick = 0; tick < 120; ++tick) r.step();
+		r.put(p.from);
+		std::optional<float> died;
+		for(int tick = 0; tick < 200 && !died; ++tick)
+		{
+			r.step();
+			if(r.behaviour() == 23) died = game::global_placement(r.m, r.vm.main_actor())->m[2][3];
+		}
+		REQUIRE(died);
+		CHECK(*died < p.plane + 1);
+		CHECK(*died > p.plane - 3);
+	}
+}
+
+TEST_CASE("real data: Lums wake with the first look at their room (Water_10)")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	running_level r(*data, "Water_10");
+	r.vm.run_far = true;
+	const vec3 before{ -30.8f, -89.45f, -13.27f }, behind_him{ -30.4f, -96.96f, -9.14f };
+	auto pass = [&](const vec3& rayman) { r.put(rayman); r.vm.update_activation(r.actors); };
+	// The camera looks into the next cave (sector 17), Rayman still stands in his own.
+	pass(before);
+	const auto lum = r.node(52), other = r.node(46);
+	REQUIRE(r.vm.is_plain_lum(lum));
+	CHECK_FALSE(r.vm.active(lum));
+	r.vm.seen_from = behind_him;
+	pass(before);
+	CHECK(r.vm.active(lum));
+	CHECK(r.vm.active(other));
+	// Nothing but Lums: whatever else waits there still wakes when Rayman comes.
+	for(auto so : r.actors)
+		if(!r.vm.is_plain_lum(so) && r.vm.actor_sector(so) == r.vm.actor_sector(lum)) CHECK_FALSE(r.vm.active(so));
+	// Rayman going in doesn't start an awake Lum over: it stays where it has flown to.
+	auto placed = *game::global_placement(r.m, lum);
+	placed.m[2][3] += 0.5f;
+	game::set_global_placement(r.m, lum, placed);
+	pass({ -31.5f, -60, -8 });
+	CHECK(r.vm.active(lum));
+	CHECK(game::global_placement(r.m, lum)->m[2][3] == placed.m[2][3]);
+	// A collected one stays gone.
+	r.vm.remove(other);
+	pass(before);
+	CHECK(r.vm.active(lum));
+	CHECK_FALSE(r.vm.active(other));
+	// Out of view and away from Rayman they sleep again.
+	r.vm.seen_from = vec3{ 40, -100, 0 };
+	pass({ 33.2f, -93.8f, -7.8f });
+	CHECK_FALSE(r.vm.active(lum));
+	// Without Visual improvements nothing changes.
+	r.vm.run_far = false;
+	r.vm.seen_from = behind_him;
+	pass(before);
+	CHECK_FALSE(r.vm.active(lum));
+}
+
+TEST_CASE("real data: a Hall of Doors bomb's propeller starts each time it is switched on")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	running_level r(*data, "Mapmonde");
+	game::apply_sound_slots(r.m, *data, "Mapmonde");
+	// Its animation starts the propeller's loop (BOMVOL1.WAV) once. The bomb is switched off as the
+	// level begins and by its own explosion; a plate (its variable 0 is the bomb) switches it on while
+	// the player stands there. It stayed silent from then on (user, 2026-12-25).
+	const std::uint32_t bomb = r.node(42), standard = r.m.u32(r.vm.actor_of(bomb) + 4), player = r.node(90);
+	std::uint32_t plate = 0;
+	for(std::size_t n : { 40u, 43u, 44u, 47u, 49u, 52u, 53u })
+		if(const auto of = std::uint32_t(r.vm.get_variable(r.node(n), 0).as_int()); of == r.vm.actor_of(bomb) || of == bomb)
+			plate = r.node(n);
+	REQUIRE(plate);
+	const auto place = game::global_placement(r.m, plate);
+	REQUIRE(place);
+	auto propellers = [&](int ticks, bool on_plate) {
+		int started = 0;
+		for(int tick = 0; tick < ticks; ++tick)
+		{
+			const float away = on_plate ? 0.0f : 50.0f;
+			game::write_transform(r.m, player, { place->m[0][3], place->m[1][3], place->m[2][3] + away }, { 1,0,0, 0,1,0, 0,0,1 });
+			game::step(r.vm, r.actors);
+			for(const auto& s : r.vm.take_sounds()) started += s.source == bomb && s.event == 0x00010002;
+		}
+		return started;
+	};
+	auto on = [&] { return (r.m.u8(standard + 0x29) & 4) != 0; };
+	propellers(120, false);
+	REQUIRE_FALSE(on());
+	for(int visit = 0; visit < 2; ++visit)
+	{
+		CAPTURE(visit);
+		CHECK(propellers(60, true) >= 1);
+		CHECK(on());
+		propellers(600, false);
+		CHECK_FALSE(on());
+	}
+}
+
+TEST_CASE("real data: Rodeo_10's opening takes Rayman's stand-in away; the shell keeps the jump button")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	running_level r(*data, "Rodeo_10");
+	game::input keys(r.m, read_input_actions(r.files));
+	r.vm.jump_action = keys.action(10);
+	const std::uint32_t stand_in = r.node(30), standard = r.m.u32(r.vm.actor_of(stand_in) + 4), shell = r.node(9);
+	auto there = [&] { return (r.m.u8(standard + 0x29) & 4) != 0; };
+	auto step = [&](int ticks) { for(int i = 0; i < ticks; ++i) { keys.step(); r.step(); } };
+	step(300);
+	CHECK(there());
+	step(1100); // the talk ends at 1266
+	CHECK_FALSE(there());
+
+	// Riding: Rayman counts as held, but the shell itself waits for the jump button (user,
+	// 2026-12-25: A did nothing while Murfy talked), so a page may not take the press.
+	CHECK_FALSE(r.vm.jump_read_elsewhere());
+	const auto mind = r.m.u32(r.m.u32(r.vm.actor_of(shell) + 0x0C)), first = r.m.u32(r.m.u32(r.m.u32(mind)));
+	r.vm.set_variable(r.vm.main_actor(), 16, game::value::of(game::value_type::integer, 0));
+	r.m.write<std::uint32_t>(r.m.u32(mind + 4) + 8, first + 5 * 0x0C); // the shell's ride
+	step(3);
+	CHECK(r.vm.jump_read_elsewhere());
+	CHECK_FALSE(game::page_takes_jump(r.vm));
+
+	// The Hall of Doors' player reads the button too, but as Rayman does: pages keep the press there.
+	running_level hall(*data, "Mapmonde");
+	game::input hall_keys(hall.m, read_input_actions(hall.files));
+	CHECK(game::ridden_jump_action("Rodeo_10", 5) == 5);
+	hall.vm.jump_action = game::ridden_jump_action("MAPMONDE", hall_keys.action(10));
+	bool read = false;
+	for(int i = 0; i < 600; ++i) { hall_keys.step(); hall.step(); read |= hall.vm.jump_read_elsewhere(); }
+	CHECK(hall.vm.main_actor() != hall.node(28));
+	CHECK_FALSE(read);
 }
