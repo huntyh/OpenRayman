@@ -103,6 +103,69 @@ vec4 lake_overlay(vec2 uv, vec2 uv_dx, vec2 uv_dy)
 	float glow = mix(1.0, (0.4 + 0.6 * twinkle + sheen) * r.z, star);
 	return vec4(texel.rgb * glow, texel.a);
 }
+// Ours (docs/IMPROVEMENTS.md): Water_20's starry void. The game puts one star picture on walls
+// close round the slides, where it slides past and stretches; here those walls are windows onto
+// three shells of stars far away, found by the direction looked in. The two behind turn slowly
+// about the way the slides run, the farthest most; the nearest only shifts a little as one moves.
+float star_tiles(vec2 uv, vec2 dx, vec2 dy)
+{
+	// As scrambled() does, for the see-through picture, which is twice as wide as high: its tiles
+	// are only mirrored, never turned.
+	vec2 cell = floor(uv), f = fract(uv);
+	float best = 0.0;
+	for(int j = 0; j < 4; j++)
+	{
+		vec2 corner = vec2(float(j & 1), float(j >> 1));
+		vec2 w2 = mix(1.0 - f, f, corner);
+		float w = smoothstep(0.4, 0.6, w2.x) * smoothstep(0.4, 0.6, w2.y);
+		if(w <= 0.0)
+			continue;
+		vec2 c = cell + corner;
+		vec4 h = fract(sin(vec4(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(419.2, 371.9)), dot(c, vec2(97.3, 233.1)))) * 43758.5453);
+		vec2 m = vec2(h.z > 0.5 ? 1.0 : -1.0, h.w > 0.5 ? 1.0 : -1.0);
+		best = max(best, w * textureGrad(u_texture, m * uv + h.xy, m * dx, m * dy).a);
+	}
+	return best;
+}
+float star_shell(vec3 d, float scale, float seed)
+{
+	// Laid on the six sides of a cube by angle, so the stars keep their size and shape all round.
+	float sum = 0.0;
+	for(int i = 0; i < 3; i++)
+	{
+		vec3 q = i == 0 ? d : i == 1 ? d.yzx : d.zxy;
+		vec2 at = atan(q.yz, vec2(max(abs(q.x), 1e-4))) * scale * vec2(0.5, 1.0);
+		vec2 dx = dFdx(at), dy = dFdy(at);
+		float w = smoothstep(-0.06, 0.02, abs(q.x) - max(abs(q.y), abs(q.z)));
+		if(w <= 0.0)
+			continue;
+		vec2 uv = at + seed + float(i) * 17.0 + (q.x > 0.0 ? 0.0 : 41.0);
+		float star = star_tiles(uv, dx, dy) * w;
+		star = max(star - 0.03, 0.0) * (0.5 + 0.5 * twinkle_at(uv * 0.25, u_lake.y)); // the picture's own dark is not quite clear
+		sum = max(sum, star);
+	}
+	return sum;
+}
+float star_sky()
+{
+	vec3 ray = normalize(v_world_position - u_camera);
+	const vec3 axis = vec3(0.14, -0.93, 0.34);
+	const vec3 near = vec3(1.0 / 2500.0, 1.0 / 7000.0, 0.0); // one over each shell's radius
+	const vec3 scale = vec3(2.2, 3.6, 5.6);
+	const vec3 weight = vec3(1.0, 0.7, 0.5);
+	vec3 angle = vec3(0.0, u_well.zw);
+	float dark = 1.0;
+	for(int i = 0; i < 3; i++)
+	{
+		vec3 e = u_camera * near[i];
+		float b = dot(e, ray);
+		vec3 d = normalize(e + ray * (sqrt(max(b * b + 1.0 - dot(e, e), 0.0)) - b));
+		float c = cos(angle[i]), s = sin(angle[i]);
+		d = d * c + cross(axis, d) * s + axis * dot(axis, d) * (1.0 - c);
+		dark *= 1.0 - clamp(star_shell(d, scale[i], float(i) * 7.3) * weight[i], 0.0, 1.0);
+	}
+	return 1.0 - dark;
+}
 vec3 star_depth(vec2 uv, vec2 uv_dx, vec2 uv_dy)
 {
 	vec3 dp1 = dFdx(v_world_position), dp2 = dFdy(v_world_position);
@@ -285,6 +348,8 @@ void main()
 		texel = lake_overlay(uv + u_uv_offset, uv_dx, uv_dy);
 	else if(u_well.x > 0.0 && u_well.x < 1.5)
 		texel.rgb = star_depth(uv + u_uv_offset, uv_dx, uv_dy);
+	if(u_well.x > 9.5)
+		texel = vec4(1.0, 1.0, 1.0, star_sky());
 	if(u_sharpen > 0.5)
 		texel.a = sharpened(texel.a, v_uv);
 	if(v_culled > 0.5)
@@ -300,7 +365,7 @@ void main()
 		// Its foot melts into the gloom, where the picture's leaves stop in mid-air.
 		texel.a *= 1.0 - smoothstep(u_well.w, 0.93, v_uv.y);
 	}
-	float alpha = texel.a * (u_light_alpha > 0.5 ? v_light.a : 1.0) * u_part_alpha;
+	float alpha = texel.a * (u_light_alpha > 0.5 && u_well.x < 9.5 ? v_light.a : 1.0) * u_part_alpha;
 	if(u_alpha_to_coverage == 0 && alpha < u_alpha_cut)
 		discard;
 	vec3 color = texel.rgb * v_light.rgb;
@@ -360,6 +425,8 @@ void main()
 		// Many at one spot don't add up past one full light.
 		color += (texel.rgb + 0.04) * lit / max(glow, 1.0);
 	}
+	if(u_well.x > 9.5)
+		color = texel.rgb; // the far stars: no light of the walls they are seen through
 	if(u_sky_haze > 0.0)
 	{
 		// Z is up: fade over the lowest 12 degrees, independent of camera pitch.

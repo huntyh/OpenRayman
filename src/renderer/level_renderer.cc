@@ -1250,6 +1250,20 @@ namespace openrayman
 				b.first = first, b.count = int(vertices.size()) - first;
 		}
 
+		// Water_20's star walls leave holes in the void (past the first slides half the sky was black):
+		// a box round the camera, drawn with them, shows the same far stars there.
+		{
+			m_star_box = int(vertices.size());
+			for(int axis = 0; axis < 3; axis++)
+				for(const float side : { -1.0f, 1.0f })
+					for(const glm::vec2 c : { glm::vec2(-1, -1), glm::vec2(1, -1), glm::vec2(1, 1), glm::vec2(-1, -1), glm::vec2(1, 1), glm::vec2(-1, 1) })
+					{
+						glm::vec3 p;
+						p[axis] = side, p[(axis + 1) % 3] = c.x, p[(axis + 2) % 3] = c.y;
+						vertices.push_back({ p, 0.5f * c + 0.5f, -p });
+					}
+		}
+
 		m_device.bind_vertex_buffer(m_vbo);
 		m_device.set_vertex_data(std::as_bytes(std::span(vertices)), buffer_usage::static_draw);
 		if(stats.min.x > stats.max.x) // no level vertices
@@ -1401,6 +1415,7 @@ namespace openrayman
 			for(const auto& room : misty_rooms)
 				if(std::ranges::equal(level, room.level, [](char x, char y) { return std::tolower(static_cast<unsigned char>(x)) == y; }))
 					m_mist_sector = room.sector;
+		m_star_sky = level == "Water_20" && option("OPENRAYMAN_STAR_SKY");
 		m_star_flat = m_well && option("OPENRAYMAN_STAR_FLOOR");
 		// Learn_10's well: its stars twinkle (the Hall's lake has its own twinkling overlay).
 		m_twinkle = m_well && !hall && option("OPENRAYMAN_TWINKLE");
@@ -1800,6 +1815,7 @@ namespace openrayman
 			// +0x24 list), so it stays out of views where the game doesn't show it.
 			return backdrop_pass ? is_backdrop(sector) && drawn(sector) : !sky && !is_backdrop(sector) && drawn(sector);
 		};
+		bool star_box_drawn = false;
 		auto draw_batches = [&, this](std::span<const batch> batches, blend mode, bool cores = false, bool screen_depth = false) {
 			bool covered = false;
 			for(const batch& b : batches)
@@ -1867,6 +1883,13 @@ namespace openrayman
 					m_device.set_level_well({2.0f, 0.0f, 0.0f, 0.0f});
 					m_device.set_level_lake({1.0f, float(std::fmod(m_time, 6283.1853))});
 				}
+				else if(m_star_sky && b.well == 2)
+				{
+					// How far the middle and the farthest stars have turned (shader).
+					const auto turned = [this](double speed) { return float(std::fmod(m_time * speed, 6.283185307179586)); };
+					m_device.set_level_well({10.0f, 0.0f, turned(0.009), turned(0.02)});
+					m_device.set_level_lake({0.0f, float(std::fmod(m_time, 6283.1853))});
+				}
 				else if(b.well == 9)
 					// A marsh forest backdrop: how far its glow has slid behind the leaves (shader).
 					m_device.set_level_well({9.0f, marsh_slide.x, marsh_slide.y, marsh_foot});
@@ -1908,6 +1931,17 @@ namespace openrayman
 				const bool thick = b.well == 8 && !m_marsh_cards.empty() && !m_marsh_path.empty() && current_fog.y > current_fog.x;
 				if(thick)
 					m_device.set_level_fog({ std::min(water_fog.x, 40.0f), std::min(water_fog.y, 130.0f), water_fog.z, 1.0f });
+				// The far stars lie behind everything, whatever wall they are seen through, and take no
+				// fog. Writing that depth draws each spot once where two walls overlap.
+				const bool stars = m_star_sky && b.well == 2;
+				if(stars)
+				{
+					glm::mat4 farthest = view_projection;
+					for(int column = 0; column < 4; column++) farthest[column][2] = farthest[column][3] * 0.999999f;
+					m_device.set_level_view_projection(farthest);
+					m_device.set_level_fog({ 0, 0, 0, 0 });
+					depth_write = true;
+				}
 				covered = cutout_coverage(mode, texture);
 				const auto pipeline = pipeline_for(false, !flash_near, covered, lightning);
 				if(indexed_deferred)
@@ -1918,10 +1952,20 @@ namespace openrayman
 				}
 				else
 					draw_triangles(pipeline, b.first, b.count);
+				if(stars && !star_box_drawn && m_star_box >= 0)
+				{
+					star_box_drawn = true;
+					set_model(glm::translate(glm::mat4(1.0f), eye) * glm::scale(glm::mat4(1.0f), glm::vec3(50.0f)));
+					use_cull(cull::none);
+					draw_triangles(pipeline_for(false, !flash_near, covered, lightning), m_star_box, 36);
+					set_model(glm::mat4(1.0f));
+					use_cull(b.faces);
+				}
 				if(angular_sky) m_device.set_level_angular_sky(0.0f);
 				m_device.set_level_swirl({0, 0});
 				depth_write = mode == blend::none || cores;
-				if(thick) m_device.set_level_fog(water_fog);
+				if(thick || stars) m_device.set_level_fog(water_fog);
+				if(stars) m_device.set_level_view_projection(view_projection);
 				m_device.set_level_well({0, 0, 0, 0});
 				m_device.set_level_falls({0, 0, 0, 0}); m_device.set_level_falls_second({0, 0, 0, 0});
 				if(flash_near)

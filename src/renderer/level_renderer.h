@@ -296,6 +296,8 @@ namespace openrayman
 		bool m_lanterns_glow = false; // the pirates' lanterns' holes glow and they get a halo (OPENRAYMAN_LANTERNS=0 off)
 		std::vector<glm::vec3> m_lanterns; // each lantern's body centre, measured at load
 		std::optional<std::size_t> m_mist_sector; // a sector whose fog we turn into green mist (OPENRAYMAN_MIST=0 off)
+		bool m_star_sky = false;   // Water_20's star walls show far shells of stars (OPENRAYMAN_STAR_SKY=0 off)
+		int m_star_box = -1;       // the first vertex of a box round the camera, for the void between those walls
 		bool m_lake = false;       // the Hall of Doors star lake ripples (OPENRAYMAN_LAKE=0 off)
 		float m_well_depth = 1.0f; // OPENRAYMAN_WELL_DEPTH scales how deep the star layers lie
 		// Depth disabled, tested without writes, or tested with writes.
