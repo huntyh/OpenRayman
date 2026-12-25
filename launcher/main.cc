@@ -3,6 +3,7 @@
 #include "artwork.h"
 #include "update.h"
 #include "game_folder_file.h"
+#include "pointer_cursor.h"
 #include <openrayman/game/saves.h>
 #include <SDL3/SDL_main.h>
 #include <algorithm>
@@ -213,6 +214,7 @@ int main(int argc, char** argv)
 		} else {
 			window.reset(SDL_CreateWindow("OpenRayman",width,height,SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
 			if(window) renderer.reset(SDL_CreateRenderer(window.get(),nullptr));
+			use_pointer_cursor();
 		}
 		if(!renderer) return 1;
 		SDL_SetRenderLogicalPresentation(renderer.get(),960,720,SDL_LOGICAL_PRESENTATION_LETTERBOX);

@@ -21,7 +21,10 @@ add_custom_command(TARGET openrayman POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E copy_directory
 		"${PROJECT_SOURCE_DIR}/data/glyphs"
 		"$<TARGET_FILE_DIR:openrayman>/data/glyphs"
-	COMMENT "Copying device glyph assets")
+	COMMAND ${CMAKE_COMMAND} -E copy_directory
+		"${PROJECT_SOURCE_DIR}/data/cursor"
+		"$<TARGET_FILE_DIR:openrayman>/data/cursor"
+	COMMENT "Copying device glyph and pointer assets")
 
 if(WIN32)
 	target_sources(openrayman PRIVATE "${PROJECT_SOURCE_DIR}/win32/app.rc")

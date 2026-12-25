@@ -8,7 +8,7 @@ endif()
 set(package_component openrayman)
 install(TARGETS openrayman openrayman-launcher ortool
 	RUNTIME DESTINATION . COMPONENT ${package_component})
-install(DIRECTORY data/glyphs DESTINATION data COMPONENT ${package_component})
+install(DIRECTORY data/glyphs data/cursor DESTINATION data COMPONENT ${package_component})
 install(FILES docs/PLAYING.md DESTINATION . RENAME README.md COMPONENT ${package_component})
 install(FILES LICENSE_openrayman LICENSE_libopenrayman THIRD_PARTY_LICENSES.md
 	DESTINATION . COMPONENT ${package_component})

@@ -7,6 +7,8 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include "game_folder_file.h"
+#include "idle_cursor.h"
+#include "pointer_cursor.h"
 
 #include <chrono>
 
@@ -541,6 +543,7 @@ namespace
 		bool show_collision = false; // C, --collision on
 		float speed = 15.0f;                     // units per second
 		bool looking = false;
+		idle_cursor cursor; // hides the mouse pointer when the mouse rests
 		Uint64 last_frame = 0;
 		bool silent_run = false; // the --time catch-up at load: its sounds aren't played
 	};
@@ -4817,6 +4820,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	{
 		if(!a->device)
 			open_gl(*a, window_width, window_height);
+		use_pointer_cursor();
 		if(a->level)
 		{
 			if(lighting) a->level->set_lighting(*lighting);
@@ -4911,6 +4915,11 @@ try
 #endif
 {
 	app& a = *static_cast<app*>(appstate);
+	if(event->type == SDL_EVENT_MOUSE_MOTION && event->motion.which != SDL_TOUCH_MOUSEID)
+		a.cursor.moved(SDL_GetTicks(), event->motion.xrel, event->motion.yrel);
+	else if((event->type == SDL_EVENT_MOUSE_BUTTON_DOWN && event->button.which != SDL_TOUCH_MOUSEID) || event->type == SDL_EVENT_MOUSE_WHEEL ||
+		event->type == SDL_EVENT_WINDOW_FOCUS_GAINED)
+		a.cursor.used(SDL_GetTicks());
 	if(a.splash.active())
 	{
 		switch(event->type)
@@ -5281,6 +5290,9 @@ try
 	hang_watch::beats.fetch_add(1);
 	hang_watch::tick.store(a.tick);
 	hang_watch::recording.store(a.recording.active());
+
+	const bool show_cursor = a.cursor.visible(SDL_GetTicks(), (SDL_GetWindowFlags(a.window()) & SDL_WINDOW_INPUT_FOCUS) != 0, menu_open(a));
+	if(show_cursor != SDL_CursorVisible()) show_cursor ? SDL_ShowCursor() : SDL_HideCursor();
 
 	std::optional<fs::path> picked;
 	{
