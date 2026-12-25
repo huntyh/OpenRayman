@@ -517,7 +517,7 @@ namespace openrayman::game
 			constexpr std::uint8_t material_type = 32;
 			constexpr float goal_reach = 4.0f, middle = 0.9f; // the shell stands on its position
 			// The bomb's five effects (procedure 503): kind and size; their materials are in its script.
-			constexpr std::array<std::pair<int, float>, 5> effects{ { { 45, 1.0f }, { 45, 1.0f }, { 46, 0.3f }, { 49, 2.0f }, { 47, 5.0f } } };
+			static constexpr std::array<std::pair<int, float>, 5> effects{ { { 45, 1.0f }, { 45, 1.0f }, { 46, 0.3f }, { 49, 2.0f }, { 47, 5.0f } } };
 			if(tree.nodes().size() <= bomb_node)
 				return;
 			const live_memory& m = vm.memory();
