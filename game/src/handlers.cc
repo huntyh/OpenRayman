@@ -898,6 +898,7 @@ namespace openrayman::game
 			std::uint8_t flags = m.u8(standard + 0x29);
 			if(c.index == 84)
 			{
+				if(target != c.self && c.vm.just_left(target)) return c.args;
 				m.write<std::uint8_t>(standard + 0x29, flags | 0x6);
 				c.vm.restore(target);
 				// 0x405FA0 relinks the super object into the active world (0x500FD0), at its head

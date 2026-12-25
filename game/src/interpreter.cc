@@ -1237,7 +1237,7 @@ namespace openrayman::game
 		if(standard && m_memory.u32(standard + 8) < 0x10000 && m_memory.u32(standard + 0x14) == 1)
 			reset_actor(target);
 		else { remove(target); m_generated.release(target); }
-		if(target == self) signal(3);
+		if(target == self) { m_left_at[target] = frame_number(); signal(3); }
 	}
 
 	// Procedure 140 (0x467850 case 0x8c): resolve the variable once, remove its

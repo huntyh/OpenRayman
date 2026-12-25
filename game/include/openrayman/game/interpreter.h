@@ -457,6 +457,15 @@ namespace openrayman::game
 		// assignment would. Returns the node after it.
 		std::uint32_t assign(std::uint32_t self, std::uint32_t node, const value& v);
 		void remove_script_actor(std::uint32_t self, std::uint32_t actor);
+		// Ours (docs/IMPROVEMENTS.md): an actor that has just taken itself out of the world isn't switched
+		// on again by another's leftover message. Rodeo_10's opening tells Rayman's stand-in to go and
+		// then sends it one more cue, before which the scene's director (0x405FA0) wakes it: a second
+		// Rayman stood there after the talk (user, 2026-12-25). Two ticks: a later scene may use it again.
+		bool just_left(std::uint32_t super_object) const
+		{
+			const auto i = m_left_at.find(super_object);
+			return i != m_left_at.end() && frame_number() - i->second <= 2;
+		}
 		std::uint32_t remove_actor_variable(std::uint32_t self, std::uint32_t node);
 		// The actor a procedure acts on: normally `self`, or the one an "actor: ..." operator named.
 		std::uint32_t target(std::uint32_t self, bool allow_override);
@@ -724,7 +733,8 @@ namespace openrayman::game
 		std::uint32_t m_oxygen_pickup_material = 0, m_oxygen_refill_source = 0;
 		std::uint64_t m_ticks = 0;
 		std::uint32_t m_page_asker = 0, m_page_asked = 0; // asked_just_pressed
-		std::optional<std::uint32_t> m_page_waited;
+		std::optional<std::uint32_t> m_page_waited, m_jump_asked;
+		std::map<std::uint32_t, std::uint32_t> m_left_at; // just_left: the frame an actor removed itself
 		std::uint64_t m_clock_skipped = 0;
 		std::uint32_t m_paused_clock = 0;
 		bool m_paused = false;
