@@ -3858,6 +3858,7 @@ namespace
 			a.script_clock = 0;
 			a.animation_time = a.start_time.value_or(0.0);
 			a.start_time.reset();
+			a.shown_actors.clear(); // only for the level --actor-state was given for, not after a reload
 			for(const auto& [node, state] : a.start_states)
 			{
 				for(actor_set::entry& actor : a.actors.actors)
@@ -3866,6 +3867,7 @@ namespace
 					{
 						actor.state = state;
 						actor.animation = actor.states[state];
+						a.shown_actors.insert(node);
 					}
 				}
 			}
@@ -4784,10 +4786,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			char* end = nullptr;
 			unsigned long node = std::strtoul(argv[n + 1], &end, 10);
 			if(end && *end == ':')
-			{
 				a->start_states.push_back({ node, std::strtoul(end + 1, nullptr, 10) });
-				a->shown_actors.insert(node);
-			}
 		}
 		else if(arg == "--behaviour") // <node>:<index>, as ortool brain numbers them; may be repeated
 		{
