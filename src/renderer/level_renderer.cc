@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <format>
+#include <renderer/eye_portals.h>
 #include <renderer/level_renderer.h>
 #include <renderer/backdrop.h>
 #include <renderer/marsh_layers.h>
@@ -1646,6 +1647,13 @@ namespace openrayman
 				{
 					parts.push_back(p);
 					parts.back().model = face_camera(p.model, m_meshes[p.mesh].look, camera);
+					if(p.pull > 0)
+					{
+						glm::mat4& m = parts.back().model;
+						const float s = pulled_scale({ m[3].x, m[3].y, m[3].z }, { m[1].x, m[1].y, m[1].z }, { eye.x, eye.y, eye.z }, p.pull);
+						for(int c = 0; c < 4; c++)
+							m[c] = glm::vec4(glm::vec3(m[c]) * s + (c == 3 ? eye * (1.0f - s) : glm::vec3(0)), m[c].w);
+					}
 				}
 			}
 		}

@@ -23,6 +23,7 @@
 #include <renderer/dialog_renderer.h>
 #include <renderer/loading_screen.h>
 #include <openrayman/file.h>
+#include <renderer/eye_portals.h>
 #include <renderer/level_renderer.h>
 #include <game_trace.h>
 
@@ -560,6 +561,7 @@ namespace
 			bool active() const { return frames.is_open(); }
 		} recording;
 		std::vector<std::pair<std::size_t, std::size_t>> start_states; // --actor-state <node>:<state>
+		std::set<std::size_t> shown_actors; // the actors --actor-state names: drawn, in that state, whatever the scripts do
 		std::vector<std::pair<std::size_t, std::size_t>> start_behaviours; // --behaviour <node>:<index>
 		bool show_cutscene_bars = true; // renderer option, reserved for a future user setting
 		bool show_collision = false; // C, --collision on
@@ -2166,7 +2168,7 @@ namespace
 		{
 			actor_set::entry& actor = a.actors.actors[i];
 			std::uint32_t data = a.live->u32(a.actor_at[i]);
-			if(!data || i >= a.state_addresses.size())
+			if(!data || i >= a.state_addresses.size() || a.shown_actors.contains(actor.node))
 				continue;
 			std::uint32_t current = a.live->u32(data + 4);
 			const auto& states = a.state_addresses[i];
@@ -2652,6 +2654,7 @@ namespace
 		std::vector<bool> screen_parts; // per part: drawn by the exe's screen pass (procedure 409)
 		std::vector<std::optional<std::uint8_t>> part_colour_set;
 		std::vector<bool> part_no_lights;
+		std::vector<float> part_pull; // see eye_portals.h
 		std::vector<std::optional<openrayman::light>> part_own_light;
 		std::vector<std::optional<std::size_t>> part_sector;
 		// Visual improvements: arcs on Ly's cage in Bast_22 (card #220), placed where its bolt is drawn.
@@ -2730,7 +2733,7 @@ namespace
 		{
 			actor_set::entry& actor = a.actors.actors[i];
 			// Taken out of the world by its scripts.
-			if(a.vm && a.scripts && i < a.super_object_at.size() && (hidden(a, a.super_object_at[i]) || stand_in_held(a, i)))
+			if(a.vm && a.scripts && i < a.super_object_at.size() && !a.shown_actors.contains(a.actors.actors[i].node) && (hidden(a, a.super_object_at[i]) || stand_in_held(a, i)))
 			{
 				trace_actor(i, stand_in_held(a, i) ? "held" : "hidden", 0, 0);
 				a.loop_watches.erase(i); // what it showed before is stale once it shows again (card 97)
@@ -2761,7 +2764,7 @@ namespace
 				std::uint16_t speed = a.bank.animations[*actor.animation].speed;
 				double since = i < a.state_since.size() ? a.state_since[i] : 0.0;
 				frame = (a.animation_time - since) * (speed ? speed : 30);
-				if(a.vm && a.scripts && i < a.actor_at.size())
+				if(a.vm && a.scripts && i < a.actor_at.size() && !a.shown_actors.contains(actor.node))
 				{
 					// With the scripts on, the game's animation player decides: its time into the current
 					// animation (3D data +0xC0, ms), plus how far we are towards the next tick, at the
@@ -2932,6 +2935,14 @@ namespace
 			const bool no_lights = a.vm && a.scripts && i < a.super_object_at.size() &&
 				(a.live->u32(a.super_object_at[i] + 0x30) & 0x20000);
 			part_no_lights.resize(parts.size(), no_lights);
+			part_pull.resize(parts.size(), 0.0f);
+			if(a.options.visual_improvements && a.game)
+				for(std::size_t q = first_part; q < parts.size(); q++)
+				{
+					const auto object = std::ranges::find(actor.meshes, std::optional<std::size_t>(parts[q].mesh));
+					part_pull[q] = openrayman::eye_portal_pull(a.game->game_dsb().levels[a.level_index], actor.node,
+						std::size_t(object - actor.meshes.begin()), parts[q].world.uniform_scale());
+				}
 			part_own_light.resize(parts.size(), a.vm && a.scripts && i < a.actor_at.size() ? own_light_of(*a.live, a.actor_at[i]) : std::nullopt);
 			std::optional<std::size_t> sector;
 			if(a.vm && a.scripts && i < a.super_object_at.size())
@@ -2965,7 +2976,7 @@ namespace
 					model[c][r] = part.world.m[r][c];
 			}
 			out.push_back({ part.mesh, model, part_sector[n], part.morph_mesh, part.morph_amount, n < screen_parts.size() && screen_parts[n], part.alpha, part_colour_set[n], part_no_lights[n],
-				n < part_own_light.size() ? part_own_light[n] : std::nullopt });
+				n < part_own_light.size() ? part_own_light[n] : std::nullopt, n < part_pull.size() ? part_pull[n] : 0.0f });
 		}
 		a.level->set_parts(std::move(out));
 		if(a.vm && a.live && a.scripts)
@@ -2984,7 +2995,7 @@ namespace
 		for(std::size_t i = 0; i < a.actors.actors.size(); i++)
 		{
 			const actor_set::entry& actor = a.actors.actors[i];
-			if(a.vm && a.scripts && i < a.super_object_at.size() && (hidden(a, a.super_object_at[i]) || stand_in_held(a, i)))
+			if(a.vm && a.scripts && i < a.super_object_at.size() && !a.shown_actors.contains(a.actors.actors[i].node) && (hidden(a, a.super_object_at[i]) || stand_in_held(a, i)))
 				continue;
 			// Actors with nothing to show (set up by scripts later) don't get a shadow yet either.
 			bool visible = std::ranges::any_of(actor.meshes, [](const auto& mesh) { return mesh.has_value(); });
@@ -4773,7 +4784,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 			char* end = nullptr;
 			unsigned long node = std::strtoul(argv[n + 1], &end, 10);
 			if(end && *end == ':')
+			{
 				a->start_states.push_back({ node, std::strtoul(end + 1, nullptr, 10) });
+				a->shown_actors.insert(node);
+			}
 		}
 		else if(arg == "--behaviour") // <node>:<index>, as ortool brain numbers them; may be repeated
 		{

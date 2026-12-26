@@ -1,5 +1,6 @@
 #include "test_util.h"
 #include "../src/renderer/backdrop.h"
+#include "../src/renderer/eye_portals.h"
 #include "../src/renderer/transparent_order.h"
 
 #include <bit>
@@ -11652,4 +11653,42 @@ TEST_CASE("real data: a skull sinking in Vulca_10's lava holds Rayman until it g
 	}
 	CAPTURE(held); CAPTURE(over); CAPTURE(where(rayman)[2]);
 	CHECK(lowest < -102.5f);
+}
+
+TEST_CASE("the portals in the dream keeper's and Rayman's eyes are drawn before the heads they stand in")
+{
+	// The same place on the screen, 0.5 closer; not from behind, where the head is in the way.
+	const vec3 at{ 10, 0, 0 }, front_to_origin{ 1, 0, 0 };
+	CHECK(pulled_scale(at, front_to_origin, { 0, 0, 0 }, 0.5f) == doctest::Approx(0.95f));
+	CHECK(pulled_scale(at, front_to_origin, { 20, 0, 0 }, 0.5f) == 1.0f);
+	CHECK(pulled_scale(at, front_to_origin, { 0, 0, 0 }, 0.0f) == 1.0f);
+
+	auto dir = real_game_dir();
+	if(!dir)
+		return;
+	auto data = game_data::locate(*dir);
+	REQUIRE(data);
+	running_level r(*data, "Ski_10");
+	const auto set = read_actors(r.files.memory, r.tree, r.bank);
+	const auto keeper = std::ranges::find(set.actors, std::size_t(67), &actor_set::entry::node);
+	REQUIRE(keeper != set.actors.end());
+	// States 29 (the skull's eyes), 33 and 35 (Rayman's) show two each; 31 and 32 the big portal.
+	struct expected { std::size_t state; int eyes, big; };
+	for(const auto& [state, eyes, big] : { expected{ 29, 2, 0 }, { 33, 2, 0 }, { 35, 2, 0 }, { 31, 0, 1 }, { 32, 0, 1 } })
+	{
+		CAPTURE(state);
+		auto entry = *keeper;
+		entry.animation = entry.states.at(state);
+		std::vector<posed_part> parts;
+		pose_actor(entry, r.bank, 0, parts);
+		int pulled = 0, still = 0;
+		for(const posed_part& part : parts)
+		{
+			const auto object = std::size_t(std::ranges::find(entry.meshes, std::optional<std::size_t>(part.mesh)) - entry.meshes.begin());
+			if(eye_portal_pull("Ski_10", 67, object, part.world.uniform_scale()) > 0) pulled++;
+			else if(object == 21) still++;
+		}
+		CHECK(pulled == eyes);
+		CHECK(still == big);
+	}
 }

@@ -73,6 +73,7 @@ namespace openrayman
 			// Its actor's own light (actor +0x1C holder +0x2C, pushed by 0x45C450 on top of the
 			// sector's): the Ski_10 dream keeper's grey parallel light (card 244).
 			std::optional<light> own_light;
+			float pull = 0; // drawn this much closer to the camera, the same size on the screen (eye_portals.h)
 		};
 
 		// What to draw of the actors this frame. Parts naming a mesh that wasn't loaded are skipped.
