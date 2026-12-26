@@ -20,7 +20,7 @@ specific to an individual save slot and is configured inside the game.
 
 Updates checks GitHub's latest release in the background by default. Turn it off on the Updates
 page; that preference is stored in `launcher.cfg` beside `openrayman.cfg`. A newer release can be
-opened in a browser. The launcher never downloads or installs a release. Linux uses libcurl.so.4
+opened in a browser there, or by clicking the line that tells of it. The launcher never downloads or installs a release. Linux uses libcurl.so.4
 at runtime if installed.
 
 For headless layout checks:

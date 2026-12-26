@@ -28,6 +28,10 @@ namespace launcher
 		std::optional<release> latest;
 		std::vector<row> rows(const openrayman::game::engine_options& values) const;
 		std::string title(unsigned language) const;
+		// The line under the rows that tells of a newer version. A click on it opens its page.
+		static constexpr float notice_y = 655, notice_height = 24;
+		bool notice() const { return updates && latest && (current == page::home || current == page::updates); }
+		bool on_notice(float x, float y) const { return notice() && x >= 160 && x < 800 && y >= notice_y - 10 && y < notice_y + notice_height + 10; }
 		command navigate(openrayman::game::options_page::action input, openrayman::game::engine_options& values);
 		void show(page target);
 		void set_hdr_on_screen(bool on, const openrayman::game::engine_options& values); // the selection stays on its row

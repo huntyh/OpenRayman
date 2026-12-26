@@ -99,7 +99,7 @@ static bool play(const fs::path& base, const fs::path& folder)
 	return true;
 }
 static constexpr float first_row = 160, row_step = 60, row_height = 36;
-static void draw(SDL_Renderer* renderer, artwork& art, const model& menu, const engine_options& values)
+static void draw(SDL_Renderer* renderer, artwork& art, const model& menu, const engine_options& values, bool on_notice = false)
 {
 	art.background();
 	art.text(menu.title(unsigned(values.language)),65,46,850,true);
@@ -108,10 +108,11 @@ static void draw(SDL_Renderer* renderer, artwork& art, const model& menu, const 
 		float y = first_row + i*row_step;
 		art.text(rows[i].text,y,row_height,830,i == menu.selected);
 	}
-	if(menu.updates && menu.latest && (menu.current == page::home || menu.current == page::updates)) {
+	if(menu.notice()) {
 		auto notice = ui_text(ui_key::launcher_release,unsigned(values.language));
 		notice.replace(notice.find("%s"),2,menu.latest->tag.substr(1));
-		art.text(notice,655,24,830,true);
+		const float grown = on_notice ? 3.0f : 0.0f; // it grows under the pointer
+		art.text(notice,model::notice_y - grown / 2,model::notice_height + grown,830,true);
 	}
 	SDL_RenderPresent(renderer);
 }
@@ -231,7 +232,7 @@ int main(int argc, char** argv)
 			std::thread([promise = std::move(promise)]() mutable { promise.set_value(check_update()); }).detach();
 		};
 		if(menu.updates) request_update();
-		bool running = true;
+		bool running = true, on_notice = false;
 		auto navigate = [&](action input) {
 			// Read the latest engine config before modifying a single setting. Keep the system
 			// language as the effective value without persisting it until a language row changes.
@@ -295,6 +296,11 @@ int main(int argc, char** argv)
 					SDL_ConvertEventToRenderCoordinates(renderer.get(),&event);
 					float x = event.type == SDL_EVENT_MOUSE_MOTION ? event.motion.x : event.button.x;
 					float y = event.type == SDL_EVENT_MOUSE_MOTION ? event.motion.y : event.button.y;
+					on_notice = menu.on_notice(x,y);
+					if(on_notice && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT) {
+						SDL_OpenURL(menu.latest->url.c_str());
+						break;
+					}
 					int row = int((y-first_row+10)/row_step);
 					if(x >= 0 && x < 960 && y >= first_row-10 && row >= 0 && row < int(menu.rows(values).size())) {
 						menu.selected = row;
@@ -331,7 +337,7 @@ int main(int argc, char** argv)
 				}
 			}
 			look_at_hdr(menu,window.get(),values);
-			if(running) draw(renderer.get(),*art,menu,values);
+			if(running) draw(renderer.get(),*art,menu,values,on_notice);
 			SDL_Delay(16);
 		}
 		for(auto [id,pad] : pads) SDL_CloseGamepad(pad);

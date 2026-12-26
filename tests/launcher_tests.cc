@@ -128,6 +128,17 @@ TEST_CASE("launcher pages share settings and return to main")
 	menu.latest = release{"v1.0.0","https://github.com/huntyh/OpenRayman/releases/latest"};
 	menu.selected = 1;
 	CHECK(menu.navigate(action::confirm,values) == command::open_release);
+	// The line about it can be clicked, where it is shown.
+	CHECK(menu.on_notice(480,665));
+	CHECK_FALSE(menu.on_notice(480,620)); // Quit, on the first page
+	CHECK_FALSE(menu.on_notice(20,665));
+	menu.show(page::home);
+	CHECK(menu.on_notice(480,665));
+	menu.show(page::sound);
+	CHECK_FALSE(menu.on_notice(480,665));
+	menu.show(page::home);
+	menu.latest.reset();
+	CHECK_FALSE(menu.on_notice(480,665));
 }
 TEST_CASE("launcher translations cover all five languages")
 {
