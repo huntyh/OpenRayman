@@ -584,7 +584,7 @@ node 42 behaviour 7 instead tests action 22, also F1, to replay its scene.
 
 The Esc branch creates six labels from text IDs 0x16F, 0x167, 0x168, 0x16A,
 0x170 and 0x169, at y=200..700 in steps of 100, with slot 0 initially selected.
-In the English data these appear as Resume Game, Load, Options, OpenRayman 0.1.0
+In the English data these appear as Resume Game, Load, Options, OpenRayman 0.1.1
 (the project's replacement text), Abandon and The Hall of Doors. The scripts disable
 Load when there are no saves and conditionally disable the Hall of Doors. They generate
 two temporary actors, including the visual effect, and fill screen slots through 505/506.

@@ -65,7 +65,7 @@ another line if the game recovers. Mention or paste that file when you report a 
 
 In a download (the zip or the AppImage) the testing keys, Tab among them, are off: start it with
 `--dev-tools on`, or with `OPENRAYMAN_DEV_TOOLS=1` in the environment. F10 works there without that
-(from the version after 0.1.0), but takes no pictures and stops by itself after a minute.
+(from 0.1.1 on), but takes no pictures and stops by itself after a minute.
 
 While the game runs (playing or flying), press **F10** to start a debug recording and **F10** again to
 stop it; **Shift+F10** starts one that also saves a small picture every 4 ticks. A red square in the top
@@ -354,7 +354,7 @@ the main menu; `--level Menu` does the same) and compare with the GOG game side 
 - [ ] The language prompt types in letter by letter; English is highlighted. Colours (blue
       entries, yellow cursor entry swaying up and down) and positions look like the game's.
 - [ ] Enter on English: the main menu (New Game, Load, Delete, Options, Exit — `Site Rayman2` is
-      removed and `"OpenRayman 0.1.0"` sits in the lower right corner). Up/Down move the yellow
+      removed and `"OpenRayman 0.1.1"` sits in the lower right corner). Up/Down move the yellow
       entry; Load and Delete reflect the saves in OpenRayman's own folder (use synthetic slots for
       testing).
 - [ ] With at least one save in OpenRayman's save folder, **Continue** appears at the top of the
