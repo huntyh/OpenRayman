@@ -541,6 +541,11 @@ Our own design on public Vulkan and SDL interfaces; nothing here comes from the 
   asked again on another screen); elsewhere, or when the values can't be right, DCI-P3 stands in.
   `OPENRAYMAN_HDR_COLOURS=p3` forces that, `exact` the defined sRGB colours; both looked wrong next
   to HDR off on the user's OLED, whose own range is wider than DCI-P3 (user, 2026-12-26). HDR10 then converts to BT.2020 and PQ. The curves are in `hdr_curve.inc`, shared with the tests.
+- Options -> Display -> HDR colours (50 to 200%, 100 by default, shown only while HDR is on in
+  both the system and the game) moves each
+  colour along the line from the grey of the same brightness, before the shoulder. Colours
+  near the edge of the screen's own range move less and never reach it (`hdr_colour_amount`). Our own design,
+  because the user's monitor locks its colour settings in HDR.
 - White level and headroom are SDL's window properties, read every frame. Turning Windows' HDR on or
   off, or moving to another screen, rebuilds the swapchain at the next frame, on a new surface, and
   once more a second later (a reused surface seemed to stay HDR after the monitor's own HDR switch).

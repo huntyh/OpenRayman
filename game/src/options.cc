@@ -30,11 +30,12 @@ namespace openrayman::game
 	static_assert(int(option_id::graphics) == int(ui_key::graphics));
 	static_assert(int(option_id::button_prompts) == int(ui_key::button_prompts));
 	static_assert(int(option_id::hdr) == int(ui_key::hdr));
+	static_assert(int(option_id::hdr_colours) == int(ui_key::hdr_colours));
 
 	namespace
 	{
 		struct setting { const char* name; int engine_options::*member; int low, high; };
-		constexpr setting integers[] = {{"rumble_strength", &engine_options::rumble_strength, 0, 10}, {"music", &engine_options::music, 0, 10}, {"effects", &engine_options::effects, 0, 10},
+		constexpr setting integers[] = {{"rumble_strength", &engine_options::rumble_strength, 0, 10}, {"hdr_colours", &engine_options::hdr_colours, 5, 20}, {"music", &engine_options::music, 0, 10}, {"effects", &engine_options::effects, 0, 10},
 			{"fullscreen", &engine_options::fullscreen, 0, 2},
 			{"display_width", &engine_options::display_width, 0, 32768}, {"display_height", &engine_options::display_height, 0, 32768},
 			{"refresh_millihz", &engine_options::refresh_millihz, 0, 1000000}, {"vsync", &engine_options::vsync, 0, 2}, {"fps_limit", &engine_options::fps, 0, 1000}, {"language", &engine_options::language, -1, 4}, {"renderer", &engine_options::renderer, 0, 1}};
@@ -46,6 +47,8 @@ namespace openrayman::game
 		constexpr option_entry exclusive[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::back}};
 		constexpr option_entry display_hdr[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::hdr}, {option_id::back}};
 		constexpr option_entry exclusive_hdr[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::hdr}, {option_id::back}};
+		constexpr option_entry display_hdr_on[] = {{option_id::fullscreen}, {option_id::vsync}, {option_id::fps}, {option_id::hdr}, {option_id::hdr_colours}, {option_id::back}};
+		constexpr option_entry exclusive_hdr_on[] = {{option_id::fullscreen}, {option_id::display_mode}, {option_id::vsync}, {option_id::fps}, {option_id::hdr}, {option_id::hdr_colours}, {option_id::back}};
 		constexpr option_entry graphics[] = {{option_id::antialiasing}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
 		constexpr option_entry graphics_vulkan[] = {{option_id::antialiasing}, {option_id::renderer}, {option_id::loading}, {option_id::visual_improvements}, {option_id::back}};
 		constexpr option_entry launcher_game[] = {{option_id::language}, {option_id::cutscene_skip}, {option_id::rumble}, {option_id::rumble_strength}, {option_id::button_prompts}, {option_id::back}};
@@ -118,7 +121,7 @@ namespace openrayman::game
 	}
 	std::span<const option_entry> options_page::entries(const engine_options& values) const
 	{
-		switch(current) { case page::sound: return sound; case page::display: if(!desktop_display) return std::span(display).subspan(1); if(hdr_available || launcher) return values.fullscreen == 2 ? std::span<const option_entry>(exclusive_hdr) : std::span<const option_entry>(display_hdr); return values.fullscreen == 2 ? std::span<const option_entry>(exclusive) : std::span<const option_entry>(display); case page::graphics: return vulkan_available ? std::span<const option_entry>(graphics_vulkan) : std::span<const option_entry>(graphics); case page::game: return launcher ? std::span<const option_entry>(launcher_game) : std::span<const option_entry>(game); default: return root; }
+		switch(current) { case page::sound: return sound; case page::display: if(!desktop_display) return std::span(display).subspan(1); if((hdr_available || launcher) && values.hdr_output && hdr_on_screen && (!launcher || values.renderer == 1)) return values.fullscreen == 2 ? std::span<const option_entry>(exclusive_hdr_on) : std::span<const option_entry>(display_hdr_on); if(hdr_available || launcher) return values.fullscreen == 2 ? std::span<const option_entry>(exclusive_hdr) : std::span<const option_entry>(display_hdr); return values.fullscreen == 2 ? std::span<const option_entry>(exclusive) : std::span<const option_entry>(display); case page::graphics: return vulkan_available ? std::span<const option_entry>(graphics_vulkan) : std::span<const option_entry>(graphics); case page::game: return launcher ? std::span<const option_entry>(launcher_game) : std::span<const option_entry>(game); default: return root; }
 	}
 	int options_page::row_y(std::size_t row, const engine_options& values) const
 	{
@@ -188,6 +191,7 @@ namespace openrayman::game
 		case option_id::rumble: v.rumble = !v.rumble; break;
 		case option_id::rumble_strength: v.rumble_strength = std::clamp(v.rumble_strength + delta, 0, 10); break;
 		case option_id::hdr: if(!launcher || v.renderer == 1) v.hdr_output = !v.hdr_output; break;
+		case option_id::hdr_colours: v.hdr_colours = std::clamp(v.hdr_colours + delta, 5, 20); break;
 		case option_id::button_prompts: v.button_prompts = !v.button_prompts; break;
 		case option_id::language: v.language = (std::max(v.language, 0) + delta + 5) % 5; break;
 		case option_id::autosave: if(has_slot) { autosave = !autosave; return true; } break;
@@ -223,6 +227,7 @@ namespace openrayman::game
 			case option_id::rumble_strength: value = std::to_string(v.rumble_strength * 10) + "%"; break;
 			case option_id::hdr: value = tr(launcher && v.renderer == 0 ? ui_key::needs_vulkan : !v.hdr_output ? ui_key::off : hdr_on_screen ? ui_key::on :
 				hdr_from_windows ? ui_key::off_in_windows : ui_key::off_in_system); break;
+			case option_id::hdr_colours: value = std::to_string(v.hdr_colours * 10) + "%"; break;
 			case option_id::button_prompts: value = tr(v.button_prompts ? ui_key::on : ui_key::off); break;
 			case option_id::language: value = ui_language_name(language); break;
 			case option_id::autosave: value = tr(slot ? (autosave ? ui_key::on : ui_key::off) : ui_key::no_save); break;

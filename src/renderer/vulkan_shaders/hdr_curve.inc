@@ -27,6 +27,16 @@ float hdr_shoulder(float light, float headroom)
     return headroom - range * range / (range + (light - 1.0f));
 }
 
+// How far to move a colour from its grey: 1 leaves it, 2 doubles its distance. Going up, a colour
+// nears the strongest the screen can make (its weakest part at 0) without reaching it, so colours
+// that are strong already, skin among them, move less and keep their detail.
+float hdr_colour_amount(float strength, float least, float grey)
+{
+    const float extra = strength - 1.0f;
+    const float room = least / (grey - least);
+    return extra <= 0.0f ? strength : 1.0f + extra * room / (extra + room);
+}
+
 // SMPTE ST 2084 for HDR10; 1 is 10000 nits.
 float hdr_pq(float light)
 {

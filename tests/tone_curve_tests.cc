@@ -35,6 +35,24 @@ TEST_CASE("Vulkan tone curve rolls highlights toward white without exceeding it"
 	CHECK(tone_map_luminance(std::numeric_limits<float>::max()) <= 1.0f);
 }
 
+TEST_CASE("HDR colour strength: 100% changes nothing, more never leaves the screen's range")
+{
+	const float grey = 0.4f, skin = 0.15f, pale = 0.35f; // skin's and a pale colour's weakest part
+	CHECK(hdr_colour_amount(1.0f, skin, grey) == 1.0f);
+	CHECK(hdr_colour_amount(0.5f, skin, grey) == 0.5f);
+	CHECK(hdr_colour_amount(1.3f, skin, grey) > 1.1f);
+	CHECK(hdr_colour_amount(1.3f, skin, grey) < hdr_colour_amount(1.3f, pale, grey));
+	CHECK(hdr_colour_amount(1.3f, pale, grey) < 1.3f);
+	CHECK(hdr_colour_amount(2.0f, 0.0f, grey) == 1.0f); // already as strong as can be
+	float previous = 0.0f; // detail stays: a weaker part that was larger stays larger
+	for(int i = 1; i < 40; i++)
+	{
+		const float least = float(i) / 100.0f, moved = grey + (least - grey) * hdr_colour_amount(2.0f, least, grey);
+		CHECK(moved > previous);
+		previous = moved;
+	}
+}
+
 TEST_CASE("HDR output keeps the normal picture and lets glows rise to the screen's peak")
 {
 	CHECK(hdr_linear(0.0f) == 0.0f);

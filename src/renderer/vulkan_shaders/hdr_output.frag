@@ -5,8 +5,9 @@
 #include "hdr_curve.inc"
 
 // levels: white's level (1 is 80 nits, as scRGB counts), the screen's headroom above white, and
-// 1 for HDR10 instead of scRGB.
+// 1 for HDR10 instead of scRGB; w is the colour strength from the Options.
 // colours: the game's RGB, read as the screen's own red, green and blue, to BT.709; by columns.
+// Their w: how much of white's brightness each makes.
 layout(push_constant) uniform OutputParameters
 {
     vec4 levels;
@@ -19,6 +20,12 @@ void main()
 {
     vec3 value = clamp(texelFetch(composed, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0), vec3(65504.0));
     vec3 light = vec3(hdr_linear(value.r), hdr_linear(value.g), hdr_linear(value.b));
+    // Colour strength: away from the grey of the same brightness, on the line through the colour, so
+    // neither brightness nor hue moves.
+    float grey = dot(light, vec3(params.colours[0].w, params.colours[1].w, params.colours[2].w));
+    float least = min(light.r, min(light.g, light.b));
+    if (grey > least * 1.0001)
+        light = max(vec3(grey) + (light - vec3(grey)) * hdr_colour_amount(params.levels.w, least, grey), vec3(0.0));
     // By the strongest channel, so a glow keeps its colour as it nears the screen's limit.
     float peak = max(light.r, max(light.g, light.b));
     if (peak > 1.0)

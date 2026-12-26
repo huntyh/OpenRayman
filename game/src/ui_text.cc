@@ -28,6 +28,7 @@ namespace openrayman::game
 			// French omits the circumflex on 'o' because the shipped menu font has no glyph for 0xF4 (ô).
 			{{"Button prompts", "Icones de boutons", "Tastensymbole", "Iconos de botones", "Icone dei tasti"}},
 			{{"HDR", "HDR", "HDR", "HDR", "HDR"}},
+			{{"HDR colours", "Couleurs HDR", "HDR-Farben", "Colores HDR", "Colori HDR"}},
 			{{"Options", "Options", "Optionen", "Opciones", "Opzioni"}},
 			{{"Options - Sound", "Options - Son", "Optionen - Ton", "Opciones - Sonido", "Opzioni - Audio"}},
 			{{"Options - Display", "Options - Affichage", "Optionen - Anzeige", "Opciones - Pantalla", "Opzioni - Schermo"}},

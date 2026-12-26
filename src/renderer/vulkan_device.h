@@ -87,6 +87,7 @@ namespace openrayman
 		void set_level_twinkle(float value) const override;
 		void set_scene_hdr(bool on) const override;
 		void set_hdr_output(bool on) const override;
+		void set_hdr_colours(float strength) const override;
 		bool hdr_output_available() const override;
 		void set_level_uv_offset(const glm::vec2& value) const override;
 		void set_level_view_projection(const glm::mat4& value) const override;

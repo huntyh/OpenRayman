@@ -336,7 +336,8 @@ namespace openrayman
 		enum class output_colours { screen, p3, exact };
 		output_colours colours{}; // OPENRAYMAN_HDR_COLOURS: p3, or exact for the defined sRGB colours
 		void* output_screen{}; // the screen output_matrix was made for
-		std::array<std::array<float, 4>, 3> output_matrix{}; // columns
+		std::array<std::array<float, 4>, 3> output_matrix{}; // columns; the fourth is that primary's part of white's brightness
+		float output_strength = 1.0f; // Options: HDR colours
 		bool output_matrix_ready{};
 		void read_output_colours();
 		bool output_env{}, output_forced{}, output_waiting{}, output_wanted{}, output_failed{}, output_active{}, output_hdr10{};
@@ -1884,9 +1885,13 @@ namespace openrayman
 		const auto own = colours == output_colours::screen ? read_primaries(screen) : std::nullopt;
 		const auto primaries = colours == output_colours::exact ? bt709_primaries : own.value_or(p3_primaries);
 		const auto matrix = to_bt709(primaries);
+		const auto brightness = rgb_to_xyz(primaries)[1];
 		for(int column = 0; column < 3; column++)
+		{
 			for(int row = 0; row < 3; row++)
 				output_matrix[column][row] = float(matrix[row][column]);
+			output_matrix[column][3] = float(brightness[column]);
+		}
 		SDL_Log("HDR colours: %s, red %.3f,%.3f green %.3f,%.3f blue %.3f,%.3f", colours == output_colours::exact ? "exact" :
 			own ? "the screen's own" : "DCI-P3", primaries.red[0], primaries.red[1], primaries.green[0], primaries.green[1],
 			primaries.blue[0], primaries.blue[1]);
@@ -1920,6 +1925,8 @@ namespace openrayman
 		m->output_wanted = on;
 		m->output_failed = false; // begin_frame rebuilds the swapchain when this changes what it needs
 	}
+
+	void vulkan_device::set_hdr_colours(float strength) const { m->output_strength = strength; }
 
 	bool vulkan_device::hdr_output_available() const
 	{
@@ -2228,7 +2235,7 @@ namespace openrayman
 			m->vk.CmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, m->output_pipeline);
 			m->vk.CmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, m->pipeline_layout, 0, 1,
 				&image.composed.descriptor.handle, 0, nullptr);
-			const output_parameters output{{m->output_white, m->output_headroom, m->output_hdr10 ? 1.0f : 0.0f, 0.0f}, m->output_matrix};
+			const output_parameters output{{m->output_white, m->output_headroom, m->output_hdr10 ? 1.0f : 0.0f, m->output_strength}, m->output_matrix};
 			m->vk.CmdPushConstants(command, m->pipeline_layout, draw_stages, 0, sizeof(output), &output);
 			m->vk.CmdDraw(command, 3, 1, 0, 0);
 			m->vk.CmdEndRenderPass(command);

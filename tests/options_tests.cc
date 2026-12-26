@@ -13,7 +13,7 @@ TEST_CASE("engine config round trip, missing and malformed settings")
 	engine_options expected;
 	expected.music = 3; expected.effects = 0; expected.fullscreen = 2; expected.display_width = 1920; expected.display_height = 1080; expected.refresh_millihz = 59940;
 	expected.vsync = 2; expected.fps = 144; expected.loading_screens = false; expected.visual_improvements = false; expected.language = 4;
-	expected.cutscene_skip = false; expected.rumble = false; expected.rumble_strength = 8; expected.button_prompts = false; expected.antialiasing = 4; expected.renderer = 1; expected.hdr_output = true;
+	expected.cutscene_skip = false; expected.rumble = false; expected.rumble_strength = 8; expected.button_prompts = false; expected.antialiasing = 4; expected.renderer = 1; expected.hdr_output = true; expected.hdr_colours = 14;
 	REQUIRE(write_options(root, expected));
 	CHECK(read_options(root) == expected);
 	expected.music = 9;
@@ -123,9 +123,24 @@ TEST_CASE("Options: the HDR row shows only where HDR output works")
 	screen_text slots;
 	ui.draw(slots, values, autosave, 0);
 	CHECK(slots.at(4).text.find("HDR  On") != std::string::npos);
+	CHECK(slots.at(5).text.find("HDR colours  100%") != std::string::npos); // only while HDR is on
+	ui.selected = 4;
+	CHECK(ui.navigate(options_page::action::right, values, autosave, false)); CHECK(values.hdr_colours == 11);
+	values.hdr_colours = 20;
+	CHECK_FALSE(ui.navigate(options_page::action::right, values, autosave, false));
+	for(int fullscreen : {0, 2})
+	{
+		values.fullscreen = fullscreen;
+		const auto rows = ui.entries(values);
+		CHECK(rows[rows.size() - 2].id == option_id::hdr_colours);
+		CHECK(rows[rows.size() - 3].id == option_id::hdr);
+	}
+	values.fullscreen = 0;
+	ui.selected = 3;
 	ui.hdr_on_screen = false; // turned off in Windows
 	ui.draw(slots, values, autosave, 0);
 	CHECK(slots.at(4).text.find("HDR  Off in Windows") != std::string::npos);
+	for(auto entry : ui.entries(values)) CHECK(entry.id != option_id::hdr_colours); // nothing to set in SDR
 	values.language = 1;
 	ui.draw(slots, values, autosave, 0);
 	CHECK(slots.at(4).text.find("Windows") != std::string::npos);

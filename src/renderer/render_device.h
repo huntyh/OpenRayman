@@ -38,6 +38,8 @@ namespace openrayman
 		// Vulkan only: real HDR output, where Windows has HDR on for the window's screen. White level
 		// and peak come from Windows' own calibration. OPENRAYMAN_HDR_OUTPUT=0/1 overrides it.
 		virtual void set_hdr_output(bool) const {}
+		// Colour strength of HDR output: 1 as it is, more is more colourful.
+		virtual void set_hdr_colours(float) const {}
 		virtual bool hdr_output_available() const { return false; }
 		virtual void prepare_shader(shader_id shader) = 0;
 		virtual void use_shader(shader_id shader) = 0;

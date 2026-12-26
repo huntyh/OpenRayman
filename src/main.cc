@@ -3213,6 +3213,7 @@ namespace
 					if(!display_ok) a.options_ui.error = game::ui_text(game::ui_key::display_error,vm.language);
 					a.vsync = vsync_mode(a.options.vsync); a.device->set_vsync(a.vsync);
 					a.device->set_hdr_output(a.options.hdr_output);
+					a.device->set_hdr_colours(float(a.options.hdr_colours) / 10.0f);
 					a.fps_limit = a.options.fps; a.next_frame_ns = 0;
 					a.loading_screens = a.options.loading_screens;
 					if(previous.visual_improvements != a.options.visual_improvements)
@@ -4964,6 +4965,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	a->device->set_vsync(a->vsync);
 	a->device->set_scene_hdr(a->options.visual_improvements);
 	a->device->set_hdr_output(a->options.hdr_output);
+	a->device->set_hdr_colours(float(a->options.hdr_colours) / 10.0f);
 	if(const char* log = std::getenv("OPENRAYMAN_PROFILE"))
 	{
 		a->profile_log.open(fs::path(reinterpret_cast<const char8_t*>(log)));

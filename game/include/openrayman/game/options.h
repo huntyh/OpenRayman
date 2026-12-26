@@ -17,6 +17,7 @@ namespace openrayman::game
 		int antialiasing = 2; // requested MSAA sample count; 2x by default (user, 2026-11-25)
 		int renderer = 0; // 0 OpenGL, 1 Vulkan (taken at the next start; --renderer and OPENRAYMAN_RENDERER override it)
 		bool hdr_output = false; // Vulkan, on a screen with HDR on in Windows (user, 2026-12-22)
+		int hdr_colours = 10; // colour strength of HDR output in tenths; 10 leaves the colours as they are (user, 2026-12-26)
 		int language = -1; // -1: use the existing language preference/prompt
 		bool operator==(const engine_options&) const = default;
 	};
@@ -25,7 +26,7 @@ namespace openrayman::game
 	std::optional<std::filesystem::path> read_game_folder(const std::filesystem::path& file);
 	bool write_game_folder(const std::filesystem::path& file, const std::filesystem::path& folder);
 
-	enum class option_id { sound, display, game, back, music, effects, fullscreen, display_mode, vsync, fps, loading, language, autosave, visual_improvements, cutscene_skip, rumble, rumble_strength, antialiasing, renderer, graphics, button_prompts, hdr };
+	enum class option_id { sound, display, game, back, music, effects, fullscreen, display_mode, vsync, fps, loading, language, autosave, visual_improvements, cutscene_skip, rumble, rumble_strength, antialiasing, renderer, graphics, button_prompts, hdr, hdr_colours };
 	struct option_entry { option_id id; };
 	// Future entries belong here: cutscene bars #5, widescreen/HDR #43, controller #101.
 	class options_page
