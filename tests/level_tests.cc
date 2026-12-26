@@ -11616,3 +11616,40 @@ TEST_CASE("real data: the hills' cages send their Lums to Rayman from where he b
 		CHECK(nearest < 3.0f); // they are taken within 2 units of him
 	}
 }
+
+TEST_CASE("real data: a skull sinking in Vulca_10's lava holds Rayman until it goes under")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	running_level r(*data, "Vulca_10");
+	const std::uint32_t skull = r.node(19), rayman = r.vm.main_actor();
+	const auto where = [&](std::uint32_t so) { const auto p = game::global_placement(r.m, so); return vec3{ p->m[0][3], p->m[1][3], p->m[2][3] }; };
+	const auto behaviour = [&] {
+		const auto mind = r.m.u32(r.m.u32(r.vm.actor_of(skull) + 0x0C)), normal = r.m.u32(mind + 4);
+		return (r.m.u32(normal + 8) - r.m.u32(r.m.u32(r.m.u32(mind)))) / 0x0C;
+	};
+	// It drops from above, bobs up and then sinks slowly (behaviour 2) to 2 units under its mark.
+	vec3 beside = where(skull);
+	beside[0] += 6; beside[2] += 12;
+	int tick = 0;
+	for(; tick < 600 && behaviour() != 2; ++tick) { r.put(beside); r.step(); }
+	REQUIRE(behaviour() == 2);
+	auto above = where(skull);
+	above[2] += 3;
+	r.put(above);
+	for(int i = 0; i < 30; ++i) r.step();
+	const float start = where(skull)[2], over = where(rayman)[2] - start;
+	CHECK(over > 1.0f);
+	// The lava's own sector ends at -102.29. He stays on top as the skull's centre passes it.
+	int held = 0;
+	float lowest = start;
+	for(int i = 0; i < 500 && behaviour() == 2 && where(skull)[2] > -102.7f; ++i)
+	{
+		r.step();
+		lowest = where(skull)[2];
+		if(std::abs(where(rayman)[2] - lowest - over) < 0.2f) ++held;
+		else break;
+	}
+	CAPTURE(held); CAPTURE(over); CAPTURE(where(rayman)[2]);
+	CHECK(lowest < -102.5f);
+}

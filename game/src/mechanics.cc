@@ -1357,7 +1357,11 @@ namespace openrayman::game
 		std::uint32_t own_set = word(vm.actor_of(mover) + 0x14);
 		std::uint8_t priority = own_set && m.contains(own_set + 0x41) ? m.u8(own_set + 0x41) : 0;
 		std::vector<std::uint32_t> sectors;
-		const bool use_stored_sectors = !script && vm.follows_sector_after_update(mover);
+		// 0x494610 goes through the actors listed in the mover's stored sector and its collision links.
+		// Which box a position lies in can differ from that: Vulca_10's lava has a thin sector of its own,
+		// and a skull sinking out of it stopped holding Rayman (user, 2026-12-26). Cameras go by position:
+		// we don't keep their stored sector up to date (update_activation).
+		const bool use_stored_sectors = !script && vm.actor_sector(mover) != 0 && !word(vm.actor_of(mover) + 0x10);
 		if(use_stored_sectors)
 			sectors = vm.collision_sectors(mover);
 		else if(auto placement = global_placement(m, mover); placement && !script)

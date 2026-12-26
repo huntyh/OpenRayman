@@ -125,7 +125,11 @@ heights and lateral positions to enter on different ticks.
 The movement contact gatherer (0x494290 -> 0x494610) searches both scenery and actors in the
 current sector and its **collision neighbours** (sector +0x30, count +0x38; each link: sector,
 next). A collision set's +0x42 bit 0x20 restricts it to its own sector. The saved sector actor
-list is at sector +0x00; OpenRayman derives membership from live positions instead.
+list is at sector +0x00. The mover's sector is the one stored for it (actor +0x20), and the actors tested
+are the members of that sector and its neighbours (0x494610, decompiled exe), so where a position lies
+doesn't matter: Vulca_10's lava has a thin sector of its own (node 167), and a skull sinking out of it
+still belongs to the hall (node 125), as Rayman does. OpenRayman uses the stored sectors for every mover
+but cameras, whose stored sector it doesn't keep up to date; those go by live positions.
 
 For each other actor, 0x494420 gathers two independent sources:
 
