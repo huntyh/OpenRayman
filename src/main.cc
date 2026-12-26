@@ -532,9 +532,10 @@ namespace
 		std::vector<std::pair<std::size_t, std::uint32_t>> scripted_scenery; // place in the level's geometry, super object
 		bool scripts = true;
 		double script_clock = 0;                 // seconds not yet run as ticks
-		// The keys for testing: the fly camera (Tab) with its own keys, F10's recording, F12's fast
-		// forward, the texture browser and music player. The downloads leave them out, so nobody flies
-		// off by accident (user, 2026-12-25); --dev-tools on or OPENRAYMAN_DEV_TOOLS=1 brings them back.
+		// The keys for testing: the fly camera (Tab) with its own keys, F12's fast forward, the texture
+		// browser and music player. The downloads leave them out, so nobody flies off by accident (user,
+		// 2026-12-25); --dev-tools on or OPENRAYMAN_DEV_TOOLS=1 brings them back. F10's recording works
+		// either way, for bug reports; without the testing keys it has no pictures and stops by itself.
 		bool dev_tools = OPENRAYMAN_DEV_TOOLS != 0;
 		int fast_forward = 1;                    // F12 held: the game runs this many times faster (testing)
 		game::cutscene_skip cutscene_skip;
@@ -552,6 +553,8 @@ namespace
 			std::unique_ptr<openrayman::game_trace> rayman;
 			bool pictures = false;
 			long last_picture = -1;
+			Uint64 started = 0;                    // SDL ticks
+			static constexpr Uint64 player_limit = 60'000; // ms; the text grows by several MB a second
 			std::unique_ptr<picture_saver> saver; // made on the first picture, outlives the recording's files
 			bool active() const { return frames.is_open(); }
 		} recording;
@@ -997,6 +1000,8 @@ namespace
 		{
 			if(!a.level_error.empty())
 				title += " (ERROR: " + a.level_error + ")";
+			if(a.recording.active())
+				title += " | RECORDING (F10 to stop)";
 		}
 		else if(a.mode == app::view::level)
 		{
@@ -4513,6 +4518,7 @@ namespace
 		r.rayman->restart(level);
 		r.pictures = pictures;
 		r.last_picture = -1;
+		r.started = SDL_GetTicks();
 		std::ofstream(r.folder / "info.txt") << std::format(
 			"OpenRayman {}\nlevel {}\nstarted at tick {}\nplaying {}\nscripts {}\npictures {}\ncamera {:.3f},{:.3f},{:.3f}\n"
 			"frames.txt: every drawn frame (DRAW line: tick, camera; then every actor)\n"
@@ -5152,9 +5158,9 @@ try
 					update_profile_texture(a, { "profiling..." });
 				return SDL_APP_CONTINUE;
 			}
-			if(a.dev_tools && event->key.key == SDLK_F10 && !event->key.repeat)
+			if(event->key.key == SDLK_F10 && !event->key.repeat && (a.dev_tools || a.mode == app::view::level))
 			{
-				toggle_recording(a, (event->key.mod & SDL_KMOD_SHIFT) != 0);
+				toggle_recording(a, a.dev_tools && (event->key.mod & SDL_KMOD_SHIFT) != 0);
 				return SDL_APP_CONTINUE;
 			}
 			if(event->key.key == SDLK_F9 && !event->key.repeat)
@@ -5404,6 +5410,8 @@ try
 	app& a = *static_cast<app*>(appstate);
 	hang_watch::beats.fetch_add(1);
 	hang_watch::tick.store(a.tick);
+	if(!a.dev_tools && a.recording.active() && SDL_GetTicks() - a.recording.started > app::debug_recording::player_limit)
+		toggle_recording(a, false); // forgotten: stop before it fills the disk
 	hang_watch::recording.store(a.recording.active());
 
 	// The splash and the black fade between levels count as loading screens too.

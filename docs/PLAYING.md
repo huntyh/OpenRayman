@@ -50,8 +50,10 @@ put an empty file named `portable.txt` next to it (not with the AppImage).
 
 ## Found a problem?
 
-Press F10 just before it happens and again after: that saves a small recording, numbers only, in the
-`recordings` folder beside the program (the AppImage uses `~/.local/share/OpenRayman/OpenRayman`).
+In a level, press F10 just before it happens and again after; a red square in the corner shows it is
+recording, and it stops by itself after a minute. That saves a folder of text files, numbers only, in
+`recordings` beside the program (the AppImage uses `~/.local/share/OpenRayman/OpenRayman`). Keep it
+short, and zip the folder to attach it.
 Then tell us at [github.com/huntyh/OpenRayman/issues](https://github.com/huntyh/OpenRayman/issues)
 which level it was, what you did and what you expected.
 Please don't upload any game files.
