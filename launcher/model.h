@@ -30,6 +30,7 @@ namespace launcher
 		std::string title(unsigned language) const;
 		command navigate(openrayman::game::options_page::action input, openrayman::game::engine_options& values);
 		void show(page target);
+		void set_hdr_on_screen(bool on, const openrayman::game::engine_options& values); // the selection stays on its row
 	};
 	std::optional<page> parse_page(std::string_view name);
 }

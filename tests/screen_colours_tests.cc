@@ -33,5 +33,6 @@ TEST_CASE("HDR colours: values no screen can have are refused")
 	CHECK(believable({{0.708f, 0.292f}, {0.170f, 0.797f}, {0.131f, 0.046f}})); // BT.2020
 	CHECK_FALSE(believable({}));
 	CHECK_FALSE(believable({{0.3127f, 0.329f}, {0.3127f, 0.329f}, {0.3127f, 0.329f}}));
+	CHECK_FALSE(believable({{0.70f, 0.29f}, {0.60f, 0.39f}, {0.05f, 0.05f}})); // white lies outside
 	CHECK_FALSE(believable({p3_primaries.green, p3_primaries.red, p3_primaries.blue})); // swapped
 }

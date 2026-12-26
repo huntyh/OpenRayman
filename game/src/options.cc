@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <fstream>
+#include <optional>
 
 namespace openrayman::game
 {
@@ -122,6 +123,18 @@ namespace openrayman::game
 	std::span<const option_entry> options_page::entries(const engine_options& values) const
 	{
 		switch(current) { case page::sound: return sound; case page::display: if(!desktop_display) return std::span(display).subspan(1); if((hdr_available || launcher) && values.hdr_output && hdr_on_screen && (!launcher || values.renderer == 1)) return values.fullscreen == 2 ? std::span<const option_entry>(exclusive_hdr_on) : std::span<const option_entry>(display_hdr_on); if(hdr_available || launcher) return values.fullscreen == 2 ? std::span<const option_entry>(exclusive_hdr) : std::span<const option_entry>(display_hdr); return values.fullscreen == 2 ? std::span<const option_entry>(exclusive) : std::span<const option_entry>(display); case page::graphics: return vulkan_available ? std::span<const option_entry>(graphics_vulkan) : std::span<const option_entry>(graphics); case page::game: return launcher ? std::span<const option_entry>(launcher_game) : std::span<const option_entry>(game); default: return root; }
+	}
+	void options_page::set_hdr_on_screen(bool on, const engine_options& values)
+	{
+		const auto before = entries(values);
+		const auto row = std::size_t(std::max(selected, 0));
+		const auto id = row < before.size() ? std::optional(before[row].id) : std::nullopt;
+		hdr_on_screen = on;
+		const auto after = entries(values);
+		if(!id || after.empty() || (row < after.size() && after[row].id == *id)) return;
+		// Its colours' row went away: the HDR row above it.
+		const auto same = std::ranges::find(after, *id == option_id::hdr_colours ? option_id::hdr : *id, &option_entry::id);
+		selected = same != after.end() ? int(same - after.begin()) : int(after.size()) - 1;
 	}
 	int options_page::row_y(std::size_t row, const engine_options& values) const
 	{

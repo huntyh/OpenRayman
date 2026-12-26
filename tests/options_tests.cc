@@ -136,8 +136,20 @@ TEST_CASE("Options: the HDR row shows only where HDR output works")
 		CHECK(rows[rows.size() - 3].id == option_id::hdr);
 	}
 	values.fullscreen = 0;
-	ui.selected = 3;
-	ui.hdr_on_screen = false; // turned off in Windows
+	// HDR goes off and on in Windows while a row is selected: the selection stays on that row, and on
+	// the HDR row when its own goes away.
+	const auto chosen = [&] { return ui.entries(values)[std::size_t(ui.selected)].id; };
+	ui.selected = int(ui.entries(values).size()) - 1;
+	REQUIRE(chosen() == option_id::back);
+	ui.set_hdr_on_screen(false, values);
+	CHECK(chosen() == option_id::back);
+	ui.set_hdr_on_screen(true, values);
+	CHECK(chosen() == option_id::back);
+	ui.selected--;
+	REQUIRE(chosen() == option_id::hdr_colours);
+	ui.set_hdr_on_screen(false, values);
+	CHECK(chosen() == option_id::hdr);
+	ui.selected = 3; // turned off in Windows
 	ui.draw(slots, values, autosave, 0);
 	CHECK(slots.at(4).text.find("HDR  Off in Windows") != std::string::npos);
 	for(auto entry : ui.entries(values)) CHECK(entry.id != option_id::hdr_colours); // nothing to set in SDR

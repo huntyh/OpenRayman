@@ -78,6 +78,8 @@ namespace openrayman
 			if(!(x > 0 && y > 0.01f && x + y <= 1.0f)) return false;
 		const float area = std::abs((p.green[0] - p.red[0]) * (p.blue[1] - p.red[1]) -
 			(p.blue[0] - p.red[0]) * (p.green[1] - p.red[1])) / 2;
+		for(const auto share : rgb_to_xyz(p)[1]) // white must lie between them
+			if(!(share > 0.01)) return false;
 		return area > 0.07f && area < 0.25f && // BT.709 has 0.112, BT.2020 0.212
 			p.red[0] > p.green[0] && p.red[0] > p.blue[0] && p.green[1] > p.red[1] && p.green[1] > p.blue[1];
 	}

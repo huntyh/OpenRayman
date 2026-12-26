@@ -33,8 +33,10 @@ float hdr_shoulder(float light, float headroom)
 float hdr_colour_amount(float strength, float least, float grey)
 {
     const float extra = strength - 1.0f;
+    if (extra <= 0.0f || grey <= least)
+        return strength;
     const float room = least / (grey - least);
-    return extra <= 0.0f ? strength : 1.0f + extra * room / (extra + room);
+    return 1.0f + extra * room / (extra + room);
 }
 
 // SMPTE ST 2084 for HDR10; 1 is 10000 nits.

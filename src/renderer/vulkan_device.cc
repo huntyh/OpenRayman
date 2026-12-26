@@ -339,6 +339,7 @@ namespace openrayman
 		std::array<std::array<float, 4>, 3> output_matrix{}; // columns; the fourth is that primary's part of white's brightness
 		float output_strength = 1.0f; // Options: HDR colours
 		bool output_matrix_ready{};
+		Uint64 output_retry_at{}; // when to ask again after no answer
 		void read_output_colours();
 		bool output_env{}, output_forced{}, output_waiting{}, output_wanted{}, output_failed{}, output_active{}, output_hdr10{};
 		float output_white = 1.0f, output_headroom = 1.0f;
@@ -1879,10 +1880,14 @@ namespace openrayman
 	void vulkan_device::state::read_output_colours()
 	{
 		void* const screen = screen_of(window);
-		if(output_matrix_ready && screen == output_screen) return;
+		if(output_matrix_ready && screen == output_screen && (!output_retry_at || SDL_GetTicks() < output_retry_at)) return;
 		output_screen = screen;
 		output_matrix_ready = true;
 		const auto own = colours == output_colours::screen ? read_primaries(screen) : std::nullopt;
+		// Windows may have no answer while the screens are changing.
+		const bool retried = output_retry_at != 0;
+		output_retry_at = screen && !own && colours == output_colours::screen ? SDL_GetTicks() + 10'000 : 0;
+		if(retried && !own) return;
 		const auto primaries = colours == output_colours::exact ? bt709_primaries : own.value_or(p3_primaries);
 		const auto matrix = to_bt709(primaries);
 		const auto brightness = rgb_to_xyz(primaries)[1];
@@ -1972,13 +1977,13 @@ namespace openrayman
 		if(!m->screen_hdr()) m->output_failed = false;
 		if(m->swapchain && m->want_output() != m->output_active)
 		{
-			m->recreate = m->surface_stale = true;
+			m->recreate = m->surface_stale = true; m->output_matrix_ready = false; m->output_retry_at = 0;
 			m->settle_at = SDL_GetTicks() + 1000;
 		}
 		else if(m->settle_at && SDL_GetTicks() >= m->settle_at)
 		{
 			// The screen can still be switching over when the change is first seen.
-			m->recreate = m->surface_stale = true;
+			m->recreate = m->surface_stale = true; m->output_matrix_ready = false; m->output_retry_at = 0;
 			m->settle_at = 0;
 		}
 		if(m->output_active) m->read_output_levels();

@@ -1709,21 +1709,28 @@ TEST_CASE("every cutscene skip fades to black before it runs, not only the first
 		CHECK_FALSE(fade.darken(1 / 60.0f));
 		fade.finish(false);
 		CHECK(fade.darkness() == 1.0f);
-		for(int i = 0; i < 20; i++) fade.lighten(1 / 60.0f);
+		for(int i = 0; i < 20; i++) fade.lighten(1 / 60.0f, false);
 		CHECK(fade.at == game::skip_fade::phase::none);
 	}
 
 	// Stopped halfway it turns back from there, and a skip during that picks up again from there.
 	for(int i = 0; i < 6; i++) fade.darken(1 / 60.0f);
 	const float half = fade.darkness();
-	fade.lighten(0);
+	fade.lighten(0, false);
 	CHECK(fade.darkness() == doctest::Approx(half));
 	fade.darken(0);
 	CHECK(fade.darkness() == doctest::Approx(half));
 
 	fade.finish(true); // into another level
-	fade.lighten(1);
+	fade.lighten(1, true);
 	CHECK(fade.darkness() == 1.0f);
+
+	// A skip stopped while the screen is black (another window, a key) comes back by itself.
+	fade = {};
+	while(fade.darken(1 / 60.0f)) {}
+	REQUIRE(fade.at == game::skip_fade::phase::black);
+	for(int i = 0; i < 20; i++) fade.lighten(1 / 60.0f, false);
+	CHECK(fade.darkness() == 0.0f);
 }
 
 TEST_CASE("the A press that closes the last dialogue page doesn't jump")

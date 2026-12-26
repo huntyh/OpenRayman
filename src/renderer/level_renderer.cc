@@ -326,6 +326,10 @@ namespace openrayman
 		m_floor_object.clear();
 		m_shadow_texture = {};
 		m_shadows.clear();
+		m_beams.clear();
+		m_shot_lights.clear();
+		m_lums.clear();
+		m_lum_lights.clear();
 	}
 
 	bool level_renderer::catches_shadow(std::size_t triangle) const
@@ -1568,6 +1572,8 @@ namespace openrayman
 		// Rayman's shots (user, 2026-12-21) and the Lums (user, 2026-12-25). Up to 8 at a time: the shots
 		// in view first (never more than shot_lights::capacity), then the beams nearest to the camera, then
 		// the Lums.
+		float beam_count = 0;
+		std::array<glm::vec4, 8> beam_a{}, beam_b{};
 		{
 			std::array<glm::vec4, 8> a{}, b{};
 			std::vector<std::pair<glm::vec3, glm::vec3>> beams = m_soft_beams && m_lighting ? m_beams : std::vector<std::pair<glm::vec3, glm::vec3>>();
@@ -1596,8 +1602,15 @@ namespace openrayman
 			}
 			// The view's third row points backwards.
 			add_points(m_lum_lights.update(m_lums, { eye.x, eye.y, eye.z }, { -view[0][2], -view[1][2], -view[2][2] }, m_lums_time));
-			m_device.set_level_beams({float(count), 0.0f, 0.0f, 2.5f}, {0.3f, 0.6f, 1.0f, 1.0f}, a, b);
+			beam_count = float(count);
+			beam_a = a;
+			beam_b = b;
 		}
+		// They light the world only: not the pause grid, the far scenery or the objects of the menus.
+		auto light_beams = [&](bool on) {
+			m_device.set_level_beams({on ? beam_count : 0.0f, 0.0f, 0.0f, 2.5f}, {0.3f, 0.6f, 1.0f, 1.0f}, beam_a, beam_b);
+		};
+		light_beams(false);
 		// Without the camera's place: the shader takes positions from the eye (level.vert).
 		const glm::mat4 view_projection = projection * glm::mat4(glm::mat3(view));
 		const glm::mat4 fog_identity(1.0f);
@@ -2168,6 +2181,7 @@ namespace openrayman
 			clear_depth();
 		}
 
+		light_beams(true);
 		// Solid surfaces first, the level's and the actors'.
 		submission::stage(submission::pass::opaque);
 		blend current = blend::none;
@@ -2362,6 +2376,11 @@ namespace openrayman
 		std::ranges::stable_sort(order, [&](const see_through_draw& a, const see_through_draw& b) {
 			return a.key < b.key;
 		});
+		// The star box lies behind everything but is drawn with the first star wall (draw_batches), so
+		// that one goes first: see-through things sorted before it would get stars on top of them.
+		if(m_star_sky)
+			if(const auto star = std::ranges::find_if(order, [&](const see_through_draw& d) { return d.part == level && d.b->well == 2; }); star != order.end())
+				std::rotate(order.begin(), star, star + 1);
 		// Index the original expanded vertices in EXACT sorted order, including reversed depth
 		// ties. GL 3.3 and ES 3.0 both support uint indices. Upload once for all three stages.
 		if(!submission::baseline())
@@ -2657,6 +2676,7 @@ namespace openrayman
 			// 0x419A30 / 0x45CC80: a separate view. Keyed faces write depth before deferred glows.
 			m_device.resolve_scene();
 			clear_depth();
+			light_beams(false);
 			m_device.bind_vertex_layout(m_vao);
 			draw_order(1);
 			draw_order(2);

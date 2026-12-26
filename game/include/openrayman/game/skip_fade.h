@@ -56,9 +56,12 @@ namespace openrayman::game
 			time = 0.0f;
 		}
 
-		// Every frame without a running skip; one stopped while darkening fades back from there.
-		void lighten(float dt)
+		// Every frame without a running skip; one stopped while darkening fades back from there. One
+		// stopped while black (another window, a key, the pause menu) comes back too, unless another
+		// level is on its way.
+		void lighten(float dt, bool level_coming)
 		{
+			if(at == phase::black && !level_coming) finish(false);
 			if(at == phase::fade_out)
 			{
 				time = fade_in_seconds * (1 - darkness());

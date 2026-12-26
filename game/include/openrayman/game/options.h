@@ -48,6 +48,8 @@ namespace openrayman::game
 		bool hdr_from_windows = true; // false: that system isn't Windows, and the row doesn't name it
 		int running_renderer = 0; // the renderer this run uses; a different choice shows "restart to apply"
 		std::span<const option_entry> entries(const engine_options& values) const;
+		// Changes hdr_on_screen, which shows or hides a row, and keeps the selection on the row it is on.
+		void set_hdr_on_screen(bool on, const engine_options& values);
 		int row_y(std::size_t row, const engine_options& values) const;
 		// Returns true when a setting changed. Back at root closes the page.
 		bool navigate(action input, engine_options& values, bool& autosave, bool has_slot);

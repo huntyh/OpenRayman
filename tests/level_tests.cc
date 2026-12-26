@@ -11203,6 +11203,20 @@ TEST_CASE("real data: Lums wake with the first look at their room (Water_10)")
 	r.vm.seen_from = behind_him;
 	pass(before);
 	CHECK_FALSE(r.vm.active(lum));
+	// Turned off while one is awake by the camera alone: it sleeps again.
+	r.vm.run_far = true;
+	pass(before);
+	REQUIRE(r.vm.active(lum));
+	r.vm.run_far = false;
+	pass(before);
+	CHECK_FALSE(r.vm.active(lum));
+	// Starting the level over starts the frame count over: a page that waited then waits no more.
+	r.vm.page_action = 1; r.vm.enter_action = 2;
+	r.vm.restart_level(4);
+	r.vm.asked_just_pressed(lum, 1); r.vm.asked_just_pressed(lum, 2);
+	REQUIRE(r.vm.page_waits());
+	r.vm.restart_level(4);
+	CHECK_FALSE(r.vm.page_waits());
 }
 
 TEST_CASE("real data: a Hall of Doors bomb's propeller starts each time it is switched on")
@@ -11380,7 +11394,7 @@ TEST_CASE("real data: the Hall of Doors' scenes wait for the player, and the she
 		running_level r(*data, "Mapmonde");
 		game::apply_sound_slots(r.m, *data, "Mapmonde");
 		game::install_gameplay_fixes(r.vm, r.tree, "Mapmonde");
-		r.vm.run_far = improved;
+		r.vm.visual_improvements = improved;
 		const std::uint32_t player = r.node(90), shell = r.node(37);
 		auto on = [&](std::uint32_t so) { return (r.m.u8(r.m.u32(r.vm.actor_of(so) + 4) + 0x29) & 4) != 0; };
 		int propellers = 0, blasts = 0, shell_ticks = 0, bomb_ticks = 0;
@@ -11532,15 +11546,16 @@ TEST_CASE("real data: the hills' cages send their Lums to Rayman from where he b
 		const std::uint32_t cage = r.node(s.cage);
 		for(int i = 0; i < 60; ++i) { r.put(s.rayman); r.step(); }
 		const auto mind = r.m.u32(r.m.u32(r.vm.actor_of(cage) + 0x0C)), first = r.m.u32(r.m.u32(r.m.u32(mind)));
-		std::set<std::uint32_t> before;
-		for(auto g : r.vm.generated().alive()) before.insert(g);
+		// Only what this cage makes from here on, also in a slot used before.
+		std::map<std::uint32_t, std::uint64_t> before; // how often each slot was filled
+		for(const auto& made : r.vm.generated().slots()) before[made.super_object] = made.generation;
 		r.m.write<std::uint32_t>(r.m.u32(mind + 4) + 8, first + 2 * 0x0C); // broken
 		float nearest = 1000;
 		for(int i = 0; i < 300; ++i)
 		{
 			r.put(s.rayman); r.step();
-			for(auto g : r.vm.generated().alive())
-				if(const auto p = game::global_placement(r.m, g); p && !before.contains(g))
+			for(const auto& made : r.vm.generated().slots())
+				if(const auto p = made.creator == cage && made.generation > before[made.super_object] ? game::global_placement(r.m, made.super_object) : std::nullopt)
 					nearest = std::min(nearest, std::hypot(p->m[0][3] - s.rayman[0], p->m[1][3] - s.rayman[1], p->m[2][3] - s.rayman[2]));
 		}
 		CHECK(nearest < 3.0f); // they are taken within 2 units of him

@@ -44,6 +44,8 @@ TEST_CASE("HDR colour strength: 100% changes nothing, more never leaves the scre
 	CHECK(hdr_colour_amount(1.3f, skin, grey) < hdr_colour_amount(1.3f, pale, grey));
 	CHECK(hdr_colour_amount(1.3f, pale, grey) < 1.3f);
 	CHECK(hdr_colour_amount(2.0f, 0.0f, grey) == 1.0f); // already as strong as can be
+	CHECK(hdr_colour_amount(2.0f, 0.0f, 0.0f) == 2.0f); // black and grey: nothing to move, and a number
+	CHECK(hdr_colour_amount(2.0f, grey, grey) == 2.0f);
 	float previous = 0.0f; // detail stays: a weaker part that was larger stays larger
 	for(int i = 1; i < 40; i++)
 	{

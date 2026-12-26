@@ -78,7 +78,8 @@ right corner (and "RECORDING" in the title) shows it is on. Each recording is a 
 - `sounds.txt`: each actor sound as it starts (node, gain, pan, distance), and every half second each actor still sounding ("sounding" lines: loops started before the recording);
 - `floor.txt`: each tick Rayman was on the ground and the floor search let go of it, with his position, the range searched and what an unfiltered search finds there (`OPENRAYMAN_FLOOR_LOG=<file>` writes the same file without a recording);
 - `info.txt`: level, the tick it started at, whether pictures are on;
-- `tick<n>.bmp` with Shift+F10.
+- `tick<n>.bmp` with Shift+F10 (`level2_tick<n>.bmp` after the level changes; the text files get a
+  `level <name>` line there, as the ticks start over).
 
 So: play to just before the problem, press F10, let it happen, press F10, and tell the agent the folder
 name and what to look for. Keep recordings short (up to 10 MB of text per second at

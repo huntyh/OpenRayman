@@ -570,6 +570,7 @@ namespace openrayman::game
 	{
 		if(!seen_from || !run_far || m_sectors.empty())
 		{
+			for(auto self : m_seen_lums) sleep_outside_wake_region(self);
 			m_seen_lums.clear();
 			return;
 		}
@@ -593,7 +594,7 @@ namespace openrayman::game
 			if(!(flags & 2) || (flags & 1)) return true; // collected, or not there yet
 			if(std::ranges::find(run_order, self) != run_order.end()) return false;
 			// As on entering its region (update_activation), unless it was awake until now.
-			if(!m_seen_lums.contains(self))
+			if(!m_seen_lums.contains(self) && !(flags & 0x10) && !m.u32(standard + 0x10))
 			{
 				reset_actor(self);
 				reset_dynamics(m, actor);
@@ -2262,6 +2263,13 @@ namespace openrayman::game
 		run_order_source = 0;
 		run_order_sector = 0xFFFFFFFF;
 		main_actor_carried = main_region_deferred = false;
+		// Frame numbers from before mean nothing now, and no Lum is awake by the camera's look alone.
+		m_left_at.clear();
+		m_page_asker = m_page_asked = 0;
+		m_page_waited.reset();
+		m_jump_asked.reset();
+		m_seen_lums.clear();
+		m_seen_sector.reset();
 		m_supports.clear();
 		m_attachments.clear();
 		m_surface_cache = {};

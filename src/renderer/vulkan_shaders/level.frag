@@ -286,7 +286,7 @@ void main()
 	{
 		// The shell gives coverage. Only the direction of the ray locates the clouds.
 		const float radians_per_turn = 6.2831853;
-		vec3 ray = normalize(v_world_position - u_sky_eye);
+		vec3 ray = normalize(v_sky_direction); // exact far from the origin too
 		float horizontal = length(ray.xy);
 		float turn = horizontal > 1e-5 ? atan(ray.y, ray.x) / radians_per_turn : 0.0;
 		float elevation = atan(ray.z, max(horizontal, 1e-5));

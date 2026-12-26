@@ -167,6 +167,13 @@ namespace launcher
 			options.current = static_cast<options_page::page>(target);
 		options.selected = 0;
 	}
+	void model::set_hdr_on_screen(bool on, const engine_options& values)
+	{
+		const bool display = current == page::display;
+		if(display) options.selected = selected;
+		options.set_hdr_on_screen(on, values);
+		if(display) selected = options.selected;
+	}
 	std::string model::title(unsigned lang) const
 	{
 		if(current == page::home) return "OpenRayman";

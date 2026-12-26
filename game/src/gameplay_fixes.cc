@@ -540,7 +540,7 @@ namespace openrayman::game
 			vm.on_think = [previous = std::move(vm.on_think), &vm, shell, running, materials = std::move(materials), ran = false](std::uint32_t self) mutable {
 				if(previous)
 					previous(self);
-				if(self != shell || !vm.run_far || !vm.active(shell))
+				if(self != shell || !vm.visual_improvements || !vm.active(shell))
 					return;
 				live_memory& memory = vm.memory();
 				auto read = [&memory](std::uint32_t at) { return at && memory.contains(at, 4) ? memory.u32(at) : 0u; };

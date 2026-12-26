@@ -553,6 +553,7 @@ namespace
 			std::unique_ptr<openrayman::game_trace> rayman;
 			bool pictures = false;
 			long last_picture = -1;
+			int level = 1;                         // of this recording; ticks start over in each
 			Uint64 started = 0;                    // SDL ticks
 			static constexpr Uint64 player_limit = 60'000; // ms; the text grows by several MB a second
 			std::unique_ptr<picture_saver> saver; // made on the first picture, outlives the recording's files
@@ -1539,8 +1540,6 @@ namespace
 		auto placed = a.live ? openrayman::game::global_placement(*a.live, source) : std::nullopt;
 		if(!placed)
 			return { 1.0f, 0.0f };
-		if(!camera_hears(a, source))
-			return { 0.0f, 0.0f };
 		glm::vec3 to = glm::vec3(placed->m[0][3], placed->m[1][3], placed->m[2][3]) - a.camera.position;
 		// The sound's distance is the exe's quick estimate, not the straight line (0x45B2F0,
 		// _SND_fn_rPseudoNormeVectorSnd: |x| and |y| combine as the larger plus half the smaller
@@ -1557,7 +1556,8 @@ namespace
 				saturation = float(std::int32_t(a.live->u32(own))) / 65536.0f;
 				fade = float(std::int32_t(a.live->u32(own + 4))) / 65536.0f;
 			}
-		const float gain = game::sound_distance_volume(distance, saturation, fade) / 127.0f;
+		// Unheard from this sector: silent, but with its true reach, which a one-shot keeps.
+		const float gain = camera_hears(a, source) ? game::sound_distance_volume(distance, saturation, fade) / 127.0f : 0.0f;
 		float reach = 1;
 		// Ours (docs/IMPROVEMENTS.md): the default curve never reaches silence (it holds 77/127 past
 		// 30), so an actor without its own pair is heard across a whole level. One the exe stops
@@ -1978,7 +1978,7 @@ namespace
 							auto placed = openrayman::game::global_placement(*a.live, request.source);
 							float distance = placed ? glm::length(glm::vec3(placed->m[0][3], placed->m[1][3], placed->m[2][3]) - a.camera.position) : -1.0f;
 							const std::string line = std::format("tick {} node {} event 0x{:08X} gain {:.3f} pan {:.2f} distance {:.1f} hears {}\n", a.tick,
-								node == a.super_object_at.end() ? -1 : int(node - a.super_object_at.begin()), request.event, gain, pan, distance,
+								node == a.super_object_at.end() ? -1 : int(node - a.super_object_at.begin()), request.event, gain * reach, pan, distance,
 								camera_hears(a, request.source) ? 1 : 0);
 							if(sound_log.is_open())
 								sound_log << line << std::flush;
@@ -2019,7 +2019,7 @@ namespace
 							if(source && rayman)
 								from_rayman = glm::length(glm::vec3(source->m[0][3], source->m[1][3], source->m[2][3]) -
 									glm::vec3(rayman->m[0][3], rayman->m[1][3], rayman->m[2][3]));
-							if(auto event = game::sound_rumble(request.event, gain, from_rayman))
+							if(auto event = game::sound_rumble(request.event, gain * reach, from_rayman))
 								play_rumble(a, game::within_sound(*event, a.sounds->audible_seconds(request.event)));
 						}
 					}
@@ -2102,7 +2102,7 @@ namespace
 					auto placed = openrayman::game::global_placement(*a.live, source);
 					float distance = placed ? glm::length(glm::vec3(placed->m[0][3], placed->m[1][3], placed->m[2][3]) - a.camera.position) : -1.0f;
 					const std::string line = std::format("tick {} sounding node {} gain {:.3f} pan {:.2f} distance {:.1f} hears {} camera sector 0x{:X}\n", a.tick,
-						node == a.super_object_at.end() ? -1 : int(node - a.super_object_at.begin()), gain, pan, distance, camera_hears(a, source) ? 1 : 0,
+						node == a.super_object_at.end() ? -1 : int(node - a.super_object_at.begin()), gain * reach, pan, distance, camera_hears(a, source) ? 1 : 0,
 						a.camera_super_object && a.vm ? a.vm->actor_sector(a.camera_super_object) : 0u);
 					if(a.recording.active())
 						a.recording.sounds << line;
@@ -2392,6 +2392,14 @@ namespace
 		return a.stand_in.picture_until >= a.tick;
 	}
 
+	// The rumble a scene still had to come: it ends with its level, or when the level starts over.
+	void forget_scene_rumble(app& a)
+	{
+		a.swell.reset();
+		a.clicks.clear();
+		a.towing = false;
+	}
+
 	void snapshot_tick_placements(app& a, bool force_snap)
 	{
 		if(!a.vm || !a.live)
@@ -2400,6 +2408,7 @@ namespace
 		{
 			a.smooth_restart_count = a.vm->restart_count;
 			force_snap = true;
+			forget_scene_rumble(a);
 		}
 		const auto& slots = a.vm->generated().slots();
 		a.generated_generations.resize(slots.size(), 0);
@@ -3151,7 +3160,7 @@ namespace
 	// vanish under the cursor, and while HDR is chosen, so it can be turned off.
 	void update_hdr_row(app& a)
 	{
-		a.options_ui.hdr_on_screen = a.device->hdr_output_available();
+		a.options_ui.set_hdr_on_screen(a.device->hdr_output_available(), a.options);
 #ifndef _WIN32
 		a.options_ui.hdr_from_windows = false;
 #endif
@@ -3244,6 +3253,7 @@ namespace
 		a.rumble_rayman = a.rumble_world = 0;
 		a.hall_behaviour = -1;
 		a.swing = {};
+		forget_scene_rumble(a);
 		a.cutscene_skip.reset();
 		// What the last level showed per actor slot means nothing in this one: a looping
 		// animation's index or a blend source from the old bank, a climb's world transform.
@@ -3543,7 +3553,13 @@ namespace
 			a.tick = 0;
 			a.trace.restart(levels[index]);
 			if(a.recording.rayman)
+			{
 				a.recording.rayman->restart(levels[index]);
+				a.recording.last_picture = -1;
+				a.recording.level++;
+				for(auto* file : { &a.recording.frames, &a.recording.sounds, &a.recording.floor })
+					*file << "level " << levels[index] << '\n';
+			}
 			try
 			{
 				a.input = std::make_unique<openrayman::game::input>(*a.live, read_input_actions(files));
@@ -4455,7 +4471,7 @@ namespace
 			{
 				if(!a.recording.saver)
 					a.recording.saver = std::make_unique<picture_saver>();
-				a.recording.saver->add(full, a.recording.folder / std::format("tick{}.bmp", a.tick), full->w > w / 4);
+				a.recording.saver->add(full, a.recording.folder / (a.recording.level > 1 ? std::format("level{}_tick{}.bmp", a.recording.level, a.tick) : std::format("tick{}.bmp", a.tick)), full->w > w / 4);
 			}
 		}
 		// Keep the load frame fully black even with debug overlays enabled.
@@ -4519,6 +4535,7 @@ namespace
 		r.rayman->restart(level);
 		r.pictures = pictures;
 		r.last_picture = -1;
+		r.level = 1;
 		r.started = SDL_GetTicks();
 		std::ofstream(r.folder / "info.txt") << std::format(
 			"OpenRayman {}\nlevel {}\nstarted at tick {}\nplaying {}\nscripts {}\npictures {}\ncamera {:.3f},{:.3f},{:.3f}\n"
@@ -5527,17 +5544,16 @@ try
 			}
 		};
 		follow_skip_music();
+		// Out here, not with the scripts: they may be standing still when a skip is stopped.
+		if(!a.cutscene_skip.running())
+			a.skip_fade.lighten(float(dt), a.loading_at != app::loading_phase::none || a.level_fade.active() || (a.vm && !a.vm->level_request.empty()));
 		if(!rumble_ready(a)) stop_rumble(a);
 		if(a.animating && !a.screenshot && (a.loading_at == app::loading_phase::none || a.loading_at == app::loading_phase::out) && !a.level_fade.scripts_paused() && !a.splash.active())
 		{
 			game::profiler::scope timed(game::profiler::zone::scripts);
 			if(a.cutscene_skip.running() && a.skip_fade.darken(float(dt)))
 			{
-				// The scene plays on while the screen fades to black (and its sound with it).
-				const float gain = 1 - a.skip_fade.darkness();
-				if(a.sounds) a.sounds->set_master_gain(gain);
-				if(a.music) a.music->set_gain(gain);
-				a.sound_gain = gain;
+				// The scene plays on while the screen fades to black (and its sound with it, below).
 				run_scripts(a, dt * a.fast_forward); // a running skip moves animation_time per tick itself
 			}
 			else if(a.cutscene_skip.running())
@@ -5556,7 +5572,6 @@ try
 			}
 			else
 			{
-				a.skip_fade.lighten(float(dt));
 				if(a.skip_fade.at == game::skip_fade::phase::black && a.loading_at != app::loading_phase::none && a.loading_at != app::loading_phase::in) a.skip_fade = {};
 				a.animation_time += dt * a.fast_forward;
 				run_scripts(a, dt * a.fast_forward);
@@ -5606,6 +5621,7 @@ try
 			else if(a.loading_at == app::loading_phase::hold) gain = 0;
 			else if(a.loading_at == app::loading_phase::out) gain = std::min(1.0f, a.loading_time / loading_fade_out);
 			if(a.level_fade.active()) gain = std::min(gain, a.level_fade.audio_gain());
+			gain = std::min(gain, 1 - a.skip_fade.darkness());
 			if(a.splash.active()) gain = 0;
 			if(gain != a.sound_gain)
 			{
@@ -5674,6 +5690,8 @@ void SDL_AppQuit(void* appstate, SDL_AppResult)
 	std::unique_ptr<app> a(static_cast<app*>(appstate));
 	if(!a)
 		return;
+	if(a->recording.active())
+		toggle_recording(*a, false);
 	close_pads(*a);
 	a->music.reset();
 }

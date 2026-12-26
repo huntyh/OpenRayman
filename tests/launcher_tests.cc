@@ -117,7 +117,9 @@ TEST_CASE("launcher pages share settings and return to main")
 	};
 	values.language = 0;
 	CHECK(hdr_row().find("HDR  On|") != std::string::npos);
-	menu.options.hdr_on_screen = false;
+	menu.selected = int(menu.rows(values).size()) - 1;
+	menu.set_hdr_on_screen(false, values);
+	CHECK(menu.selected == int(menu.rows(values).size()) - 1); // still on Back
 	CHECK(hdr_row().find("HDR  Off in Windows|") != std::string::npos);
 	menu.show(page::game);
 	CHECK(menu.rows(values).size() == 6);
