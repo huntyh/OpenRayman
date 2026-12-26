@@ -6,6 +6,7 @@
 #define VK_NO_PROTOTYPES
 #include <renderer/vulkan_surface.h>
 #include <renderer/gamescope.h>
+#include <renderer/screen_colours.h>
 #include <renderer/vulkan_level_uniforms.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_log.h>
@@ -173,6 +174,14 @@ namespace openrayman
 		};
 		static_assert(offsetof(draw_parameters, extent) == 16 && sizeof(draw_parameters) == 24);
 
+		// hdr_output.frag's own use of the push constants.
+		struct output_parameters
+		{
+			std::array<float, 4> levels{};
+			std::array<std::array<float, 4>, 3> colours{}; // columns
+		};
+		static_assert(sizeof(output_parameters) == 64); // Vulkan promises at least 128 bytes
+
 		constexpr auto draw_stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 		constexpr auto hdr_format = VK_FORMAT_R16G16B16A16_SFLOAT;
 		constexpr VkImageUsageFlags hdr_resolved_usage =
@@ -324,7 +333,12 @@ namespace openrayman
 		// Real HDR output: the whole frame is composed in `intermediate` (float, 1 is the menus' white)
 		// and hdr_output.frag encodes it into the swapchain image at present.
 		bool colour_spaces{}; // VK_EXT_swapchain_colorspace is on
-		bool output_exact{}; // OPENRAYMAN_HDR_COLOURS=exact: the defined sRGB colours, not the rich ones
+		enum class output_colours { screen, p3, exact };
+		output_colours colours{}; // OPENRAYMAN_HDR_COLOURS: p3, or exact for the defined sRGB colours
+		void* output_screen{}; // the screen output_matrix was made for
+		std::array<std::array<float, 4>, 3> output_matrix{}; // columns
+		bool output_matrix_ready{};
+		void read_output_colours();
 		bool output_env{}, output_forced{}, output_waiting{}, output_wanted{}, output_failed{}, output_active{}, output_hdr10{};
 		float output_white = 1.0f, output_headroom = 1.0f;
 		bool under_gamescope{}, gamescope_hdr{}; // gamescope_hdr: its screen is in HDR, as of the last look
@@ -688,7 +702,7 @@ namespace openrayman
 		layout.pBindings = blocks;
 		check(vk.CreateDescriptorSetLayout(device, &layout, nullptr, &uniform_layout), "create Vulkan uniform layout");
 		const VkDescriptorSetLayout set_layouts[] = {texture_layout, uniform_layout};
-		const VkPushConstantRange constants{draw_stages, 0, sizeof(draw_parameters)};
+		const VkPushConstantRange constants{draw_stages, 0, sizeof(output_parameters)};
 		auto pipeline_info = vk_info<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
 		pipeline_info.setLayoutCount = 2;
 		pipeline_info.pSetLayouts = set_layouts;
@@ -1807,7 +1821,8 @@ namespace openrayman
 		m->hdr_env = hdr != nullptr; // set: it decides, whatever Visual improvements says
 		m->hdr_requested = hdr && std::string_view(hdr) == "1";
 		const char* colours = SDL_getenv("OPENRAYMAN_HDR_COLOURS");
-		m->output_exact = colours && std::string_view(colours) == "exact";
+		const std::string_view chosen = colours ? colours : "";
+		m->colours = chosen == "exact" ? state::output_colours::exact : chosen == "p3" ? state::output_colours::p3 : state::output_colours::screen;
 		const char* output = SDL_getenv("OPENRAYMAN_HDR_OUTPUT");
 		m->output_env = output != nullptr;
 		m->output_forced = output && std::string_view(output) == "force"; // diagnostic: even with Windows' HDR off
@@ -1857,9 +1872,30 @@ namespace openrayman
 
 	bool vulkan_device::state::want_output() const { return output_wanted && !output_failed && screen_hdr(); }
 
+	// The screen's own red, green and blue, for the colours it shows with HDR off (hdr_output.frag).
+	// Asked again when the window is on another screen. Without an answer (Linux) it's DCI-P3, about
+	// what most HDR screens have.
+	void vulkan_device::state::read_output_colours()
+	{
+		void* const screen = screen_of(window);
+		if(output_matrix_ready && screen == output_screen) return;
+		output_screen = screen;
+		output_matrix_ready = true;
+		const auto own = colours == output_colours::screen ? read_primaries(screen) : std::nullopt;
+		const auto primaries = colours == output_colours::exact ? bt709_primaries : own.value_or(p3_primaries);
+		const auto matrix = to_bt709(primaries);
+		for(int column = 0; column < 3; column++)
+			for(int row = 0; row < 3; row++)
+				output_matrix[column][row] = float(matrix[row][column]);
+		SDL_Log("HDR colours: %s, red %.3f,%.3f green %.3f,%.3f blue %.3f,%.3f", colours == output_colours::exact ? "exact" :
+			own ? "the screen's own" : "DCI-P3", primaries.red[0], primaries.red[1], primaries.green[0], primaries.green[1],
+			primaries.blue[0], primaries.blue[1]);
+	}
+
 	// White and peak as Windows gives them (the SDR brightness slider, the HDR calibration profile).
 	void vulkan_device::state::read_output_levels()
 	{
+		read_output_colours();
 		if(gamescope_hdr)
 		{
 			// gamescope doesn't tell the screen's peak, and TVs often leave it out of their EDID.
@@ -2192,7 +2228,7 @@ namespace openrayman
 			m->vk.CmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, m->output_pipeline);
 			m->vk.CmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, m->pipeline_layout, 0, 1,
 				&image.composed.descriptor.handle, 0, nullptr);
-			const draw_parameters output{{m->output_white, m->output_headroom, m->output_hdr10 ? 1.0f : 0.0f, m->output_exact ? 0.0f : 1.0f}, {}};
+			const output_parameters output{{m->output_white, m->output_headroom, m->output_hdr10 ? 1.0f : 0.0f, 0.0f}, m->output_matrix};
 			m->vk.CmdPushConstants(command, m->pipeline_layout, draw_stages, 0, sizeof(output), &output);
 			m->vk.CmdDraw(command, 3, 1, 0, 0);
 			m->vk.CmdEndRenderPass(command);

@@ -535,10 +535,12 @@ Our own design on public Vulkan and SDL interfaces; nothing here comes from the 
   values, where 1 is menu white. Blending is therefore the same as in SDR up to white.
   `tone_map.frag` skips its shoulder (a specialization constant, so the SDR shader is unchanged).
 - `hdr_output.frag` encodes once, at present: 2.2 curve, straight line above 1, a shoulder toward
-  the screen's headroom by the strongest channel, times the SDR white level. The RGB is then read as
-  DCI-P3, about what a wide-gamut screen does with it in normal mode, where Windows doesn't correct
-  colours; the exact sRGB colours looked pale next to that (user). `OPENRAYMAN_HDR_COLOURS=exact`
-  turns this off. HDR10 then converts to BT.2020 and PQ. The curves are in `hdr_curve.inc`, shared with the tests.
+  the screen's headroom by the strongest channel, times the SDR white level. The RGB is then read in
+  the screen's own primaries, because with HDR off Windows doesn't correct colours and the screen
+  shows the game's RGB that way. Windows reports them (`IDXGIOutput6::GetDesc1`, `screen_colours.cc`,
+  asked again on another screen); elsewhere, or when the values can't be right, DCI-P3 stands in.
+  `OPENRAYMAN_HDR_COLOURS=p3` forces that, `exact` the defined sRGB colours; both looked wrong next
+  to HDR off on the user's OLED, whose own range is wider than DCI-P3 (user, 2026-12-26). HDR10 then converts to BT.2020 and PQ. The curves are in `hdr_curve.inc`, shared with the tests.
 - White level and headroom are SDL's window properties, read every frame. Turning Windows' HDR on or
   off, or moving to another screen, rebuilds the swapchain at the next frame, on a new surface, and
   once more a second later (a reused surface seemed to stay HDR after the monitor's own HDR switch).
