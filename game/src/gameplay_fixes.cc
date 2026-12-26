@@ -768,9 +768,37 @@ namespace openrayman::game
 		};
 	}
 
+	// Rodeo_40's way out to Clark (node 94, asking for rodeo_40$02) runs the script every level exit has:
+	// a stand-in of Rayman walks on, then the next level's load clears the stage. This one stays in the
+	// level, so nothing cleared it: the stand-in ran on the spot for Clark's whole talk, its footsteps to be
+	// heard, and the exit took the scene's bars away, which brought the health gauge back (user,
+	// 2026-12-26). Ours: past the jump the stand-in and the exit go, as with a load, and the bars stay.
+	static void clear_exit_after_jump(interpreter& vm, const scene& tree)
+	{
+		constexpr std::size_t exit_node = 94, bars_node = 19;
+		constexpr std::uint32_t target_variable = 5, stand_in_variable = 12, bars_in = 58, bars_out = 59;
+		constexpr std::int32_t second_entrance = 62;
+		if(tree.nodes().size() <= exit_node)
+			return;
+		const std::uint32_t exit = tree.node(exit_node).at.address(), bars = tree.node(bars_node).at.address();
+		vm.on_same_level_entrance = [&vm, exit, bars] {
+			if(!vm.visual_improvements || vm.get_variable(exit, target_variable).as_int() != second_entrance)
+				return;
+			const std::uint32_t stand_in = vm.get_variable(exit, stand_in_variable).words[0];
+			if(vm.super_object_of(stand_in))
+				vm.remove_script_actor(exit, stand_in);
+			vm.set_variable(bars, bars_out, value::integer(0));
+			vm.set_variable(bars, bars_in, value::integer(1));
+			// Its script ends here, before its last rule asks for the bars to go.
+			vm.remove_script_actor(exit, vm.actor_of(exit));
+		};
+	}
+
 	void install_gameplay_fixes(interpreter& vm, const scene& tree, std::string_view level)
 	{
 		let_rayman_off_the_shell(vm, tree);
+		if(same_level(level, "Rodeo_40"))
+			clear_exit_after_jump(vm, tree);
 		if(same_level(level, "Rodeo_10") || same_level(level, "Rodeo_40") || same_level(level, "Rodeo_60"))
 			widen_cage_range(vm, tree);
 

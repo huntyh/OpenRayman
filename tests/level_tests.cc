@@ -11533,6 +11533,61 @@ TEST_CASE("real data: Rodeo_40's second exit moves Rayman on in the same level")
 	at(rayman, { -1641.154f, -18288.793f, -8054.773f });
 }
 
+TEST_CASE("real data: Clark's talk after Rodeo_40's second exit has no running stand-in and keeps its bars (#274)")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	for(const bool improved : { true, false })
+	{
+		CAPTURE(improved);
+		running_level r(*data, "Rodeo_40");
+		r.vm.visual_improvements = improved;
+		std::vector<std::uint32_t> wake;
+		for(const auto& so : r.header.always_wake) wake.push_back(so.address());
+		r.vm.set_always_wake(wake);
+		game::install_gameplay_fixes(r.vm, r.tree, "Rodeo_40");
+		const std::uint32_t exit = r.node(94);
+		const auto shown = [&](std::uint32_t node, std::uint32_t variable) {
+			const auto v = r.vm.get_variable(r.node(node), variable);
+			return (v.type == game::value_type::integer ? float(v.as_int()) : v.as_float()) > 0;
+		};
+		int jumped = -1, steps_after = 0, health = 0, bars = 0, stand_ins = 0;
+		const auto player_y = [&] { return game::global_placement(r.m, r.vm.main_actor())->m[1][3]; };
+		constexpr int talk = 600;
+		for(int tick = 0; tick < 700 || (jumped >= 0 && tick < jumped + talk); ++tick)
+		{
+			if(tick == 200) r.put({ -1632.824f, -18218.748f, -8041.438f });
+			game::step(r.vm, r.actors);
+			const auto sounds = r.vm.take_sounds();
+			if(jumped < 0 && player_y() < -18280) jumped = tick;
+			if(jumped < 0 || tick < jumped + 5) continue;
+			for(const auto& s : sounds) steps_after += s.event == 0x4D || s.event == 0x49;
+			health += shown(17, 24); // the health gauge
+			bars += shown(19, 60);
+			for(const auto& g : r.vm.generated().slots()) stand_ins += g.creator == exit;
+		}
+		REQUIRE(jumped > 200);
+		CAPTURE(jumped); CAPTURE(steps_after); CAPTURE(health); CAPTURE(bars); CAPTURE(stand_ins);
+		CHECK((stand_ins == 0) == improved);
+		CHECK((health == 0) == improved);
+		if(improved) { CHECK(steps_after == 0); CHECK(bars > talk - 10); }
+		else CHECK(bars < 60);
+		// The talk still runs to its end and leaves for the Hall of Doors.
+		// Its later pages wait for a press.
+		game::input keys(r.m, read_input_actions(r.files));
+		int left = -1;
+		for(int tick = 0; tick < 6000 && left < 0; ++tick)
+		{
+			keys.set_key(0x39, tick % 150 < 8); // Space
+			keys.step();
+			r.step();
+			if(!r.vm.level_request.empty()) left = tick;
+		}
+		CHECK(left > 0);
+		CHECK(r.vm.level_request == "mapmonde");
+	}
+}
+
 TEST_CASE("real data: the hills' cages send their Lums to Rayman from where he breaks them")
 {
 	auto dir = real_game_dir(); if(!dir) return;

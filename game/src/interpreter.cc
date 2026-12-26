@@ -2025,6 +2025,7 @@ namespace openrayman::game
 					break;
 				}
 		m_camera_motion = {};
+		if(on_same_level_entrance) on_same_level_entrance();
 		return true;
 	}
 

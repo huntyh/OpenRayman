@@ -1717,6 +1717,8 @@ static int cmd_run(const fs::path& folder, const std::string& name, int frames, 
 		always_wake.reserve(header.always_wake.size());
 		for(const auto& so : header.always_wake) always_wake.push_back(so.address());
 		vm.set_always_wake(std::move(always_wake));
+		vm.entrances = header.entrances;
+		vm.level_name = name;
 	}
 	game::register_handlers(vm);
 	game::install_exe_reads(vm, folder);

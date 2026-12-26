@@ -119,6 +119,9 @@ namespace openrayman::game
 		// Per-level gameplay fixes (gameplay_fixes.h): called after brain_runs() passes and right
 		// before the actor's normal behaviour runs, so a fix can issue a normal behaviour change.
 		std::function<void(std::uint32_t)> on_think;
+		// Ours: called when a script moved Rayman to another entrance of the running level
+		// (enter_same_level), while that script is still running.
+		std::function<void()> on_same_level_entrance;
 		// Also for those: called after an actor's animation has moved on in step(). Actors whose brain
 		// has stopped (custom bit 17) still get it.
 		std::function<void(std::uint32_t)> on_animated;
