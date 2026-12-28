@@ -787,9 +787,11 @@ rectangles over the world and before screen overlays, controlled by a default-on
 It currently stores only view 1 and draws the top and bottom boundaries.
 
 Only the world view (0x500458) is narrowed. The screen pass (procedures 409 and 410) is a view of its
-own at full size (0x5004D4, see menu.md), so its objects show over the bars: "YAHOO!" for a level's
-last Lum (Fix `04/00 +0x15CA8`, variable 2 = 3), taken as a scene began, was cut off by ours (user,
-2026-12-28, Water_20). `level_renderer::set_bars` draws the bars under the screen pass when it has
+own at full size (0x5004D4, see menu.md), so its objects show over the bars. Ours cut off the text
+that flies in when Water_20's boss is beaten (user, 2026-12-28): Fix `04/00 +0x15CA8` with variable 2
+= 4, started by the boss (node 20, behaviour 1), which withdraws the bars only afterwards. The same
+actor with 3 is the "YAHOO!" for a level's last Lum.
+`level_renderer::set_bars` draws the bars under the screen pass when it has
 anything to show; otherwise they stay with the overlay.
 
 Provenance: own reading of the Learn_10 actor 6 scripts, Rayman2.exe at 0x46BD40 and
