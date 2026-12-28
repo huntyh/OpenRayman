@@ -794,9 +794,101 @@ namespace openrayman::game
 		};
 	}
 
+	// The drilling pirate (one script in Bast_20, Learn_31, Learn_40, Plum_00, Water_10, Whale_00 and
+	// GLob_20). Coming up out of the ground (behaviour 4) he starts a puff of dust, procedure 503 kind 5,
+	// before the animation; going down (behaviour 2) he only plays his. Ours: the same puff where his body
+	// dives into the ground (user, 2026-12-27).
+	static void add_drill_dust(interpreter& vm, const scene& tree)
+	{
+		constexpr std::uint32_t behaviour_size = 0x0C, node_size = 8;
+		constexpr std::uint8_t behaviour_count = 17, down_behaviour = 2, up_behaviour = 4;
+		constexpr std::uint32_t change_state = 1, effect_procedure = 503, puff = 5;
+		// His body is back at its standing height, on the way down, at frame 49 of the 57.
+		constexpr std::uint16_t dive_frames = 57, ground_frame = 49;
+		constexpr std::int16_t body_part = 4; // the channel the others hang from
+		const live_memory& m = vm.memory();
+		auto word = [&m](std::uint32_t at) { return at && m.contains(at, 4) ? m.u32(at) : 0u; };
+		// Every node of a behaviour's rules, in order (a script ends with a node at indent 0).
+		auto nodes_of = [&](std::uint32_t behaviour) {
+			std::vector<std::pair<std::uint8_t, std::uint32_t>> nodes; // type, parameter
+			const std::uint32_t rules = word(behaviour);
+			const unsigned count = rules ? m.u8(behaviour + 8) : 0;
+			for(unsigned rule = 0; rule < count; ++rule)
+				for(std::uint32_t at = word(rules + rule * 4); at && m.contains(at, node_size) && m.u8(at + 6) != 0; at += node_size)
+					nodes.emplace_back(m.u8(at + 7), m.u32(at));
+			return nodes;
+		};
+		// The states a script changes to and waits for (meta-action 1).
+		auto awaited_states = [&](const auto& nodes) {
+			std::vector<std::uint32_t> states;
+			for(std::size_t i = 0; i + 1 < nodes.size(); ++i)
+				if(nodes[i] == std::pair{ std::uint8_t(node_type::meta_action), change_state } && nodes[i + 1].first == std::uint8_t(node_type::state))
+					states.push_back(nodes[i + 1].second);
+			return states;
+		};
+		struct driller { std::uint32_t down = 0, material = 0; bool puffed = false; };
+		std::map<std::uint32_t, driller> drillers;
+		for(const scene_node& n : tree.nodes())
+		{
+			if(n.type != super_object_type::actor)
+				continue;
+			const std::uint32_t so = n.at.address();
+			const mind_view mind = read_mind(m, vm.actor_of(so));
+			if(!mind.behaviours || mind.behaviour_count != behaviour_count)
+				continue;
+			const auto down_nodes = nodes_of(mind.behaviours + down_behaviour * behaviour_size);
+			const auto up_nodes = nodes_of(mind.behaviours + up_behaviour * behaviour_size);
+			const auto up = awaited_states(up_nodes);
+			if(up.size() != 1)
+				continue;
+			driller found;
+			for(std::size_t i = 0; i + 1 < up_nodes.size() && !found.material; ++i)
+				if(up_nodes[i] == std::pair{ std::uint8_t(node_type::procedure), effect_procedure } && up_nodes[i + 1].second == puff)
+					for(std::size_t k = i + 2; k < up_nodes.size() && !found.material; ++k)
+						if(up_nodes[k].first == std::uint8_t(node_type::game_material))
+							found.material = up_nodes[k].second;
+			for(const std::uint32_t state : awaited_states(down_nodes))
+				if(const std::uint32_t reference = word(state + 4); state != up[0] && reference && m.contains(reference, 2) && m.read<std::uint16_t>(reference) == dive_frames)
+					found.down = state;
+			if(found.material && found.down)
+				drillers[so] = found;
+		}
+		if(drillers.empty())
+			return;
+		vm.on_think = [previous = std::move(vm.on_think), &vm, drillers = std::move(drillers)](std::uint32_t self) mutable {
+			if(previous)
+				previous(self);
+			const auto found = drillers.find(self);
+			if(found == drillers.end())
+				return;
+			const live_memory& memory = vm.memory();
+			const std::uint32_t actor = vm.actor_of(self), data = actor ? memory.u32(actor) : 0;
+			if(!data || !memory.contains(data, 0x76))
+				return;
+			driller& d = found->second;
+			if(memory.u32(data + 4) != d.down || memory.read<std::uint16_t>(data + 0x74) < ground_frame)
+			{
+				d.puffed = false;
+				return;
+			}
+			if(std::exchange(d.puffed, true) || !vm.visual_improvements)
+				return;
+			// The dive carries his body 3.3 units to one side of his position, always the same one from
+			// where he faces, so the puff goes where the body is, on the floor there.
+			const auto placed = global_placement(memory, self);
+			const auto body = vm.posed_part(self, body_part);
+			if(!placed || !body)
+				return;
+			const float x = body->world.m[0][3], y = body->world.m[1][3], z = placed->m[2][3];
+			const auto floor = vm.world().floor_at(x, y, z + 2, z - 2);
+			vm.particles().start(puff, { x, y, floor ? floor->height : z }, { 0, 0, 0 }, d.material, 0, vm.clock() / 1000.0, self);
+		};
+	}
+
 	void install_gameplay_fixes(interpreter& vm, const scene& tree, std::string_view level)
 	{
 		let_rayman_off_the_shell(vm, tree);
+		add_drill_dust(vm, tree);
 		if(same_level(level, "Rodeo_40"))
 			clear_exit_after_jump(vm, tree);
 		if(same_level(level, "Rodeo_10") || same_level(level, "Rodeo_40") || same_level(level, "Rodeo_60"))

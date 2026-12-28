@@ -11191,6 +11191,59 @@ TEST_CASE("real data: Water_10 opens with the camera in the cave, not above it")
 	CHECK(sector);
 }
 
+TEST_CASE("real data: the drilling pirate puffs dust as he dives into the ground, in all his levels")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	for(const auto& [name, nodes] : std::vector<std::pair<const char*, std::vector<std::size_t>>>{
+		{ "Water_10", { 8 } }, { "Bast_20", { 40, 46 } }, { "Learn_31", { 20 } }, { "Learn_40", { 48, 49, 51 } },
+		{ "Plum_00", { 24, 25, 65 } }, { "Whale_00", { 24 } }, { "GLob_20", { 27 } } })
+	{
+		CAPTURE(name);
+		running_level r(*data, name);
+		game::install_gameplay_fixes(r.vm, r.tree, name);
+		REQUIRE(r.vm.on_think);
+		for(const std::size_t node : nodes)
+		{
+			CAPTURE(node);
+			const std::uint32_t so = r.node(node), at = r.m.u32(r.vm.actor_of(so)), family = r.m.u32(at + 0x14);
+			// The dive is the family's only state with 57 frames.
+			std::uint32_t dive = 0, state = r.m.u32(family + 0x10);
+			for(std::uint32_t i = 0; i < r.m.u32(family + 0x18) && state && !dive; ++i, state = r.m.u32(state))
+				if(const auto reference = r.m.u32(state + 4); reference && r.m.read<std::uint16_t>(reference) == 57) dive = state;
+			REQUIRE(dive);
+			auto puffs_at = [&](std::uint16_t frame) {
+				const auto before = r.vm.particles().all().size();
+				r.m.write<std::uint32_t>(at + 4, dive);
+				r.m.write<std::uint16_t>(at + 0x74, frame);
+				r.m.write<std::uint8_t>(at + 0xE0, 0); // pose him at that very frame
+				r.vm.on_think(so);
+				const auto& all = r.vm.particles().all();
+				if(all.size() <= before) return false;
+				// Where his body goes in, 3.26 units beside his position, not at the position.
+				const auto placed = *game::global_placement(r.m, so);
+				const auto body = r.vm.posed_part(so, 4);
+				REQUIRE(body);
+				CHECK(std::hypot(body->world.m[0][3] - placed.m[0][3], body->world.m[1][3] - placed.m[1][3]) == doctest::Approx(3.26).epsilon(0.02));
+				float x = 0, y = 0;
+				for(std::size_t i = before; i < all.size(); ++i) x += all[i].position[0], y += all[i].position[1];
+				const float count = float(all.size() - before);
+				CHECK(std::hypot(x / count - body->world.m[0][3], y / count - body->world.m[1][3]) < 0.5f);
+				return true;
+			};
+			r.vm.visual_improvements = true;
+			CHECK_FALSE(puffs_at(48));
+			CHECK(puffs_at(50)); // a frame may be passed over
+			CHECK_FALSE(puffs_at(51)); // once a dive
+			CHECK_FALSE(puffs_at(0));
+			CHECK(puffs_at(49)); // the next dive
+			CHECK_FALSE(puffs_at(0));
+			r.vm.visual_improvements = false;
+			CHECK_FALSE(puffs_at(49));
+		}
+	}
+}
+
 TEST_CASE("real data: Lums wake with the first look at their room (Water_10)")
 {
 	auto dir = real_game_dir(); if(!dir) return;
