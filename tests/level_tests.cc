@@ -11191,8 +11191,9 @@ TEST_CASE("real data: Water_10 opens with the camera in the cave, not above it")
 	CHECK(sector);
 }
 
-TEST_CASE("real data: the drilling pirate puffs dust as he dives into the ground, in all his levels")
+TEST_CASE("real data: the drilling pirate puffs dust as he dives into the ground, wherever his script is used")
 {
+	// The dive is forced here: on their own routes only those in Water_10, Learn_40 (48, 49) and Plum_00 (24) dive.
 	auto dir = real_game_dir(); if(!dir) return;
 	auto data = game_data::locate(*dir); REQUIRE(data);
 	for(const auto& [name, nodes] : std::vector<std::pair<const char*, std::vector<std::size_t>>>{
