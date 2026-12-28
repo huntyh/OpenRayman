@@ -11163,6 +11163,34 @@ TEST_CASE("real data: the planes under the pits kill Rayman as he passes them")
 	}
 }
 
+TEST_CASE("real data: Water_10 opens with the camera in the cave, not above it")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	running_level r(*data, "Water_10");
+	const auto lights = read_lights(r.files.memory, r.tree);
+	std::optional<std::size_t> sector;
+	for(int tick = 0; tick < 60; ++tick)
+	{
+		r.step();
+		const auto& camera = r.vm.camera_motion();
+		if(!camera.valid) continue;
+		const auto placed = game::global_placement(r.m, camera.super_object);
+		REQUIRE(placed);
+		const vec3 eye{ placed->m[0][3], placed->m[1][3], placed->m[2][3] };
+		const auto rayman = game::global_placement(r.m, r.vm.main_actor());
+		REQUIRE(rayman);
+		CAPTURE(tick);
+		CAPTURE(eye[2]);
+		CHECK(std::fabs(eye[2] - rayman->m[2][3]) < 20); // it began at height 0, 74 units over him
+		sector = lights.follow(sector, eye);
+		REQUIRE(sector);
+		CHECK_FALSE(lights.sectors[*sector].is_virtual); // the virtual one draws no scenery: a black picture
+	}
+	CHECK(r.vm.camera_motion().valid);
+	CHECK(sector);
+}
+
 TEST_CASE("real data: Lums wake with the first look at their room (Water_10)")
 {
 	auto dir = real_game_dir(); if(!dir) return;

@@ -107,6 +107,22 @@ namespace openrayman::game
 		m_actor_sectors.clear();
 		m_wake_sectors.clear();
 		m_actors = std::move(actors);
+		// A camera object's current block is empty in the file: the game copies the default block into
+		// it when it makes the camera (0x413DB0). It has to happen before any script runs. Water_10's
+		// camera controller edits its shot before the first commit (procedure 444), so the override was
+		// a copy of the empty block, and the height limits of 0 put the camera above the cave.
+		for(std::uint32_t so : m_actors)
+		{
+			const auto actor = actor_of(so);
+			const auto camera = actor && m_memory.contains(actor + 0x10, 4) ? m_memory.u32(actor + 0x10) : 0;
+			if(!camera || !m_memory.contains(camera, 0x180))
+				continue;
+			const auto defaults = m_memory.u32(camera), current = m_memory.u32(camera + 4);
+			if(!defaults || !current || defaults == current || !m_memory.contains(defaults, 0x7C) || !m_memory.contains(current, 0x7C))
+				continue;
+			if(std::ranges::all_of(m_memory.span(current, 0x7C), [](std::byte b) { return b == std::byte{}; }))
+				std::memcpy(m_memory.span(current, 0x7C).data(), m_memory.span(defaults, 0x7C).data(), 0x7C);
+		}
 		// An actor's super object without a bounding volume of its own (+0x34) gets its family's
 		// (+0x2C), as the exe hands it on when it sets an actor up (0x40BCC0 via 0x407AA0). Rayman's
 		// is empty in the data: function 10 then measured his distances from his feet, not from his

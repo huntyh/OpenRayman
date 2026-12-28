@@ -687,9 +687,11 @@ which the exe places by resetting the camera instead of moving it.
 ## What we do differently (for now)
 
 - **The empty current block.** The game fills it from the default block when it makes the camera
-  object; our loader leaves the zeros the file has, so procedure 444 copies the default block into
-  it the first time it finds it empty. Without that the camera would have a speed of 0 and a
-  distance of 0.
+  object; the file has zeros there. We copy the default block in when the level's actors are set up,
+  before any script runs (procedure 444 still does it for a block it finds empty). Doing it only in
+  444 was too late for Water_10, whose controller edits the shot first: the override became a copy
+  of the zeros, and height limits of 0..0 started the camera at height 0, above the cave, in a
+  virtual sector that draws nothing (black for about 0.8 s; huntyh, 2026-12-27).
 - **The target also goes into the current block.** Procedure 467 writes only the override block in
   the exe, and the override is refilled from the current one each frame, so a target survives only
   while a script names it every frame. Our level scripts (the camera controllers) name it only
