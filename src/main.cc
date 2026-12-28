@@ -3078,8 +3078,11 @@ namespace
 					if(length < 0.01f)
 						continue;
 					drawn.oriented = true;
-					drawn.axis_x = glm::vec3(-facing[1], facing[0], 0) / length * p.size;
-					drawn.axis_y = glm::vec3(-facing[0], -facing[1], 0) / length * p.height;
+					// Ours: across a slope they lie on it (p.ground; straight up is the game's level streak).
+					const glm::vec3 ground(p.ground[0], p.ground[1], p.ground[2]);
+					const glm::vec3 across = glm::normalize(glm::cross(ground, glm::vec3(facing[0], facing[1], 0) / length));
+					drawn.axis_x = across * p.size;
+					drawn.axis_y = glm::cross(across, ground) * -p.height;
 					drawn.rim = p.grow > 0;
 				}
 				else if(mode == 0x40000000 || mode == 0x50000000)
@@ -4249,6 +4252,8 @@ namespace
 					override_light.fog_far_blend = std::clamp(fog.far_blend, 0.0f, 255.0f) / 255.0f;
 					override_fog = &override_light;
 				}
+				const auto bounds = a.vm && a.show_cutscene_bars ? a.vm->world_view_bounds() : openrayman::game::interpreter::view_bounds{};
+				a.level->set_bars(float(std::clamp(bounds.top, 0, 1000)) / 1000.0f, float(std::clamp(bounds.bottom, 0, 1000)) / 1000.0f);
 				a.level->draw(view, projection, eye, override_fog, override_fog ? std::max(a.vm->fog_override().infinite, override_light.far) : 0.0f);
 			}
 			a.device->resolve_scene();
@@ -4378,9 +4383,11 @@ namespace
 					for(const auto& i : images)
 						SDL_Log("OVERLAY picture %d edge=%d owner=%08X %.1f,%.1f - %.1f,%.1f alpha %.0f", i.slot, i.edge, i.owner, i.first[0], i.first[1], i.second[0], i.second[1], i.second[2]);
 				}
+				// Already drawn if something of the screen pass goes over them (level_renderer::set_bars).
+				const bool show_bars = a.show_cutscene_bars && !(a.level && a.level->take_bars_drawn());
 				if(!dialogs.empty() || !boxes.empty() || !images.empty() ||
-					(a.show_cutscene_bars && (a.vm->world_view_bounds().top > 0 || a.vm->world_view_bounds().bottom < 1000)))
-					a.dialog_overlay->draw(dialogs, boxes, images, projection * view, projection, w, h, a.animation_time, a.vm->world_view_bounds(), a.show_cutscene_bars, saving);
+					(show_bars && (a.vm->world_view_bounds().top > 0 || a.vm->world_view_bounds().bottom < 1000)))
+					a.dialog_overlay->draw(dialogs, boxes, images, projection * view, projection, w, h, a.animation_time, a.vm->world_view_bounds(), show_bars, saving);
 			}
 		}
 		else if(a.texture && w > 0 && h > 0)

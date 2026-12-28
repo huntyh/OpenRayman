@@ -2685,6 +2685,36 @@ namespace openrayman
 			m_device.resolve_scene();
 			clear_depth();
 			light_beams(false);
+			if(m_bar_top > 0 || m_bar_bottom < 1)
+			{
+				// Black bands facing the camera, some way off so large coordinates don't shake them.
+				constexpr float distance = 50.0f;
+				const glm::vec3 right = glm::vec3(view[0][0], view[1][0], view[2][0]) * (1.01f * distance / std::abs(projection[0][0]));
+				const glm::vec3 up = glm::vec3(view[0][1], view[1][1], view[2][1]) * (distance / std::abs(projection[1][1]));
+				const glm::vec3 middle = eye + forward * distance;
+				std::vector<vertex> bands;
+				auto band = [&](float from, float to) { // parts of the height, from the top
+					if(to <= from) return;
+					const glm::vec3 high = middle + up * (1 - 2 * from), low = middle + up * (1 - 2 * to);
+					for(const glm::vec3& corner : { low - right, low + right, high + right, low - right, high + right, high - right })
+						bands.push_back(vertex{ corner, { 0, 0 }, -forward, { -1e6f, -1e6f, 1e6f, 1e6f }, { 0, 0, 0, 1 } });
+				};
+				if(m_bar_top > 0) band(-0.01f, m_bar_top);
+				if(m_bar_bottom < 1) band(m_bar_bottom, 1.01f);
+				m_device.bind_vertex_layout(m_sprite_vao);
+				m_device.bind_vertex_buffer(m_sprite_vbo);
+				m_device.set_vertex_data(std::as_bytes(std::span(bands)), buffer_usage::stream_draw);
+				set_model(identity);
+				m_device.set_level_lighting(level_lighting::vertex_colour);
+				m_device.set_level_light_alpha(1.0f);
+				set_fog({0, 0, 0, 0});
+				fogged = no_sector;
+				set_blend(current = blend::none);
+				m_device.bind_texture(m_white);
+				draw_triangles(pipeline_for(true), 0, int(bands.size()));
+				clear_depth();
+				m_bars_drawn = true;
+			}
 			m_device.bind_vertex_layout(m_vao);
 			draw_order(1);
 			draw_order(2);

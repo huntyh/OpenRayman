@@ -467,3 +467,28 @@ TEST_CASE("particles: splash without kind 39 (kind 7 + kind 60) rings on take-of
 	p.start(60, { 0, 0, 0 }, { 0, 0, 0 }, 0x56, 0, 5.0, 7);
 	CHECK(count(0x10003300) == before_rayman + 1);
 }
+
+TEST_CASE("particles: slide streaks lie on the slope they are given, and level without one")
+{
+	const particles::vec3 point{ 10, 20, 30 }, along{ 0, -1, 0 };
+	particles level, slope;
+	level.start(8, point, along, 1, 0, 1.0);
+	REQUIRE(level.all().size() == 2);
+	for(const auto& p : level.all())
+	{
+		CHECK(p.position[2] == doctest::Approx(30.2f));
+		CHECK(p.ground[2] == 1.0f);
+	}
+	// Like Water_20's steepest ice.
+	const particles::vec3 ground{ -0.571f, 0.114f, 0.813f };
+	slope.start(8, point, along, 1, 0, 1.0, 0, false, ground);
+	REQUIRE(slope.all().size() == 2);
+	for(const auto& p : slope.all())
+	{
+		// Each keeps the same height over the slope, on either side of him.
+		const float over = (p.position[0] - 10) * ground[0] + (p.position[1] - 20) * ground[1] + (p.position[2] - 30) * ground[2];
+		CHECK(over == doctest::Approx(0.2f * ground[2]));
+		CHECK(p.ground == ground);
+	}
+	CHECK(std::abs(slope.all()[0].position[2] - slope.all()[1].position[2]) > 0.3f);
+}

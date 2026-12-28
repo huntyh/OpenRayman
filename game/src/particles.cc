@@ -103,7 +103,7 @@ namespace openrayman::game
 		}
 	}
 
-	void particles::start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner, bool grounded)
+	void particles::start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner, bool grounded, const vec3& ground)
 	{
 		if(kind == 83)
 		{
@@ -512,8 +512,14 @@ namespace openrayman::game
 				vec3 at = { point[0] + back * vector[0] + sign * side_gap * vector[1],
 					point[1] + back * vector[1] - sign * side_gap * vector[0],
 					point[2] + 0.2f };
+				// Ours: on a slope the streak keeps to the ground (straight up is the game's level one).
+				if(ground[2] > 0.1f)
+					at[2] -= (ground[0] * (at[0] - point[0]) + ground[1] * (at[1] - point[1])) / ground[2];
 				if(particle* p = add(0x30005100, at, vector, 200.0f, 0.2f, material, now))
+				{
 					p->height = 0.8f;
+					p->ground = ground;
+				}
 			}
 			return;
 		}

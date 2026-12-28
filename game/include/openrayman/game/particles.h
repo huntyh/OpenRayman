@@ -33,6 +33,7 @@ namespace openrayman::game
 			float wobble = 0;      // type 11: radius of its circling, and how fast it turns
 			bool leaves_ripple = true; // a drop (0x20000) landing: false = just gone (small_splash)
 			float turn = 0;
+			vec3 ground{ 0, 0, 1 }; // ours: which way the ground under a slide streak faces (kind 8)
 			float grow = 0;        // ours: a wake arm lengthens this much a second (card 53)
 			std::uint32_t material = 0; // a game material
 			// The water effects (kinds 7, 39, 60, 62) follow the exe's flag word (+0 of a pool entry):
@@ -85,7 +86,9 @@ namespace openrayman::game
 		// `owner` is the actor whose script made the call (kept for the screen pictures and gauges).
 		// `grounded`: the caller stands on the ground (its contact flag 0x1), so a ripple of
 		// kind 7 comes from wading, not swimming (ours, card 53: foot splashes).
-		void start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner = 0, bool grounded = false);
+		// `ground`: which way the ground at the point faces; slide streaks (kind 8) lie along it.
+		void start(int kind, const vec3& point, const vec3& vector, std::uint32_t material, float number, double now, std::uint32_t owner = 0, bool grounded = false,
+			const vec3& ground = { 0, 0, 1 });
 		void set_animation_lengths(std::function<float(std::uint32_t)> lengths) { m_animation_length = std::move(lengths); }
 		bool richer_water = false;
 		// When this actor's script last drew the streaks at its feet (kind 8: a slide, the water-ski

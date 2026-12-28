@@ -20,6 +20,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace openrayman
@@ -78,6 +79,12 @@ namespace openrayman
 
 		// What to draw of the actors this frame. Parts naming a mesh that wasn't loaded are skipped.
 		void set_parts(std::vector<part> parts) { m_parts = std::move(parts); }
+		// The cutscene bars, in parts of the picture's height: black above `top` and below `bottom`. The
+		// game narrows only its world view (0x500458); the screen pass has a view of its own (0x5004D4),
+		// so its objects show over the bars. With such parts this frame draw() draws the bars under them;
+		// without, they are left to the overlay. take_bars_drawn() tells which.
+		void set_bars(float top, float bottom) { m_bar_top = top, m_bar_bottom = bottom; }
+		bool take_bars_drawn() { return std::exchange(m_bars_drawn, false); }
 		// The pieces of scripted scenery (by their place in load's geometry) hidden just now.
 		void set_hidden_scenery(std::set<std::size_t> hidden) { m_hidden_scenery = std::move(hidden); }
 
@@ -340,6 +347,8 @@ namespace openrayman
 		};
 		std::vector<see_through_triangle> m_see_through_triangles; // sorted far to near every frame
 		std::vector<mesh> m_meshes;
+		float m_bar_top = 0, m_bar_bottom = 1; // set_bars
+		mutable bool m_bars_drawn = false;
 		std::vector<part> m_parts;
 		std::vector<part> m_level_cards; // the level's own cards that turn to the camera
 		std::vector<std::size_t> m_level_card_objects; // per card: its batch::object
