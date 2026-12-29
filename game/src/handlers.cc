@@ -5874,13 +5874,24 @@ namespace openrayman::game
 				const std::uint32_t report = base ? m.u32(base + 0x150) : 0;
 				grounded = report && m.contains(report + 4, 4) && (m.u32(report + 4) & 0x1);
 			}
-			// Ours: the game draws slide streaks level, so on a steep slope one end digs in and the
-			// other hangs in the air. They lie along the ground he slides on (docs/IMPROVEMENTS.md).
-			particles::vec3 ground{ 0, 0, 1 };
+			// Ours: the game draws slide streaks level and along where he faces. On a steep slope one end
+			// then digs in and the other hangs in the air, and in a skid, which is when the script makes
+			// them, they stand across his path. They lie on the ground he slides on, along the way he
+			// moves (docs/IMPROVEMENTS.md).
+			particles::vec3 ground{ 0, 0, 1 }, direction = vec_of(vector);
 			if(kind.as_int() == 8 && c.vm.visual_improvements)
 				if(const auto floor = c.vm.world().floor_at(point.component(0), point.component(1), point.component(2) + 1, point.component(2) - 1))
+				{
 					ground = { floor->normal[0], floor->normal[1], floor->normal[2] };
-			c.vm.particles().start(kind.as_int(), vec_of(point), vec_of(vector), material.word(), number.as_float(), c.vm.clock() / 1000.0, c.self, grounded, ground);
+					if(const std::uint32_t base = dynamics_base(c, c.vm.target(c.self, true), 0x48))
+					{
+						const auto speed = read3(c.vm.memory(), base + 0x3C); // last tick's
+						const float length = std::hypot(speed[0], speed[1], speed[2]);
+						if(std::hypot(speed[0], speed[1]) > 1.0f)
+							direction = { speed[0] / length, speed[1] / length, speed[2] / length };
+					}
+				}
+			c.vm.particles().start(kind.as_int(), vec_of(point), direction, material.word(), number.as_float(), c.vm.clock() / 1000.0, c.self, grounded, ground);
 			return c.args;
 		}
 

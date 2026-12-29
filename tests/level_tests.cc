@@ -11774,3 +11774,43 @@ TEST_CASE("the portals in the dream keeper's and Rayman's eyes are drawn before 
 		CHECK(still == big);
 	}
 }
+
+TEST_CASE("real data: the streaks of a skid run along Rayman's slide, on the ice (Water_20)")
+{
+	auto dir = real_game_dir(); if(!dir) return;
+	auto data = game_data::locate(*dir); REQUIRE(data);
+	for(const bool ours : { true, false })
+	{
+		CAPTURE(ours);
+		running_level r(*data, "Water_20");
+		r.vm.visual_improvements = ours;
+		for(int i = 0; i < 120; ++i) r.step();
+		r.put({ 5.768f, -341.05f, -84.5f }); // the steep part, 36 degrees
+		const std::uint32_t me = r.vm.main_actor();
+		std::size_t streaks = 0;
+		for(int i = 0; i < 100 && !streaks; ++i)
+		{
+			const auto before = game::global_placement(r.m, me);
+			if(i > 40) r.vm.set_variable(me, 93, game::value::real(100)); // as after a long skid
+			r.step();
+			const auto after = game::global_placement(r.m, me);
+			REQUIRE(before); REQUIRE(after);
+			for(const auto& p : r.vm.particles().all())
+			{
+				if((p.flags & 0xF0000000) != 0x30000000) continue;
+				++streaks;
+				if(!ours) { CHECK(p.ground[2] == 1.0f); continue; }
+				float dot = 0, moved = 0, along = 0, off = 0;
+				for(int k = 0; k < 3; ++k)
+				{
+					const float d = after->m[k][3] - before->m[k][3];
+					dot += d * p.motion[k]; moved += d * d; along += p.motion[k] * p.motion[k];
+					off += p.ground[k] * p.motion[k];
+				}
+				CHECK(dot / std::sqrt(moved * along) > 0.99f);
+				CHECK(std::abs(off) < 0.05f); // in the plane of the ice
+			}
+		}
+		CHECK(streaks == 2);
+	}
+}
